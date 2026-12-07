@@ -32,7 +32,7 @@ futures = "0.3"
 futures-util = "0.3.31"
 gdk-wayland = { version = "0.11", package = "gdk4-wayland" }
 gdk-x11 = { version = "0.11", package = "gdk4-x11" }
-gettext-rs = "~0.8"
+gettext-rs = "~0.9"
 glib = "0.22"
 glow = "0.18"
 glycin = { version = "3.1.0", default-features = false }
