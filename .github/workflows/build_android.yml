@@ -59,14 +59,15 @@ jobs:
             libxml-libxml-perl \
             libxml-libxslt-perl \
             libxml2-utils \
-            meson \
             nasm \
             ninja-build \
             pkg-config \
             python3 \
+            python3-pip \
             sassc \
             unzip \
             xz-utils
+          pip3 install --break-system-packages "meson>=1.11.0"
 
       - name: Setup Java
         uses: actions/setup-java@v5
