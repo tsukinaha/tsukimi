@@ -18,16 +18,16 @@ def copy_lib(src: Path, dst_dir: Path) -> None:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 4:
+    if len(argv) != 3:
         print(
             "usage: copy_android_libs.py <android-libdir> <libcpp-path> <meson-libdir>",
             file=sys.stderr,
         )
         return 2
 
-    android_libdir = Path(argv[1])
-    libcpp_path = Path(argv[2])
-    meson_libdir = Path(argv[3])
+    android_libdir = Path(argv[0])
+    libcpp_path = Path(argv[1])
+    meson_libdir = Path(argv[2])
 
     prefix = os.environ.get("MESON_INSTALL_DESTDIR_PREFIX")
     if not prefix:

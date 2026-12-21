@@ -13,11 +13,11 @@ ET.register_namespace("tools", "http://schemas.android.com/tools")
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
+    if len(argv) != 1:
         print("usage: patch-manifest.py <AndroidManifest.xml>", file=sys.stderr)
         return 2
 
-    manifest_path = Path(argv[1])
+    manifest_path = Path(argv[0])
     tree = ET.parse(manifest_path)
     root = tree.getroot()
 

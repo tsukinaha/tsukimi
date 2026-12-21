@@ -43,19 +43,19 @@ run_step() {
     mkdir -p "$(dirname "$log_file")"
     echo "=== [android:$ARCH] $label ==="
     if ! "$@" 2>&1 | tee "$log_file"; then
-        set +e +o pipefail
-        local err_lines tail_msg
-        err_lines=$(grep -iE 'ERROR:|FAILED:|error\[|fatal:|Problem encountered|Cannot find|Dependency .* not found|Configuration failed|missing' "$log_file" | tail -n 10 | tr '\r\n' '  ')
-        tail_msg=$(tail -n 20 "$log_file" | tr '\r\n' '  ' | tail -c 1200)
-        echo "::error title=android-$ARCH:$label::ERRORS: ${err_lines:0:800} || TAIL: $tail_msg"
-        if [ -f ".pixiewood/bin-$ARCH/meson-logs/meson-log.txt" ]; then
-            local mtail
-            mtail=$(awk '/Traceback/{found=1} found{print}' ".pixiewood/bin-$ARCH/meson-logs/meson-log.txt" | tail -n 35 | tr '\r\n' '  ' | tail -c 1500)
-            if [ -z "$mtail" ]; then
-                mtail=$(tail -n 25 ".pixiewood/bin-$ARCH/meson-logs/meson-log.txt" | tr '\r\n' '  ' | tail -c 1500)
+        (
+            set +e +o pipefail
+            err_lines=$(grep -iE 'ERROR:|FAILED:|error\[|fatal:|Problem encountered|Cannot find|Dependency .* not found|Configuration failed|missing|undefined reference' "$log_file" | tail -n 15 | tr '\r\n' '  ')
+            tail_msg=$(tail -n 25 "$log_file" | tr '\r\n' '  ' | tail -c 1400)
+            echo "::error title=android-$ARCH:$label::ERRORS: ${err_lines:0:1000} || TAIL: $tail_msg"
+            if [ "$label" = "pixiewood-prepare" ] && [ -f ".pixiewood/bin-$ARCH/meson-logs/meson-log.txt" ]; then
+                mtail=$(awk '/Traceback/{found=1} found{print}' ".pixiewood/bin-$ARCH/meson-logs/meson-log.txt" | tail -n 35 | tr '\r\n' '  ' | tail -c 1500)
+                if [ -z "$mtail" ]; then
+                    mtail=$(tail -n 25 ".pixiewood/bin-$ARCH/meson-logs/meson-log.txt" | tr '\r\n' '  ' | tail -c 1500)
+                fi
+                echo "::error title=android-$ARCH:meson-log::$mtail"
             fi
-            echo "::error title=android-$ARCH:meson-log::$mtail"
-        fi
+        )
         return 1
     fi
 }
