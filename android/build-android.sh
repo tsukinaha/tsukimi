@@ -31,9 +31,24 @@ ANDROID_HOME="${ANDROID_HOME:?ANDROID_HOME must be set}"
 NDK_VER=$(grep -oP '^android-ndk\s*=\s*"\K[^"]+' pixiewood.lock)
 BUILD_TOOLS_VER=$(grep -oP '^android-build-tools\s*=\s*"\K[^"]+' pixiewood.lock)
 ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/$NDK_VER}"
+ANDROID_STUDIO_DIR="${ANDROID_STUDIO_DIR:-/opt/android-studio}"
 MESON_BIN="${MESON_BIN:-meson}"
 TSUKIMI_ANDROID_SYSROOT="${TSUKIMI_ANDROID_SYSROOT:-$PWD/.sysroot-$ARCH}"
-export ANDROID_HOME ANDROID_NDK_HOME TSUKIMI_ANDROID_SYSROOT
+export ANDROID_HOME ANDROID_NDK_HOME ANDROID_STUDIO_DIR TSUKIMI_ANDROID_SYSROOT
+
+run_step() {
+    local label="$1"
+    shift
+    local log_file="${TSUKIMI_ANDROID_SYSROOT}/${label}.log"
+    mkdir -p "$(dirname "$log_file")"
+    echo "=== [android:$ARCH] $label ==="
+    if ! "$@" 2>&1 | tee "$log_file"; then
+        local tail_msg
+        tail_msg=$(tail -n 30 "$log_file" | tr '\r\n' '  ' | cut -c1-1200)
+        echo "::error title=android-$ARCH:$label::$tail_msg"
+        return 1
+    fi
+}
 
 TC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 [ -x "$TC/${CLANG_PREFIX}-clang" ] || {
@@ -60,22 +75,24 @@ python3 ./scripts/fetch-libmpv.py \
 rm -rf ".pixiewood/bin-$ARCH"
 
 # Prepare with host pkg-config unpolluted.
-env -u PKG_CONFIG_PATH -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_SYSROOT_DIR \
+run_step "pixiewood-prepare" \
+    env -u PKG_CONFIG_PATH -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_SYSROOT_DIR \
     perl "$PIXIEWOOD_DIR/pixiewood" prepare --release \
     --meson "$MESON_BIN" \
     -s "$ANDROID_HOME" \
     -t "$ANDROID_NDK_HOME" \
+    -a "$ANDROID_STUDIO_DIR" \
     "pixiewood-$ARCH.xml"
 
 # Generate Gradle project + AndroidManifest.xml and apply manifest patch.
-perl "$PIXIEWOOD_DIR/pixiewood" generate
-python3 ./scripts/patch-manifest.py .pixiewood/android/app/src/main/AndroidManifest.xml
+run_step "pixiewood-generate" perl "$PIXIEWOOD_DIR/pixiewood" generate
+run_step "patch-manifest" python3 ./scripts/patch-manifest.py .pixiewood/android/app/src/main/AndroidManifest.xml
 
 # Stage uninstalled .pc files for Cargo's -sys crates.
-./scripts/stage-pkgconfig.sh "$ARCH" "$ABI" ".pixiewood/bin-$ARCH" "$TSUKIMI_ANDROID_SYSROOT"
+run_step "stage-pkgconfig" ./scripts/stage-pkgconfig.sh "$ARCH" "$ABI" ".pixiewood/bin-$ARCH" "$TSUKIMI_ANDROID_SYSROOT"
 
 # Build native libraries + Rust staticlib + APK.
-perl "$PIXIEWOOD_DIR/pixiewood" build
+run_step "pixiewood-build" perl "$PIXIEWOOD_DIR/pixiewood" build
 
 # Sign release APK (use release keystore secrets when provided, else debug keystore).
 UNSIGNED=".pixiewood/android/app/build/outputs/apk/release/app-${ABI}-release-unsigned.apk"

@@ -88,6 +88,7 @@ jobs:
       - name: Prepare Package
         shell: msys2 {0}
         run: |
+          set -euo pipefail
           mkdir -p artifact/tsukimi-x86_64-windows-gnu/{bin,share,lib}
           cd artifact/tsukimi-x86_64-windows-gnu
 
@@ -96,13 +97,21 @@ jobs:
           cp -v "/${{ matrix.msystem }}/bin/libmpv-2.dll" bin/
           cp -v "/${{ matrix.msystem }}/bin/libepoxy-0.dll" bin/
 
-          cp -rv "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" lib/
-          find lib/gdk-pixbuf-2.0/2.10.0/loaders -type f ! -name "*.dll" -exec rm -vf "{}" \;
+          if [ -d "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" ]; then
+            cp -rv "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" lib/
+            if [ -d lib/gdk-pixbuf-2.0/2.10.0/loaders ]; then
+              find lib/gdk-pixbuf-2.0/2.10.0/loaders -type f ! -name "*.dll" -exec rm -vf "{}" \;
+            fi
+          fi
 
-          cp -rv "/${{ matrix.msystem }}/lib/gio" lib/
+          if [ -d "/${{ matrix.msystem }}/lib/gio" ]; then
+            cp -rv "/${{ matrix.msystem }}/lib/gio" lib/
+          fi
 
-          cp -rv "/${{ matrix.msystem }}/lib/gstreamer-1.0" lib/
-          find lib/gstreamer-1.0 -type f ! -name "*.dll" -exec rm -vf "{}" \;
+          if [ -d "/${{ matrix.msystem }}/lib/gstreamer-1.0" ]; then
+            cp -rv "/${{ matrix.msystem }}/lib/gstreamer-1.0" lib/
+            find lib/gstreamer-1.0 -type f ! -name "*.dll" -exec rm -vf "{}" \;
+          fi
 
           if [ -d "$GITHUB_WORKSPACE/target/i18n/locale" ]; then
             cp -rv "$GITHUB_WORKSPACE/target/i18n/locale" share/
@@ -121,20 +130,26 @@ jobs:
 
           find . -type d -empty -delete -print
 
-          (
-            cd lib/gstreamer-1.0
-            rm -fv \
-              libgstadpcmenc.dll libgstamfcodec.dll libgstdvbsubenc.dll libgstencoding.dll \
-              libgstfrei0r.dll libgstinter.dll libgstlame.dll libgstldac.dll libgstmpeg2enc.dll \
-              libgstmpegpsmux.dll libgstmpegtsmux.dll libgstmplex.dll libgstrealmedia.dll \
-              libgstsubenc.dll libgstsvtav1.dll libgstsvthevcenc.dll libgsttwolame.dll \
-              libgstvoamrwbenc.dll libgstwavenc.dll libgstx264.dll libgstx265.dll \
-              libgstxingmux.dll libgsty4menc.dll libgstzbar.dll
-          )
+          if [ -d lib/gstreamer-1.0 ]; then
+            (
+              cd lib/gstreamer-1.0
+              rm -fv \
+                libgstadpcmenc.dll libgstamfcodec.dll libgstdvbsubenc.dll libgstencoding.dll \
+                libgstfrei0r.dll libgstinter.dll libgstlame.dll libgstldac.dll libgstmpeg2enc.dll \
+                libgstmpegpsmux.dll libgstmpegtsmux.dll libgstmplex.dll libgstrealmedia.dll \
+                libgstsubenc.dll libgstsvtav1.dll libgstsvthevcenc.dll libgsttwolame.dll \
+                libgstvoamrwbenc.dll libgstwavenc.dll libgstx264.dll libgstx265.dll \
+                libgstxingmux.dll libgsty4menc.dll libgstzbar.dll
+            )
+          fi
 
-          ldd bin/tsukimi.exe | grep '/${{ matrix.msystem }}.*\.dll' -o | sort -u | xargs -r -I{} cp -vn "{}" bin/
-          ldd bin/libmpv-2.dll | grep '/${{ matrix.msystem }}.*\.dll' -o | sort -u | xargs -r -I{} cp -vn "{}" bin/
-          find lib/ -type f -name "*.dll" -exec ldd "{}" \; | grep '/${{ matrix.msystem }}.*\.dll' -o | sort -u | xargs -r -I{} cp -vn "{}" bin/
+          {
+            ldd bin/tsukimi.exe || true
+            ldd bin/libmpv-2.dll || true
+            find lib/ -type f -name "*.dll" -exec ldd "{}" \; || true
+          } | grep -o '/${{ matrix.msystem }}[^ ]*\.dll' | sort -u | while IFS= read -r dll; do
+            [ -f "$dll" ] && cp -v --update=none "$dll" bin/
+          done
 
       - name: Create NSIS installer
         shell: pwsh

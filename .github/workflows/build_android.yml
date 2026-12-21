@@ -95,12 +95,13 @@ jobs:
           set -o pipefail
           sdkmanager "platform-tools" "platforms;${PLATFORM}" "build-tools;${BUILD_TOOLS}" "ndk;${NDK_VER}"
 
-      - name: Clone Pixiewood at pinned revision
+      - name: Clone Pixiewood and mini-studio
         run: |
           set -euo pipefail
           REV=$(grep -oP '^pixiewood\s*=\s*"\K[0-9a-f]+' android/pixiewood.lock)
           git clone https://github.com/sp1ritCS/gtk-android-builder.git "${RUNNER_TEMP}/pixiewood"
           git -C "${RUNNER_TEMP}/pixiewood" checkout "$REV"
+          git clone --depth 1 https://github.com/sp1ritCS/mini-studio.git "${RUNNER_TEMP}/mini-studio"
 
       - name: Prepare signing keystore
         env:
@@ -114,6 +115,7 @@ jobs:
       - name: Build Android APK (${{ matrix.platform }})
         env:
           PIXIEWOOD_DIR: ${{ runner.temp }}/pixiewood
+          ANDROID_STUDIO_DIR: ${{ runner.temp }}/mini-studio
           TSUKIMI_ANDROID_SYSROOT: ${{ runner.temp }}/sysroot-${{ matrix.arch }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
