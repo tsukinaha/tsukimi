@@ -35,9 +35,11 @@ def main(argv: list[str]) -> int:
     env["PKG_CONFIG_ALLOW_CROSS"] = "1"
     env.pop("PKG_CONFIG_SYSROOT_DIR", None)
 
-    # Tell gettext-sys to use pre-provided intl instead of building GNU gettext from source.
+    # Tell gettext-sys to use pre-provided intl (dylib mode so rustc staticlib
+    # does not attempt to bundle libintl.a; Meson links proxy-libintl into the
+    # final libtsukimi.so).
     env["GETTEXT_DIR"] = os.path.join(sysroot, "gettext")
-    env["GETTEXT_STATIC"] = "1"
+    env.pop("GETTEXT_STATIC", None)
 
     cmd = [
         args.cargo,

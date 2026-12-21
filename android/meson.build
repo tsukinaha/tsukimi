@@ -14,7 +14,7 @@ add_project_link_arguments('-Wl,-Bsymbolic', language: ['c', 'cpp'])
 gtk_dep = dependency('gtk4')
 adw_dep = dependency('libadwaita-1')
 glib_dep = dependency('glib-2.0')
-intl_dep = dependency('intl', required: false)
+intl_dep = dependency('intl', fallback: ['proxy-libintl', 'intl_dep'], required: false)
 gst_dep = dependency('gstreamer-full-1.0', fallback: ['gstreamer-full', 'gst_full_dep'])
 
 glib_compile_resources = find_program('glib-compile-resources')
