@@ -55,13 +55,22 @@
                                         <property name="margin-end">12</property>
                                         <property name="valign">start</property>
                                         <child>
-                                          <object class="AdwActionRow" id="hint">
-                                            <property name="title" translatable="yes">Not Available</property>
-                                            <property name="subtitle" translatable="yes">This page is READ-ONLY, because you have no permission to modify it.</property>
+                                          <object class="GtkListBox">
+                                            <property name="selection-mode">none</property>
+                                            <property name="visible" bind-source="hint" bind-property="visible" bind-flags="sync-create"/>
                                             <style>
-                                              <class name="property"/>
-                                              <class name="error"/>
+                                              <class name="boxed-list"/>
                                             </style>
+                                            <child>
+                                              <object class="AdwActionRow" id="hint">
+                                                <property name="title" translatable="yes">Not Available</property>
+                                                <property name="subtitle" translatable="yes">This page is READ-ONLY, because you have no permission to modify it.</property>
+                                                <style>
+                                                  <class name="property"/>
+                                                  <class name="error"/>
+                                                </style>
+                                              </object>
+                                            </child>
                                           </object>
                                         </child>
                                         <child>

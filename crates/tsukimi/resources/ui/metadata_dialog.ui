@@ -66,113 +66,130 @@
                                         <property name="spacing">18</property>
                                         <property name="valign">start</property>
                                         <child>
-                                          <object class="AdwActionRow" id="hint">
-                                            <property name="title" translatable="yes">Not Available</property>
-                                            <property name="subtitle" translatable="yes">This page is READ-ONLY, because you have no permission to modify it.</property>
+                                          <object class="GtkListBox">
+                                            <property name="selection-mode">none</property>
+                                            <property name="margin-start">12</property>
+                                            <property name="margin-end">12</property>
+                                            <property name="visible" bind-source="hint" bind-property="visible" bind-flags="sync-create"/>
                                             <style>
-                                              <class name="property"/>
-                                              <class name="error"/>
+                                              <class name="boxed-list"/>
                                             </style>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="AdwActionRow" id="path_entry">
-                                            <property name="use-markup">False</property>
-                                            <property name="title" translatable="yes">Path</property>
-                                            <property name="subtitle" translatable="yes">No data.</property>
-                                            <property name="subtitle-selectable">true</property>
-                                            <style>
-                                              <class name="property"/>
-                                            </style>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="AdwEntryRow" id="title_entry">
-                                            <property name="title" translatable="yes">Title</property>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="AdwEntryRow" id="sorttitle_entry">
-                                            <property name="title" translatable="yes">Sort Title</property>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="AdwActionRow" id="date_entry">
-                                            <property name="title" translatable="yes">Date Created</property>
-                                            <child type="suffix">
-                                              <object class="GtkMenuButton">
-                                                <property name="valign">center</property>
-                                                <property name="direction">down</property>
-                                                <property name="icon-name">x-office-calendar</property>
-                                                <property name="tooltip-text" translatable="yes">Pick Date</property>
-                                                <property name="popover">
-                                                  <object class="GtkPopover">
-                                                    <child>
-                                                      <object class="GtkCalendar">
-                                                        <signal name="day-selected" handler="on_day_selected" swapped="yes"/>
-                                                      </object>
-                                                    </child>
-                                                  </object>
-                                                </property>
+                                            <child>
+                                              <object class="AdwActionRow" id="hint">
+                                                <property name="title" translatable="yes">Not Available</property>
+                                                <property name="subtitle" translatable="yes">This page is READ-ONLY, because you have no permission to modify it.</property>
                                                 <style>
-                                                  <class name="flat"/>
+                                                  <class name="property"/>
+                                                  <class name="error"/>
                                                 </style>
                                               </object>
                                             </child>
-                                            <child type="suffix">
-                                              <object class="GtkMenuButton">
-                                                <property name="valign">center</property>
-                                                <property name="direction">down</property>
-                                                <property name="icon-name">document-open-recent-symbolic</property>
-                                                <property name="tooltip-text" translatable="yes">Pick Time</property>
-                                                <property name="popover">
-                                                  <object class="GtkPopover">
-                                                    <child>
-                                                      <object class="GtkBox">
-                                                        <property name="orientation">horizontal</property>
-                                                        <child>
-                                                          <object class="GtkSpinButton" id="hour_spin">
-                                                            <property name="orientation">vertical</property>
-                                                            <property name="adjustment">hour-adjustment</property>
-                                                            <signal name="value-changed" handler="on_time_changed" swapped="yes"/>
-                                                          </object>
-                                                        </child>
-                                                        <child>
-                                                          <object class="GtkLabel">
-                                                            <property name="label">:</property>
-                                                          </object>
-                                                        </child>
-                                                        <child>
-                                                          <object class="GtkSpinButton" id="minute_spin">
-                                                            <property name="orientation">vertical</property>
-                                                            <property name="adjustment">minute-adjustment</property>
-                                                            <signal name="value-changed" handler="on_time_changed" swapped="yes"/>
-                                                          </object>
-                                                        </child>
-                                                        <child>
-                                                          <object class="GtkLabel">
-                                                            <property name="label">:</property>
-                                                          </object>
-                                                        </child>
-                                                        <child>
-                                                          <object class="GtkSpinButton" id="second_spin">
-                                                            <property name="orientation">vertical</property>
-                                                            <property name="adjustment">second-adjustment</property>
-                                                            <signal name="value-changed" handler="on_time_changed" swapped="yes"/>
-                                                          </object>
-                                                        </child>
-                                                      </object>
-                                                    </child>
-                                                  </object>
-                                                </property>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <object class="AdwPreferencesGroup">
+                                            <property name="margin-start">12</property>
+                                            <property name="margin-end">12</property>
+                                            <child>
+                                              <object class="AdwActionRow" id="path_entry">
+                                                <property name="use-markup">False</property>
+                                                <property name="title" translatable="yes">Path</property>
+                                                <property name="subtitle" translatable="yes">No data.</property>
+                                                <property name="subtitle-selectable">true</property>
                                                 <style>
-                                                  <class name="flat"/>
+                                                  <class name="property"/>
                                                 </style>
                                               </object>
                                             </child>
-                                            <style>
-                                              <class name="property"/>
-                                            </style>
+                                            <child>
+                                              <object class="AdwEntryRow" id="title_entry">
+                                                <property name="title" translatable="yes">Title</property>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="AdwEntryRow" id="sorttitle_entry">
+                                                <property name="title" translatable="yes">Sort Title</property>
+                                              </object>
+                                            </child>
+                                            <child>
+                                              <object class="AdwActionRow" id="date_entry">
+                                                <property name="title" translatable="yes">Date Created</property>
+                                                <child type="suffix">
+                                                  <object class="GtkMenuButton">
+                                                    <property name="valign">center</property>
+                                                    <property name="direction">down</property>
+                                                    <property name="icon-name">x-office-calendar</property>
+                                                    <property name="tooltip-text" translatable="yes">Pick Date</property>
+                                                    <property name="popover">
+                                                      <object class="GtkPopover">
+                                                        <child>
+                                                          <object class="GtkCalendar">
+                                                            <signal name="day-selected" handler="on_day_selected" swapped="yes"/>
+                                                          </object>
+                                                        </child>
+                                                      </object>
+                                                    </property>
+                                                    <style>
+                                                      <class name="flat"/>
+                                                    </style>
+                                                  </object>
+                                                </child>
+                                                <child type="suffix">
+                                                  <object class="GtkMenuButton">
+                                                    <property name="valign">center</property>
+                                                    <property name="direction">down</property>
+                                                    <property name="icon-name">document-open-recent-symbolic</property>
+                                                    <property name="tooltip-text" translatable="yes">Pick Time</property>
+                                                    <property name="popover">
+                                                      <object class="GtkPopover">
+                                                        <child>
+                                                          <object class="GtkBox">
+                                                            <property name="orientation">horizontal</property>
+                                                            <child>
+                                                              <object class="GtkSpinButton" id="hour_spin">
+                                                                <property name="orientation">vertical</property>
+                                                                <property name="adjustment">hour-adjustment</property>
+                                                                <signal name="value-changed" handler="on_time_changed" swapped="yes"/>
+                                                              </object>
+                                                            </child>
+                                                            <child>
+                                                              <object class="GtkLabel">
+                                                                <property name="label">:</property>
+                                                              </object>
+                                                            </child>
+                                                            <child>
+                                                              <object class="GtkSpinButton" id="minute_spin">
+                                                                <property name="orientation">vertical</property>
+                                                                <property name="adjustment">minute-adjustment</property>
+                                                                <signal name="value-changed" handler="on_time_changed" swapped="yes"/>
+                                                              </object>
+                                                            </child>
+                                                            <child>
+                                                              <object class="GtkLabel">
+                                                                <property name="label">:</property>
+                                                              </object>
+                                                            </child>
+                                                            <child>
+                                                              <object class="GtkSpinButton" id="second_spin">
+                                                                <property name="orientation">vertical</property>
+                                                                <property name="adjustment">second-adjustment</property>
+                                                                <signal name="value-changed" handler="on_time_changed" swapped="yes"/>
+                                                              </object>
+                                                            </child>
+                                                          </object>
+                                                        </child>
+                                                      </object>
+                                                    </property>
+                                                    <style>
+                                                      <class name="flat"/>
+                                                    </style>
+                                                  </object>
+                                                </child>
+                                                <style>
+                                                  <class name="property"/>
+                                                </style>
+                                              </object>
+                                            </child>
                                           </object>
                                         </child>
                                         <child>

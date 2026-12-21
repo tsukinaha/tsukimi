@@ -149,7 +149,10 @@ mod imp {
             viewport.set_hexpand(true);
             viewport.set_overflow(gtk::Overflow::Visible);
             viewport.set_size_request(0, 0);
-            let scroll = ScrolledWindow::builder().child(&viewport).build();
+            let scroll = ScrolledWindow::builder()
+                .child(&viewport)
+                .focusable(false)
+                .build();
             scroll.set_parent(&*obj);
             scroll.add_css_class("boxed-list");
             scroll.fix();
@@ -211,6 +214,20 @@ mod imp {
     }
 
     impl WidgetImpl for LazyDiffView {
+        fn focus(&self, direction: gtk::DirectionType) -> bool {
+            self.scroll
+                .borrow()
+                .as_ref()
+                .is_some_and(|scroll| scroll.child_focus(direction))
+        }
+
+        fn grab_focus(&self) -> bool {
+            self.scroll
+                .borrow()
+                .as_ref()
+                .is_some_and(|scroll| scroll.grab_focus())
+        }
+
         fn compute_expand(&self, hexpand: &mut bool, vexpand: &mut bool) {
             if let Some(scroll) = self.scroll.borrow().as_ref() {
                 *hexpand = scroll.compute_expand(Orientation::Horizontal);
@@ -697,6 +714,9 @@ impl LazyDiffView {
 
     fn apply_orientation(&self) {
         let orientation = self.orientation();
+        if let Some(viewport) = self.imp().viewport.borrow().as_ref() {
+            viewport.set_orientation(orientation);
+        }
         let scroll = self.scroll();
         scroll.set_hscrollbar_policy(match orientation {
             Orientation::Horizontal => gtk::PolicyType::External,
