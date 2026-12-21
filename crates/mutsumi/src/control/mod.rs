@@ -28,6 +28,7 @@ pub fn init() {
     MutsumiPlayer::ensure_type();
     MutsumiControlSidebar::ensure_type();
     MutsumiMenuActions::ensure_type();
+    MutsumiScalePreview::ensure_type();
     MutsumiVideoScale::ensure_type();
     MutsumiScaleRow::ensure_type();
     MutsumiVolumeBar::ensure_type();

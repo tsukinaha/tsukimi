@@ -12,7 +12,7 @@ pub mod mpris;
 pub mod options_matcher;
 pub mod page;
 pub mod sink;
-pub mod video_scale;
+mod trickplay;
 pub mod volume_bar;
 
 pub use danmaku_popover::{

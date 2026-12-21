@@ -35,3 +35,30 @@
 .speed-label {
   text-shadow: 3px 3px 5px alpha(black, 1);
 }
+
+popover.scale-preview-popover > contents {
+  background-color: rgba(16, 16, 16, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+  color: white;
+  padding: 6px;
+}
+
+.scale-preview-thumbnail {
+  background-color: rgba(0, 0, 0, 0.85);
+  border-radius: 8px;
+}
+
+.scale-preview-picture {
+  border-radius: 8px;
+}
+
+.scale-preview-time {
+  padding: 0 4px;
+}
+
+.scale-preview-chapter {
+  opacity: 0.78;
+  padding: 0 4px;
+}

@@ -26,7 +26,6 @@ use super::{
     danmaku_cache_map::DanmakuCacheMap,
     danmaku_client::DanmakuClient,
     sink::MPVPlaySink,
-    video_scale::VideoScale,
 };
 use crate::{
     client::{
@@ -139,7 +138,7 @@ mod imp {
                 danmaku_sync::DanmakuSync,
                 menu_actions::MenuActions,
                 sink::MPVPlaySink,
-                video_scale::VideoScale,
+                trickplay::TrickplayController,
             },
             provider::tu_item::TuItem,
         },
@@ -170,7 +169,7 @@ mod imp {
         #[template_child]
         pub play_pause_image: TemplateChild<gtk::Image>,
         #[template_child]
-        pub video_scale: TemplateChild<VideoScale>,
+        pub video_scale: TemplateChild<MutsumiVideoScale>,
         #[template_child]
         pub progress_time_label: TemplateChild<gtk::Label>,
         #[template_child]
@@ -216,6 +215,7 @@ mod imp {
         pub(super) media_source_fallback: RefCell<Option<MediaSourceFallback>>,
         pub skippable_segments: RefCell<Option<Vec<MediaSegment>>>,
         pub current_segment_end: Cell<Option<f64>>,
+        pub trickplay: TrickplayController,
         pub popover: RefCell<Option<PopoverMenu>>,
         pub popover_count: Cell<u32>,
         pub menu_actions: MenuActions,
@@ -259,6 +259,7 @@ mod imp {
         type ParentType = adw::NavigationPage;
 
         fn class_init(klass: &mut Self::Class) {
+            MutsumiVideoScale::ensure_type();
             klass.bind_template();
             klass.bind_template_instance_callbacks();
             klass.install_action("mpv.play-pause", None, move |mpv, _action, _parameter| {
@@ -332,9 +333,25 @@ mod imp {
                 .flags(gtk::gio::SettingsBindFlags::SET)
                 .build();
 
-            self.video_scale.set_player(Some(&self.video.get()));
+            self.video_scale.set_player(Some(self.video.player()));
 
             let obj = self.obj();
+
+            self.video_scale.connect_hover_time_changed(glib::clone!(
+                #[weak]
+                obj,
+                move |scale, time| {
+                    obj.imp().trickplay.request_preview(time, scale);
+                }
+            ));
+
+            self.video_scale.connect_seek_finished(glib::clone!(
+                #[weak]
+                obj,
+                move |_, value| {
+                    obj.imp().video.update_position(value);
+                }
+            ));
 
             self.danmaku_popover_content.set_page(&obj);
             obj.set_popover();
@@ -664,6 +681,8 @@ impl MPVPage {
         let imp = self.imp();
         imp.file_loaded.set(false);
         imp.media_source_fallback.take();
+        imp.trickplay.reset(&imp.video_scale);
+        imp.video_scale.hide_preview();
         imp.danmaku_sync.reset();
         imp.danmakw.stop_rendering();
         imp.danmakw.set_visible(false);
@@ -685,6 +704,8 @@ impl MPVPage {
         imp.video.player().push_an_empty_texture();
         imp.file_loaded.set(false);
         imp.media_source_fallback.take();
+        imp.trickplay.reset(&imp.video_scale);
+        imp.video_scale.hide_preview();
         imp.danmaku_sync.reset();
         imp.danmakw.stop_rendering();
         imp.danmakw.set_visible(false);
@@ -717,6 +738,7 @@ impl MPVPage {
         let id = item.id();
         let series_id = item.series_id();
         self.imp().video_scale.reset_scale();
+        self.imp().trickplay.reset(&self.imp().video_scale);
         self.imp().last_playback_position.set(start_seconds);
         self.reset_skippable_segments();
 
@@ -813,6 +835,8 @@ impl MPVPage {
                 };
 
                 imp.back.replace(Some(back));
+                imp.trickplay
+                    .load(id.to_owned(), media_source.id.to_owned(), &imp.video_scale);
 
                 let media_stream =
                     if let Some(sub_stream_index) = selected.as_ref().map(|s| s.sub_index) {
@@ -1113,7 +1137,7 @@ impl MPVPage {
     }
 
     #[template_callback]
-    fn on_progress_value_changed(&self, progress_scale: &VideoScale) {
+    fn on_progress_value_changed(&self, progress_scale: &MutsumiVideoScale) {
         let label = &self.imp().progress_time_label.get();
         let position = progress_scale.value();
         label.set_text(&format_duration(position as i64));
@@ -1605,6 +1629,9 @@ impl MPVPage {
 
     fn set_reveal_overlay(&self, reveal: bool) {
         let imp = self.imp();
+        if !reveal {
+            imp.video_scale.hide_preview();
+        }
         imp.bottom_revealer.set_reveal_child(reveal);
         imp.top_revealer.set_reveal_child(reveal);
 
@@ -1627,6 +1654,8 @@ impl MPVPage {
     pub fn on_stop_clicked(&self) {
         self.imp().file_loaded.set(false);
         self.imp().media_source_fallback.take();
+        self.imp().trickplay.reset(&self.imp().video_scale);
+        self.imp().video_scale.hide_preview();
         self.imp().danmakw.set_visible(false);
         self.remove_timeout();
         self.reset_skippable_segments();
