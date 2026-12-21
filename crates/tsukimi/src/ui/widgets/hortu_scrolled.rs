@@ -113,6 +113,32 @@ mod imp {
                     if let Some(obj) = weak_obj.upgrade() {
                         tu_item.set_card_options(obj.card_options());
                     }
+                    tu_item.set_focusable(true);
+                    tu_item.add_css_class("tu-list-item-focusable");
+
+                    let key_controller = gtk::EventControllerKey::new();
+                    key_controller.connect_key_pressed(glib::clone!(
+                        #[weak]
+                        tu_item,
+                        #[upgrade_or]
+                        glib::Propagation::Proceed,
+                        move |_, key, _, _| {
+                            if !tu_item.is_focus() {
+                                return glib::Propagation::Proceed;
+                            }
+                            if matches!(
+                                key,
+                                gtk::gdk::Key::Return
+                                    | gtk::gdk::Key::KP_Enter
+                                    | gtk::gdk::Key::space
+                            ) {
+                                tu_item.item().activate(&tu_item);
+                                return glib::Propagation::Stop;
+                            }
+                            glib::Propagation::Proceed
+                        }
+                    ));
+                    tu_item.add_controller(key_controller);
 
                     let gesture = gtk::GestureClick::new();
                     gesture.set_button(1);

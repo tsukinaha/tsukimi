@@ -24,6 +24,9 @@
                     <property name="spacing">12</property>
                     <property name="valign">fill</property>
                     <property name="overflow">visible</property>
+                    <style>
+                      <class name="tu-list-item-focus-ring"/>
+                    </style>
                     <child>
                       <object class="FixedBin" id="cover_frame">
                         <property name="halign">start</property>
@@ -50,6 +53,8 @@
                             </child>
                             <child type="overlay">
                               <object class="GtkButton" id="played_mark">
+                                <property name="focusable">False</property>
+                                <property name="can-target">False</property>
                                 <property name="halign">end</property>
                                 <property name="valign">start</property>
                                 <property name="margin-end">8</property>
@@ -64,6 +69,8 @@
                             </child>
                             <child type="overlay">
                               <object class="GtkButton" id="folder_mark">
+                                <property name="focusable">False</property>
+                                <property name="can-target">False</property>
                                 <property name="halign">end</property>
                                 <property name="valign">start</property>
                                 <property name="margin-end">8</property>

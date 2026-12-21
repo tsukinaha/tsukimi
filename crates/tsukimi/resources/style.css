@@ -387,6 +387,16 @@ progressbar.accent > trough > progress {
     box-shadow: none;
 }
 
+.tu-list-item-focusable:focus:focus-visible {
+    outline: none;
+}
+
+.tu-list-item-focusable:focus:focus-visible .tu-list-item-focus-ring {
+    border-radius: 10px;
+    outline: 2px solid alpha(@accent_color, 0.7);
+    outline-offset: 2px;
+}
+
 .cover-progress-frame {
     border-radius: 10px;
 }

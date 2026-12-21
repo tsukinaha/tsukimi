@@ -38,6 +38,7 @@ mod imp {
         pub(super) vadjustment_handler: RefCell<Option<SignalHandlerId>>,
         pub(super) hscroll_policy: Cell<ScrollablePolicy>,
         pub(super) vscroll_policy: Cell<ScrollablePolicy>,
+        pub(super) orientation: Cell<gtk::Orientation>,
     }
 
     impl Default for VirtualViewport {
@@ -54,6 +55,7 @@ mod imp {
                 vadjustment_handler: RefCell::new(None),
                 hscroll_policy: Cell::new(ScrollablePolicy::Minimum),
                 vscroll_policy: Cell::new(ScrollablePolicy::Minimum),
+                orientation: Cell::new(gtk::Orientation::Vertical),
             }
         }
     }
@@ -134,6 +136,14 @@ mod imp {
     }
 
     impl WidgetImpl for VirtualViewport {
+        fn focus(&self, direction: gtk::DirectionType) -> bool {
+            self.obj().focus_children(direction)
+        }
+
+        fn grab_focus(&self) -> bool {
+            self.obj().focus_children(gtk::DirectionType::TabForward)
+        }
+
         fn compute_expand(&self, hexpand: &mut bool, vexpand: &mut bool) {
             for child in self.children.borrow().iter() {
                 *hexpand |= child.widget.compute_expand(gtk::Orientation::Horizontal);
@@ -203,6 +213,218 @@ glib::wrapper! {
 impl VirtualViewport {
     pub fn new() -> Self {
         glib::Object::new()
+    }
+
+    pub fn set_orientation(&self, orientation: gtk::Orientation) {
+        self.imp().orientation.set(orientation);
+    }
+
+    fn focus_children(&self, direction: gtk::DirectionType) -> bool {
+        let mut sorted: Vec<ChildLayout> = self
+            .imp()
+            .children
+            .borrow()
+            .iter()
+            .filter(|layout| layout.widget.is_visible() && layout.widget.is_sensitive())
+            .cloned()
+            .collect();
+
+        if sorted.is_empty() {
+            return false;
+        }
+
+        sorted.sort_by(|a, b| {
+            a.y.get()
+                .total_cmp(&b.y.get())
+                .then_with(|| a.x.get().total_cmp(&b.x.get()))
+        });
+
+        let orientation = self.imp().orientation.get();
+        let focus_child = self.focus_child();
+
+        if let Some(current_widget) = focus_child {
+            if current_widget.child_focus(direction) {
+                if let Some(layout) = sorted.iter().find(|l| l.widget == current_widget) {
+                    self.scroll_layout_into_view(layout);
+                }
+                return true;
+            }
+
+            let Some(current_idx) = sorted.iter().position(|l| l.widget == current_widget) else {
+                return false;
+            };
+
+            let step = match direction {
+                gtk::DirectionType::TabForward => Some(1isize),
+                gtk::DirectionType::TabBackward => Some(-1),
+                gtk::DirectionType::Right if orientation == gtk::Orientation::Horizontal => Some(1),
+                gtk::DirectionType::Left if orientation == gtk::Orientation::Horizontal => Some(-1),
+                gtk::DirectionType::Down if orientation == gtk::Orientation::Vertical => Some(1),
+                gtk::DirectionType::Up if orientation == gtk::Orientation::Vertical => Some(-1),
+                _ => None,
+            };
+
+            match step {
+                Some(1) => {
+                    for layout in &sorted[current_idx + 1..] {
+                        if layout.widget.child_focus(direction) {
+                            self.scroll_layout_into_view(layout);
+                            return true;
+                        }
+                    }
+                }
+                Some(-1) => {
+                    for layout in sorted[..current_idx].iter().rev() {
+                        if layout.widget.child_focus(direction) {
+                            self.scroll_layout_into_view(layout);
+                            return true;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            return false;
+        }
+
+        let forward = matches!(
+            direction,
+            gtk::DirectionType::TabForward | gtk::DirectionType::Right | gtk::DirectionType::Down
+        );
+
+        if forward {
+            let start = self.first_visible_index(&sorted, orientation);
+            for layout in &sorted[start..] {
+                if layout.widget.child_focus(direction) {
+                    self.scroll_layout_into_view(layout);
+                    return true;
+                }
+            }
+            for layout in &sorted[..start] {
+                if layout.widget.child_focus(direction) {
+                    self.scroll_layout_into_view(layout);
+                    return true;
+                }
+            }
+        } else {
+            let start = self.last_visible_index(&sorted, orientation);
+            for layout in sorted[..=start].iter().rev() {
+                if layout.widget.child_focus(direction) {
+                    self.scroll_layout_into_view(layout);
+                    return true;
+                }
+            }
+            for layout in sorted[start + 1..].iter().rev() {
+                if layout.widget.child_focus(direction) {
+                    self.scroll_layout_into_view(layout);
+                    return true;
+                }
+            }
+        }
+
+        false
+    }
+
+    fn first_visible_index(&self, sorted: &[ChildLayout], orientation: gtk::Orientation) -> usize {
+        let imp = self.imp();
+        match orientation {
+            gtk::Orientation::Horizontal => {
+                let scroll_x = imp.hadjustment.borrow().value();
+                let alloc_w = imp.allocated_width.get().max(0) as f64;
+                sorted
+                    .iter()
+                    .position(|layout| {
+                        let w = if layout.width.get() < 0 {
+                            alloc_w
+                        } else {
+                            layout.width.get() as f64
+                        };
+                        layout.x.get() + w > scroll_x + 1.0
+                    })
+                    .unwrap_or(0)
+            }
+            _ => {
+                let scroll_y = imp.vadjustment.borrow().value();
+                let alloc_h = imp.allocated_height.get().max(0) as f64;
+                sorted
+                    .iter()
+                    .position(|layout| {
+                        let h = if layout.height.get() < 0 {
+                            alloc_h
+                        } else {
+                            layout.height.get() as f64
+                        };
+                        layout.y.get() + h > scroll_y + 1.0
+                    })
+                    .unwrap_or(0)
+            }
+        }
+    }
+
+    fn last_visible_index(&self, sorted: &[ChildLayout], orientation: gtk::Orientation) -> usize {
+        let imp = self.imp();
+        let fallback = sorted.len().saturating_sub(1);
+        match orientation {
+            gtk::Orientation::Horizontal => {
+                let adj = imp.hadjustment.borrow();
+                let view_end = adj.value() + adj.page_size();
+                sorted
+                    .iter()
+                    .rposition(|layout| layout.x.get() < view_end - 1.0)
+                    .unwrap_or(fallback)
+            }
+            _ => {
+                let adj = imp.vadjustment.borrow();
+                let view_end = adj.value() + adj.page_size();
+                sorted
+                    .iter()
+                    .rposition(|layout| layout.y.get() < view_end - 1.0)
+                    .unwrap_or(fallback)
+            }
+        }
+    }
+
+    fn scroll_layout_into_view(&self, layout: &ChildLayout) {
+        let imp = self.imp();
+        match imp.orientation.get() {
+            gtk::Orientation::Horizontal => {
+                let adj = imp.hadjustment.borrow().clone();
+                let page = adj.page_size();
+                if page <= 0.0 {
+                    return;
+                }
+                let x = layout.x.get();
+                let w = if layout.width.get() < 0 {
+                    imp.allocated_width.get().max(0) as f64
+                } else {
+                    layout.width.get() as f64
+                };
+                let current = adj.value();
+                if x < current {
+                    adj.set_value(x.max(0.0));
+                } else if x + w > current + page {
+                    adj.set_value((x + w - page).max(0.0));
+                }
+            }
+            _ => {
+                let adj = imp.vadjustment.borrow().clone();
+                let page = adj.page_size();
+                if page <= 0.0 {
+                    return;
+                }
+                let y = layout.y.get();
+                let h = if layout.height.get() < 0 {
+                    imp.allocated_height.get().max(0) as f64
+                } else {
+                    layout.height.get() as f64
+                };
+                let current = adj.value();
+                if y < current {
+                    adj.set_value(y.max(0.0));
+                } else if y + h > current + page {
+                    adj.set_value((y + h - page).max(0.0));
+                }
+            }
+        }
     }
 
     pub fn add_child(

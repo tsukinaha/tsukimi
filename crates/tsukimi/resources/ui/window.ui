@@ -209,31 +209,39 @@
                                       </object>
                                     </child>
                                     <child type="bottom">
-                                      <object class="AdwActionRow" id="namerow">
-                                        <property name="halign">fill</property>
-                                        <property name="title-lines">1</property>
-                                        <property name="subtitle-lines">1</property>
-                                        <child type="prefix">
-                                          <object class="AdwAvatar" id="avatar">
-                                            <property name="size">30</property>
-                                            <property name="margin-start">12</property>
-                                            <property name="halign">start</property>
-                                            <child>
-                                              <object class="GtkGestureClick">
-                                                <property name="button">2</property>
-                                                <signal name="released" handler="avatar_pressed_cb" swapped="true"/>
+                                      <object class="GtkListBox">
+                                        <property name="selection-mode">none</property>
+                                        <style>
+                                          <class name="navigation-sidebar"/>
+                                        </style>
+                                        <child>
+                                          <object class="AdwActionRow" id="namerow">
+                                            <property name="halign">fill</property>
+                                            <property name="title-lines">1</property>
+                                            <property name="subtitle-lines">1</property>
+                                            <child type="prefix">
+                                              <object class="AdwAvatar" id="avatar">
+                                                <property name="size">30</property>
+                                                <property name="margin-start">12</property>
+                                                <property name="halign">start</property>
+                                                <child>
+                                                  <object class="GtkGestureClick">
+                                                    <property name="button">2</property>
+                                                    <signal name="released" handler="avatar_pressed_cb" swapped="true"/>
+                                                  </object>
+                                                </child>
                                               </object>
                                             </child>
-                                          </object>
-                                        </child>
-                                        <child type="suffix">
-                                          <object class="GtkToggleButton">
-                                            <property name="valign">center</property>
-                                            <property name="icon-name">applications-system-symbolic</property>
-                                            <property name="action-name">setting.account</property>
-                                            <style>
-                                              <class name="flat"/>
-                                            </style>
+                                            <child type="suffix">
+                                              <object class="GtkToggleButton">
+                                                <property name="valign">center</property>
+                                                <property name="icon-name">applications-system-symbolic</property>
+                                                <property name="action-name">setting.account</property>
+                                                <style>
+                                                  <class name="flat"/>
+                                                </style>
+                                              </object>
+                                            </child>
                                           </object>
                                         </child>
                                       </object>

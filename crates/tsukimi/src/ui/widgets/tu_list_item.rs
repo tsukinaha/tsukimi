@@ -207,9 +207,64 @@ pub mod imp {
         }
     }
 
-    impl WidgetImpl for TuListItem {}
+    impl WidgetImpl for TuListItem {
+        fn focus(&self, direction: gtk::DirectionType) -> bool {
+            let obj = self.obj();
+            if !obj.is_focusable() {
+                return self.parent_focus(direction);
+            }
+
+            if obj.is_focus() {
+                return match direction {
+                    gtk::DirectionType::TabForward => self.parent_focus(direction),
+                    _ => false,
+                };
+            }
+
+            if obj.focus_child().is_some() {
+                if self.parent_focus(direction) {
+                    return true;
+                }
+                return match direction {
+                    gtk::DirectionType::TabBackward => self.grab_focus_self(),
+                    _ => false,
+                };
+            }
+
+            match direction {
+                gtk::DirectionType::TabBackward => {
+                    if self.parent_focus(direction) {
+                        true
+                    } else {
+                        self.grab_focus_self()
+                    }
+                }
+                _ => self.grab_focus_self(),
+            }
+        }
+
+        fn grab_focus(&self) -> bool {
+            if self.obj().is_focusable() {
+                self.grab_focus_self()
+            } else {
+                self.parent_grab_focus()
+            }
+        }
+    }
 
     impl TuListItem {
+        fn grab_focus_self(&self) -> bool {
+            let obj = self.obj();
+            if !obj.is_focusable() || !obj.can_focus() || !obj.is_sensitive() || !obj.is_mapped() {
+                return false;
+            }
+            let Some(root) = obj.root() else {
+                return false;
+            };
+            root.set_focus(Some(&*obj));
+            true
+        }
+
         fn update_item_card_style(&self) {
             let integrated = SETTINGS.item_card_style_is_integrated();
 

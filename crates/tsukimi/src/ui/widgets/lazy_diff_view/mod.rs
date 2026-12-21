@@ -149,7 +149,10 @@ mod imp {
             viewport.set_hexpand(true);
             viewport.set_overflow(gtk::Overflow::Visible);
             viewport.set_size_request(0, 0);
-            let scroll = ScrolledWindow::builder().child(&viewport).build();
+            let scroll = ScrolledWindow::builder()
+                .child(&viewport)
+                .focusable(false)
+                .build();
             scroll.set_parent(&*obj);
             scroll.add_css_class("boxed-list");
             scroll.fix();
@@ -211,6 +214,20 @@ mod imp {
     }
 
     impl WidgetImpl for LazyDiffView {
+        fn focus(&self, direction: gtk::DirectionType) -> bool {
+            self.scroll
+                .borrow()
+                .as_ref()
+                .is_some_and(|scroll| scroll.child_focus(direction))
+        }
+
+        fn grab_focus(&self) -> bool {
+            self.scroll
+                .borrow()
+                .as_ref()
+                .is_some_and(|scroll| scroll.grab_focus())
+        }
+
         fn compute_expand(&self, hexpand: &mut bool, vexpand: &mut bool) {
             if let Some(scroll) = self.scroll.borrow().as_ref() {
                 *hexpand = scroll.compute_expand(Orientation::Horizontal);
@@ -697,6 +714,9 @@ impl LazyDiffView {
 
     fn apply_orientation(&self) {
         let orientation = self.orientation();
+        if let Some(viewport) = self.imp().viewport.borrow().as_ref() {
+            viewport.set_orientation(orientation);
+        }
         let scroll = self.scroll();
         scroll.set_hscrollbar_policy(match orientation {
             Orientation::Horizontal => gtk::PolicyType::External,
@@ -1094,4 +1114,92 @@ fn animate(
 
 fn lerp_f64(from: f64, to: f64, progress: f64) -> f64 {
     from + (to - from) * progress
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Clone)]
+    struct TestItem(String);
+
+    impl OnSameKey for TestItem {}
+
+    #[test]
+    fn tab_focus_enters_traverses_and_exits_lazy_diff_view() {
+        if gtk::init().is_err() {
+            return;
+        }
+
+        let window = gtk::Window::new();
+        window.set_default_size(600, 300);
+
+        let outer_scroll = gtk::ScrolledWindow::new();
+        let vbox = gtk::Box::new(Orientation::Vertical, 12);
+        let before_btn = gtk::Button::with_label("Before");
+        let after_btn = gtk::Button::with_label("After");
+
+        let view = LazyDiffView::with_factories(
+            Orientation::Horizontal,
+            |item: &TestItem| item.0.clone(),
+            |item: &TestItem| {
+                let btn = gtk::Button::with_label(&item.0);
+                btn.set_size_request(120, 80);
+                btn.upcast()
+            },
+            |widget, item: &TestItem| {
+                if let Some(btn) = widget.downcast_ref::<gtk::Button>() {
+                    btn.set_label(&item.0);
+                }
+            },
+        );
+        view.set_items(vec![
+            TestItem("card-0".into()),
+            TestItem("card-1".into()),
+            TestItem("card-2".into()),
+        ]);
+
+        vbox.append(&before_btn);
+        vbox.append(&view);
+        vbox.append(&after_btn);
+        outer_scroll.set_child(Some(&vbox));
+        window.set_child(Some(&outer_scroll));
+        window.present();
+
+        let ctx = glib::MainContext::default();
+        for _ in 0..20 {
+            ctx.iteration(false);
+        }
+
+        assert!(before_btn.grab_focus());
+        assert_eq!(gtk::prelude::GtkWindowExt::focus(&window), Some(before_btn.clone().upcast()));
+
+        // Tab into LazyDiffView -> card-0 -> card-1 -> card-2 -> After
+        let mut visited = Vec::new();
+        for _ in 0..4 {
+            assert!(window.child_focus(gtk::DirectionType::TabForward));
+            let focused = gtk::prelude::GtkWindowExt::focus(&window)
+                .and_downcast::<gtk::Button>()
+                .and_then(|b| b.label())
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            visited.push(focused);
+        }
+        assert_eq!(visited, vec!["card-0", "card-1", "card-2", "After"]);
+
+        // Shift+Tab back -> card-2 -> card-1 -> card-0 -> Before
+        let mut back_visited = Vec::new();
+        for _ in 0..4 {
+            assert!(window.child_focus(gtk::DirectionType::TabBackward));
+            let focused = gtk::prelude::GtkWindowExt::focus(&window)
+                .and_downcast::<gtk::Button>()
+                .and_then(|b| b.label())
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            back_visited.push(focused);
+        }
+        assert_eq!(back_visited, vec!["card-2", "card-1", "card-0", "Before"]);
+
+        window.close();
+    }
 }

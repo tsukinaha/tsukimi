@@ -40,6 +40,20 @@ mod imp {
     }
 
     impl WidgetImpl for FixedBin {
+        fn focus(&self, direction: gtk::DirectionType) -> bool {
+            self.child
+                .borrow()
+                .as_ref()
+                .is_some_and(|child| child.child_focus(direction))
+        }
+
+        fn grab_focus(&self) -> bool {
+            self.child
+                .borrow()
+                .as_ref()
+                .is_some_and(|child| child.grab_focus())
+        }
+
         fn compute_expand(&self, hexpand: &mut bool, vexpand: &mut bool) {
             *hexpand = false;
             *vexpand = false;
