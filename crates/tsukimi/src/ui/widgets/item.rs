@@ -284,16 +284,6 @@ pub(crate) mod imp {
             subdropdown.set_model(Some(&self.subselection));
 
             let obj = self.obj();
-            namedropdown.connect_selected_item_notify(glib::clone!(
-                #[weak]
-                obj,
-                move |_| {
-                    if !obj.imp().syncing_dropdowns.get() {
-                        obj.on_video_source_selected();
-                    }
-                }
-            ));
-
             let store = gtk::gio::ListStore::new::<TuObject>();
             self.selection.set_model(Some(&store));
             self.itemlist.set_model(Some(&self.selection));
@@ -801,6 +791,14 @@ impl ItemPage {
         }
 
         self.set_finishes_at(item.run_time_ticks(), item.playback_position_ticks());
+    }
+
+    #[template_callback]
+    fn on_video_source_selected_cb(&self) {
+        if self.imp().syncing_dropdowns.get() {
+            return;
+        }
+        self.on_video_source_selected();
     }
 
     fn on_video_source_selected(&self) {
