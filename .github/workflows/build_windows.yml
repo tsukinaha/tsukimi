@@ -153,9 +153,10 @@ jobs:
             ldd bin/tsukimi.exe || true
             ldd bin/libmpv-2.dll || true
             find lib/ -type f -name "*.dll" -exec ldd "{}" \; || true
-          } | { grep -o '/${{ matrix.msystem }}[^ ]*\.dll' || true; } | sort -u | while IFS= read -r dll; do
-            if [ -f "$dll" ]; then
-              cp -v --update=none "$dll" bin/
+          } | { grep -o '/${{ matrix.msystem }}[^ ]*\.dll' || true; } | /usr/bin/sort -u | while IFS= read -r dll; do
+            base=$(basename "$dll")
+            if [ -f "$dll" ] && [ ! -f "bin/$base" ]; then
+              cp -v "$dll" bin/
             fi
           done
 

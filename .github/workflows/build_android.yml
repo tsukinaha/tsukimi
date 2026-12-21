@@ -91,10 +91,16 @@ jobs:
           PLATFORM=$(grep -oP '^android-platform\s*=\s*"\K[^"]+' android/pixiewood.lock)
           BUILD_TOOLS=$(grep -oP '^android-build-tools\s*=\s*"\K[^"]+' android/pixiewood.lock)
           set +o pipefail
-          yes | sdkmanager --licenses >/dev/null
-          test "${PIPESTATUS[1]}" -eq 0
+          yes | sdkmanager --licenses >/dev/null || true
           set -o pipefail
-          sdkmanager "platform-tools" "platforms;${PLATFORM}" "build-tools;${BUILD_TOOLS}" "ndk;${NDK_VER}"
+          for attempt in 1 2 3; do
+            if sdkmanager "platform-tools" "platforms;${PLATFORM}" "build-tools;${BUILD_TOOLS}" "ndk;${NDK_VER}"; then
+              exit 0
+            fi
+            echo "sdkmanager attempt ${attempt} failed, retrying..."
+            sleep 10
+          done
+          exit 1
 
       - name: Clone Pixiewood and mini-studio
         run: |
