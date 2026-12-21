@@ -1,7 +1,7 @@
-use gst::glib::subclass::types::ObjectSubclassIsExt;
 use gtk::{
     glib,
     prelude::*,
+    subclass::prelude::*,
 };
 
 use crate::{

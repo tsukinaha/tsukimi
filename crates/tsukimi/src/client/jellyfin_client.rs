@@ -1000,6 +1000,34 @@ impl JellyfinClient {
         self.request(&path, &[]).await
     }
 
+    pub async fn update_ordered_views(&self, ordered_view_ids: &[String]) -> Result<()> {
+        let s = self.session();
+        let user_path = format!("Users/{}", s.account.user_id);
+        let mut user: Value = self.request(&user_path, &[]).await?;
+        let config = user
+            .get_mut("Configuration")
+            .and_then(Value::as_object_mut)
+            .context("User response missing Configuration object")?;
+
+        let mut merged: Vec<String> = ordered_view_ids.to_vec();
+        if let Some(existing) = config.get("OrderedViews").and_then(Value::as_array) {
+            for val in existing {
+                if let Some(id) = val.as_str()
+                    && !merged.iter().any(|existing_id| existing_id == id)
+                {
+                    merged.push(id.to_string());
+                }
+            }
+        }
+        config.insert("OrderedViews".to_string(), json!(merged));
+
+        let config_path = format!("Users/{}/Configuration", s.account.user_id);
+        self.post(&config_path, &[], &user["Configuration"])
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
+
     pub async fn get_latest(&self, id: &str) -> Result<Vec<SimpleListItem>> {
         let s = self.session();
         let path = format!("Users/{}/Items/Latest", s.account.user_id);

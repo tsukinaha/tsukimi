@@ -17,11 +17,7 @@ use tracing_subscriber::{
 
 use crate::dyn_event;
 
-/// gl renderer will glitch on fractional scaling
-/// vulkan renderer has poor performance
-const DEFAULT_RENDERER: &str = "gl";
-
-#[derive(Parser, Debug)]
+#[derive(Parser, Debug, Default)]
 #[command(version, about, long_about = None)]
 pub struct Args {
     /// File to write the log to. If not specified, logs will be written to
@@ -87,9 +83,11 @@ impl Args {
             return;
         }
 
-        if std::env::var("GSK_RENDERER").is_err() {
-            info!("Falling back to default GSK_RENDERER: {}", DEFAULT_RENDERER);
-            unsafe { std::env::set_var("GSK_RENDERER", DEFAULT_RENDERER) };
+        if std::env::var("GSK_RENDERER").is_err()
+            && let Some(default_renderer) = crate::platform::default_gsk_renderer()
+        {
+            info!("Falling back to default GSK_RENDERER: {}", default_renderer);
+            unsafe { std::env::set_var("GSK_RENDERER", default_renderer) };
         }
     }
 
@@ -132,6 +130,7 @@ impl Args {
         self.init_tracing_subscriber();
         self.init_gsk_renderer();
         self.init_glib_to_tracing();
+        crate::platform::init_env(self.xdg_cache_home.as_deref());
         self.init_rec2100_pq();
 
         std::panic::set_hook(Box::new(|info| {

@@ -244,6 +244,16 @@ where
     .await
 }
 
+pub async fn write_cache_entry<T>(cache_key: &str, data: T) -> Result<()>
+where
+    T: Serialize + Send + 'static,
+{
+    let mut path = jellyfin_cache_path().await;
+    path.push(format!("{cache_key}.json"));
+    let _ = write_to_cache_if_changed(path, data, None).await?;
+    Ok(())
+}
+
 pub async fn resolve_picture_file(source: PictureSource) -> Result<gio::File> {
     match source {
         PictureSource::Url { url, .. } => Ok(gio::File::for_uri(&url)),

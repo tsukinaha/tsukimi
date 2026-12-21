@@ -89,6 +89,7 @@ impl Settings {
     const KEY_MPV_DANMAKU_SHADOW_OFFSET: &'static str = "mpv-danmaku-shadow-offset";
     const KEY_REC2100_PQ_ENABLED: &'static str = "is-rec2100-pq-enabled";
     const KEY_DANMAKU_CACHE_MAP: &'static str = "danmaku-cache-map";
+    const KEY_HOME_TOP_SECTIONS_ORDER: &'static str = "home-top-sections-order";
 
     fn bind_setting(&self, key: &str, object: &impl IsA<glib::Object>, property: &str) {
         self.bind(key, object, property).build();
@@ -355,6 +356,17 @@ impl Settings {
 
     pub fn set_accounts(&self, accounts: Vec<Account>) -> Result<(), glib::BoolError> {
         self.set_string(Self::ACCOUNTS, &accounts.to_string())
+    }
+
+    pub fn home_top_sections_order(&self) -> Vec<String> {
+        self.strv(Self::KEY_HOME_TOP_SECTIONS_ORDER)
+            .into_iter()
+            .map(|s| s.to_string())
+            .collect()
+    }
+
+    pub fn set_home_top_sections_order(&self, order: &[&str]) -> Result<(), glib::BoolError> {
+        self.set_strv(Self::KEY_HOME_TOP_SECTIONS_ORDER, order)
     }
 
     pub fn preferred_version_descriptors(&self) -> Vec<Descriptor> {

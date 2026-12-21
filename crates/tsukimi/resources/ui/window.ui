@@ -136,14 +136,12 @@
                                             <property name="vexpand">True</property>
                                             <property name="tightening-threshold">200</property>
                                             <child>
-                                              <object class="GtkListBox" id="serversbox">
+                                              <object class="ReorderBox" id="serversbox">
+                                                <property name="orientation">vertical</property>
+                                                <property name="spacing">8</property>
                                                 <property name="halign">fill</property>
                                                 <property name="valign">start</property>
-                                                <property name="selection-mode">none</property>
-                                                <style>
-                                                  <class name="logo"/>
-                                                  <class name="boxed-list"/>
-                                                </style>
+                                                <signal name="reordered" handler="on_servers_reordered" swapped="yes"/>
                                               </object>
                                             </child>
                                           </object>

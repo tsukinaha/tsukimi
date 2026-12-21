@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Pixiewood manifest template for Tsukimi on Android.
+     build-android.sh substitutes @ARCH@ for per-architecture builds. -->
+<app xmlns="https://sp1rit.arpa/pixiewood/" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <metainfo vercalc="sem121010">
+    <xi:include href="build://@ARCH@/app.metainfo.xml" parse="xml"/>
+  </metainfo>
+  <style>
+    <theme name="adw"/>
+    <icon type="generate">
+      <drawable target="foreground" scale=".6" type="svg" path="src://icon.svg"/>
+      <color target="background">#FFFFFF</color>
+    </icon>
+  </style>
+  <!-- GStreamer (gstreamer-full) is supplied by android/subprojects/gstreamer-full.wrap. -->
+  <dependencies>
+    <glib>
+      <patch>hack</patch>
+    </glib>
+    <cairo/>
+    <fontconfig/>
+    <harfbuzz/>
+    <gdk-pixbuf/>
+    <gtk/>
+    <libadwaita/>
+  </dependencies>
+  <build target="tsukimi">
+    <architectures>
+      <arch>@ARCH@</arch>
+    </architectures>
+    <configure-options>
+      <option>-Dfontconfig:tests=disabled</option>
+      <option>-Dgdk-pixbuf:man=false</option>
+      <!-- Static gst-full for in-process GStreamer music playback (playbin3). -->
+      <option>-Dgstreamer-full:default_library=static</option>
+      <option>-Dgstreamer:default_library=static</option>
+      <option>-Dgst-plugins-base:default_library=static</option>
+      <option>-Dgst-plugins-good:default_library=static</option>
+      <option>-Dgst-plugins-bad:default_library=static</option>
+      <option>-Dgst-libav:default_library=static</option>
+      <option>-DFFmpeg:default_library=static</option>
+      <option>-Dgstreamer-full:gst-full=enabled</option>
+      <option>-Dgstreamer-full:gst-full-target-type=static_library</option>
+      <option>-Dgstreamer-full:gst-full-libraries=gstreamer-1.0</option>
+      <!-- Disable unneeded monorepo subprojects and tooling. -->
+      <option>-Dgstreamer-full:ugly=disabled</option>
+      <option>-Dgstreamer-full:devtools=disabled</option>
+      <option>-Dgstreamer-full:ges=disabled</option>
+      <option>-Dgstreamer-full:rtsp_server=disabled</option>
+      <option>-Dgstreamer-full:gst-examples=disabled</option>
+      <option>-Dgstreamer-full:webrtc=disabled</option>
+      <option>-Dgstreamer-full:libnice=disabled</option>
+      <option>-Dgstreamer-full:python=disabled</option>
+      <option>-Dgstreamer-full:orc=disabled</option>
+      <option>-Dgstreamer-full:tools=disabled</option>
+      <option>-Dgstreamer-full:tests=disabled</option>
+      <option>-Dgstreamer-full:introspection=disabled</option>
+      <option>-Dgstreamer-full:nls=disabled</option>
+      <option>-Dgstreamer-full:tls=disabled</option>
+      <!-- Enable plugins required for playbin3 audio playback on Android. -->
+      <option>-Dgstreamer-full:libav=enabled</option>
+      <option>-Dgst-plugins-base:playback=enabled</option>
+      <option>-Dgst-plugins-base:audioconvert=enabled</option>
+      <option>-Dgst-plugins-base:audioresample=enabled</option>
+      <option>-Dgst-plugins-base:volume=enabled</option>
+      <option>-Dgst-plugins-base:typefind=enabled</option>
+      <option>-Dgst-plugins-base:gio=enabled</option>
+      <option>-Dgst-plugins-base:gl=disabled</option>
+      <option>-Dgst-plugins-good:audioparsers=enabled</option>
+      <option>-Dgst-plugins-good:isomp4=enabled</option>
+      <option>-Dgst-plugins-good:matroska=enabled</option>
+      <option>-Dgst-plugins-good:wavparse=enabled</option>
+      <option>-Dgst-plugins-good:id3demux=enabled</option>
+      <option>-Dgst-plugins-bad:opensles=enabled</option>
+      <option>-Dgst-plugins-bad:gl=disabled</option>
+      <option>-Dgst-plugins-bad:androidmedia=disabled</option>
+      <option>-Dgst-plugins-bad:fdkaac=disabled</option>
+      <option>-Dgst-plugins-bad:openh264=disabled</option>
+    </configure-options>
+  </build>
+</app>

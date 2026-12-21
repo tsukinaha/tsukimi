@@ -18,7 +18,10 @@ mod imp {
     use gtk::{
         CompositeTemplate,
         glib,
-        prelude::WidgetExt,
+        prelude::{
+            StaticTypeExt,
+            WidgetExt,
+        },
         subclass::prelude::*,
     };
 
@@ -29,16 +32,28 @@ mod imp {
                 control_sidebar::MPVControlSidebar,
                 page::MPVPage,
             },
-            provider::tu_object::TuObject,
+            provider::{
+                account_item::AccountItem,
+                tu_object::TuObject,
+            },
             widgets::{
                 media_viewer::MediaViewer,
                 player_toolbar::PlayerToolbarBox,
+                reorder_box::ReorderBox,
                 tu_overview_item::imp::ViewGroup,
                 utils::TuItemBuildExt,
             },
         },
         utils::spawn,
     };
+
+    pub struct AccountStore(pub gtk::gio::ListStore);
+
+    impl Default for AccountStore {
+        fn default() -> Self {
+            Self(gtk::gio::ListStore::new::<AccountItem>())
+        }
+    }
 
     // Object holding the state
     #[derive(CompositeTemplate, Default)]
@@ -63,7 +78,7 @@ mod imp {
         #[template_child]
         pub rootpic: TemplateChild<gtk::Picture>,
         #[template_child]
-        pub serversbox: TemplateChild<gtk::ListBox>,
+        pub serversbox: TemplateChild<ReorderBox>,
         #[template_child]
         pub login_stack: TemplateChild<gtk::Stack>,
         #[template_child]
@@ -80,6 +95,7 @@ mod imp {
         pub media_viewer: TemplateChild<MediaViewer>,
         #[template_child]
         pub servers_section: TemplateChild<adw::SidebarSection>,
+        pub accounts_store: AccountStore,
         pub selection: gtk::SingleSelection,
 
         #[template_child]
@@ -115,6 +131,7 @@ mod imp {
         pub mpv_playlist_selection: gtk::SingleSelection,
 
         pub suspend_cookie: Cell<Option<u32>>,
+        pub reset_generation: Cell<u64>,
 
         pub player_content_inset_provider: OnceCell<gtk::CssProvider>,
 
@@ -129,6 +146,7 @@ mod imp {
         type ParentType = adw::ApplicationWindow;
 
         fn class_init(klass: &mut Self::Class) {
+            ReorderBox::ensure_type();
             klass.bind_template();
             klass.bind_template_instance_callbacks();
             klass.install_action("win.relogin", None, move |window, _action, _parameter| {
@@ -213,14 +231,15 @@ mod imp {
             ));
 
             obj.bind_about_action();
+            obj.setup_sidebar_servers();
 
             spawn(glib::clone!(
                 #[weak(rename_to = obj)]
                 obj,
                 async move {
                     obj.setup_rootpic();
-                    obj.set_servers().await;
-                    obj.set_nav_servers();
+                    obj.reload_servers();
+                    obj.try_auto_select_server().await;
                     obj.set_shortcuts();
                 },
             ));
@@ -274,6 +293,7 @@ use crate::{
         models::SETTINGS,
         provider::{
             IS_ADMIN,
+            account_item::AccountItem,
             core_song::CoreSong,
             tu_item::TuItem,
             tu_object::TuObject,
@@ -317,6 +337,7 @@ impl Window {
 
         const PLAYER_SCROLL_CONTENT_SELECTOR: &str = r#"
         .player-toolbar-scroll-area scrolledwindow > viewport > box.vertical,
+        .player-toolbar-scroll-area scrolledwindow > viewport > reorder-box,
         .player-toolbar-scroll-area scrolledwindow > viewport > clamp,
         .player-toolbar-scroll-area scrolledwindow > viewport > stack,
         .player-toolbar-scroll-area scrolledwindow > viewport > revealer,
@@ -395,117 +416,131 @@ impl Window {
         now_page.tag().map(|s| s.to_string())
     }
 
-    pub async fn set_servers(&self) {
+    fn setup_sidebar_servers(&self) {
         let imp = self.imp();
-        let listbox = &imp.serversbox;
-        listbox.remove_all();
+        imp.servers_section
+            .bind_model(Some(&imp.accounts_store.0), |obj| {
+                let account = obj
+                    .downcast_ref::<AccountItem>()
+                    .expect("accounts_store must contain AccountItem");
+                let check = gtk::Image::builder()
+                    .icon_name("object-select-symbolic")
+                    .valign(gtk::Align::Center)
+                    .build();
+                account
+                    .bind_property("is-active", &check, "visible")
+                    .sync_create()
+                    .build();
+
+                let suffix = adw::Bin::builder().child(&check).build();
+                suffix.connect_map(|widget| {
+                    if let Some(row) = widget.ancestor(gtk::ListBoxRow::static_type()) {
+                        row.add_css_class("sidebar-server-row");
+                    }
+                });
+
+                adw::SidebarItem::builder()
+                    .title(account.servername())
+                    .subtitle(account.username())
+                    .icon_name(account.icon_name())
+                    .suffix(&suffix)
+                    .build()
+            });
+    }
+
+    pub fn reload_servers(&self) {
+        let imp = self.imp();
         let accounts = SETTINGS.accounts();
-        for account in &accounts {
-            if SETTINGS.auto_select_server()
-                && account.servername == SETTINGS.preferred_server()
-                && JELLYFIN_CLIENT.session().account.user_id.is_empty()
-            {
-                let _ = JELLYFIN_CLIENT.init(account).await;
-                self.reset();
-            }
-        }
+        let active_account = JELLYFIN_CLIENT.session().account.clone();
+
+        let store_items: Vec<AccountItem> = accounts
+            .iter()
+            .map(|account| {
+                let item = AccountItem::from_simple(account);
+                item.set_is_active(
+                    !active_account.user_id.is_empty() && *account == active_account,
+                );
+                item
+            })
+            .collect();
+        imp.accounts_store
+            .0
+            .splice(0, imp.accounts_store.0.n_items(), &store_items);
+
+        imp.serversbox.remove_all();
         if accounts.is_empty() {
             imp.login_stack.set_visible_child_name("no-server");
             return;
-        } else {
-            imp.login_stack.set_visible_child_name("servers");
         }
-        for (index, account) in accounts.iter().enumerate() {
-            let server_action_row = server_action_row::ServerActionRow::new(account.to_owned());
+        imp.login_stack.set_visible_child_name("servers");
 
-            let drag_source = gtk::DragSource::builder()
-                .name("descriptor-drag-format")
-                .actions(gtk::gdk::DragAction::MOVE)
-                .build();
-
-            drag_source.connect_prepare(glib::clone!(
-                #[weak(rename_to = widget)]
-                server_action_row,
-                #[weak]
-                listbox,
-                #[strong]
-                account,
-                #[upgrade_or]
-                None,
-                move |drag_context, _x, _y| {
-                    listbox.drag_highlight_row(&widget);
-                    let icon = gtk::WidgetPaintable::new(Some(&widget));
-                    drag_context.set_icon(Some(&icon), 0, 0);
-                    let object = glib::BoxedAnyObject::new(account.to_owned());
-                    Some(gtk::gdk::ContentProvider::for_value(&object.to_value()))
-                }
-            ));
-
-            let drop_target = gtk::DropTarget::builder()
-                .name("descriptor-drag-format")
-                .propagation_phase(gtk::PropagationPhase::Capture)
-                .actions(gtk::gdk::DragAction::MOVE)
-                .build();
-
-            drop_target.set_types(&[glib::BoxedAnyObject::static_type()]);
-
-            drop_target.connect_drop(glib::clone!(
-                #[weak(rename_to = obj)]
-                self,
-                #[strong]
-                account,
-                #[upgrade_or]
-                false,
-                move |_drop_target, value, _y, _data| {
-                    let lr_account = value
-                        .get::<glib::BoxedAnyObject>()
-                        .expect("Failed to get descriptor from drop data");
-                    let lr_account: std::cell::Ref<Account> = lr_account.borrow();
-
-                    if account == *lr_account {
-                        return false;
-                    }
-
-                    let mut accounts = SETTINGS.accounts();
-                    let lr_index = accounts.iter().position(|d| *d == *lr_account).unwrap();
-                    accounts.remove(lr_index);
-                    accounts.insert(index, lr_account.to_owned());
-                    SETTINGS
-                        .set_accounts(accounts)
-                        .expect("Failed to set accounts");
-
-                    spawn(glib::clone!(
-                        #[weak]
-                        obj,
-                        async move {
-                            obj.set_servers().await;
-                            obj.set_nav_servers();
-                        }
-                    ));
-
-                    true
-                }
-            ));
-
-            server_action_row.add_controller(drag_source);
-            server_action_row.add_controller(drop_target);
-
-            listbox.append(&server_action_row);
+        for account in accounts {
+            let row = server_action_row::ServerActionRow::new(account);
+            imp.serversbox.append(&row);
         }
     }
 
-    pub fn set_nav_servers(&self) {
-        let imp = self.imp();
-        imp.servers_section.remove_all();
-        let accounts = SETTINGS.accounts();
-        for account in accounts {
-            let item = adw::SidebarItem::new(&account.servername);
-            item.set_icon_name(Some("network-server-symbolic"));
-            imp.servers_section.append(item);
+    async fn try_auto_select_server(&self) {
+        if !SETTINGS.auto_select_server() || !JELLYFIN_CLIENT.session().account.user_id.is_empty() {
+            return;
+        }
+        let preferred = SETTINGS.preferred_server();
+        let Some(account) = SETTINGS
+            .accounts()
+            .into_iter()
+            .find(|account| account.servername == preferred)
+        else {
+            return;
+        };
+        self.switch_server(account).await;
+    }
+
+    pub async fn switch_server(&self, account: Account) {
+        let _ = SETTINGS.set_preferred_server(&account.servername);
+        let _ = JELLYFIN_CLIENT.init(&account).await;
+        self.update_active_server_indicator();
+        self.reset();
+    }
+
+    fn update_active_server_indicator(&self) {
+        let active_account = JELLYFIN_CLIENT.session().account.clone();
+        let has_active = !active_account.user_id.is_empty();
+        let store = &self.imp().accounts_store.0;
+        for i in 0..store.n_items() {
+            if let Some(item) = store.item(i).and_downcast::<AccountItem>() {
+                item.set_is_active(has_active && item.account() == active_account);
+            }
+        }
+    }
+
+    #[template_callback]
+    fn on_servers_reordered(&self, old_index: u32, new_index: u32) {
+        let old_idx = old_index as usize;
+        let new_idx = new_index as usize;
+        let mut accounts = SETTINGS.accounts();
+        if old_idx >= accounts.len() || new_idx >= accounts.len() || old_idx == new_idx {
+            return;
+        }
+
+        let moved = accounts.remove(old_idx);
+        accounts.insert(new_idx, moved);
+        if let Err(e) = SETTINGS.set_accounts(accounts) {
+            tracing::warn!("Failed to persist reordered servers: {e}");
+            return;
+        }
+
+        // Sync sidebar ListStore in-place without rebuilding serversbox so the drop animation finishes cleanly.
+        let store = &self.imp().accounts_store.0;
+        if let Some(item) = store.item(old_index) {
+            store.remove(old_index);
+            store.insert(new_index, &item);
         }
     }
 
     pub fn reset(&self) {
+        let generation = self.imp().reset_generation.get().wrapping_add(1);
+        self.imp().reset_generation.set(generation);
+
         self.mainpage();
         self.imp().selectlist.set_selected(0);
 
@@ -515,11 +550,22 @@ impl Window {
             async move {
                 obj.account_setup().await;
                 obj.remove_all();
+
+                // Yield one frame so the window transition and old-page teardown paint
+                // before mounting the new HomePage.
+                glib::timeout_future(std::time::Duration::from_millis(16)).await;
+                if obj.imp().reset_generation.get() != generation {
+                    return;
+                }
+
                 obj.homepage();
 
                 let source =
                     spawn_tokio(async move { JELLYFIN_CLIENT.get_user_avatar_source().await })
                         .await;
+                if obj.imp().reset_generation.get() != generation {
+                    return;
+                }
                 let source = match source {
                     Ok(source) => source,
                     Err(e) => {
@@ -529,10 +575,14 @@ impl Window {
                 };
                 if let Some(source) = source
                     && let Ok(avatar) = resolve_picture_file(source).await
-                    && let Ok(texture) = gtk::gdk::Texture::from_file(&avatar)
+                    && let Ok(paintable) =
+                        super::image_paintable::paintable_from_file(avatar, None).await
                 {
-                    obj.imp().avatar.set_custom_image(Some(&texture));
-                } else {
+                    if obj.imp().reset_generation.get() != generation {
+                        return;
+                    }
+                    obj.imp().avatar.set_custom_image(Some(&paintable));
+                } else if obj.imp().reset_generation.get() == generation {
                     obj.imp()
                         .avatar
                         .set_custom_image(None::<&gtk::gdk::Paintable>);
@@ -896,19 +946,28 @@ impl Window {
         };
 
         if section == *imp.servers_section {
-            let section_idx = item.section_index() as usize;
-            let accounts = SETTINGS.accounts();
-            if let Some(account) = accounts.get(section_idx).cloned() {
-                spawn(glib::clone!(
-                    #[weak(rename_to = obj)]
-                    self,
-                    async move {
-                        SETTINGS.set_preferred_server(&account.servername).unwrap();
-                        let _ = JELLYFIN_CLIENT.init(&account).await;
-                        obj.reset();
-                    }
-                ));
+            let section_idx = item.section_index();
+            let Some(account_item) = imp
+                .accounts_store
+                .0
+                .item(section_idx)
+                .and_downcast::<AccountItem>()
+            else {
+                return;
+            };
+            let account = account_item.account();
+            if account == JELLYFIN_CLIENT.session().account {
+                let restore = imp.last_content_list_selection.get().unwrap_or(0).max(0) as u32;
+                imp.selectlist.set_selected(restore);
+                return;
             }
+            spawn(glib::clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    obj.switch_server(account).await;
+                }
+            ));
             return;
         }
 
@@ -993,22 +1052,11 @@ impl Window {
     }
 
     fn prevent_suspend(&self) {
-        let app = self.application().expect("No application found");
-        let cookie = app.inhibit(
-            Some(self),
-            gtk::ApplicationInhibitFlags::LOGOUT
-                | gtk::ApplicationInhibitFlags::IDLE
-                | gtk::ApplicationInhibitFlags::SUSPEND,
-            Some("Playing media"),
-        );
-        self.imp().suspend_cookie.replace(Some(cookie));
+        crate::platform::prevent_suspend(self);
     }
 
     pub fn allow_suspend(&self) {
-        let app = self.application().expect("No application found");
-        if let Some(cookie) = self.imp().suspend_cookie.take() {
-            app.uninhibit(cookie);
-        }
+        crate::platform::allow_suspend(self);
     }
 
     pub async fn update_item_page(&self, current_item: TuItem) {

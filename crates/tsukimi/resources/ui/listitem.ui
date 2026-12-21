@@ -43,15 +43,6 @@
                               <class name="cover-progress-frame"/>
                             </style>
                             <child type="overlay">
-                              <object class="GtkProgressBar" id="progress_bar">
-                                <property name="visible">false</property>
-                                <property name="valign">end</property>
-                                <style>
-                                  <class name="accent"/>
-                                </style>
-                              </object>
-                            </child>
-                            <child type="overlay">
                               <object class="GtkButton" id="played_mark">
                                 <property name="focusable">False</property>
                                 <property name="can-target">False</property>
@@ -84,18 +75,27 @@
                               </object>
                             </child>
                             <child type="overlay">
-                              <object class="GtkButton" id="direct_play_button">
+                              <object class="CircularProgressBin" id="play_progress">
                                 <property name="halign">start</property>
                                 <property name="valign">end</property>
                                 <property name="margin-start">8</property>
-                                <property name="margin-bottom">11</property>
-                                <property name="icon-name">media-playback-start-symbolic</property>
+                                <property name="margin-bottom">8</property>
                                 <property name="visible">false</property>
-                                <signal name="clicked" handler="on_play_clicked" swapped="yes"/>
                                 <style>
-                                  <class name="circular"/>
-                                  <class name="osd"/>
+                                  <class name="accent"/>
                                 </style>
+                                <property name="child">
+                                  <object class="GtkButton" id="direct_play_button">
+                                    <property name="icon-name">media-playback-start-symbolic</property>
+                                    <property name="has-tooltip">True</property>
+                                    <signal name="clicked" handler="on_play_clicked" swapped="yes"/>
+                                    <signal name="query-tooltip" handler="on_play_query_tooltip" swapped="yes"/>
+                                    <style>
+                                      <class name="circular"/>
+                                      <class name="osd"/>
+                                    </style>
+                                  </object>
+                                </property>
                               </object>
                             </child>
                           </object>

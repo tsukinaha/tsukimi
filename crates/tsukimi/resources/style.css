@@ -439,3 +439,53 @@ progressbar.accent > trough > progress {
         box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15);
     }
 }
+
+.reorder-drag-handle {
+    opacity: 0.45;
+    transition: opacity 150ms ease;
+}
+
+.reorder-drag-handle:hover,
+.reordering-dragged .reorder-drag-handle {
+    opacity: 0.9;
+}
+
+.home-section-reorderable {
+    transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.home-section-reorderable.reordering-dragged {
+    background-color: color-mix(in srgb, @card_bg_color 88%, @accent_bg_color 12%);
+    box-shadow: inset 0 0 0 1px alpha(@accent_color, 0.55);
+}
+
+.server-card {
+    border-radius: 12px;
+    padding: 10px 14px;
+    background-color: @card_bg_color;
+    color: @card_fg_color;
+    box-shadow: 0 0 0 1px @card_shade_color;
+    transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.server-card:hover {
+    background-color: color-mix(in srgb, @card_bg_color 92%, currentColor 8%);
+}
+
+.server-card:active {
+    background-color: color-mix(in srgb, @card_bg_color 84%, currentColor 16%);
+}
+
+.server-card:focus:focus-visible {
+    outline: 2px solid alpha(@accent_color, 0.7);
+    outline-offset: 2px;
+}
+
+.server-card.reordering-dragged {
+    background-color: color-mix(in srgb, @card_bg_color 90%, @accent_bg_color 10%);
+    box-shadow: 0 0 0 1px alpha(@accent_color, 0.45);
+}
+
+row.sidebar-server-row image.icon {
+    -gtk-icon-size: 24px;
+}

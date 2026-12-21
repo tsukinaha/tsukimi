@@ -6,13 +6,11 @@ use std::{
     },
 };
 
-use crate::{
-    MutsumiMpvError,
-    gdk_hdr_enabled,
-};
+use crate::MutsumiMpvError;
 
 use super::{
     logging,
+    platform,
     *,
 };
 use flume::{
@@ -182,13 +180,7 @@ impl MpvActor {
             mpv.set_option("auto-window-resize", "no")?;
             // GTK owns the viewport size; mpv should fit the video without resizing the viewport.
             mpv.set_option("keepaspect-window", "no")?;
-            mpv.set_option("vo", "gpu-next")?;
-
-            if gdk_hdr_enabled() {
-                mpv.set_option("target-colorspace-hint", "no")?;
-                mpv.set_option("target-prim", "bt.2020")?;
-                mpv.set_option("target-trc", "pq")?;
-            }
+            platform::configure_vo(&mpv)?;
 
             if let Some(initializer) = MPV_INITIALIZER.get() {
                 initializer(mpv)?;

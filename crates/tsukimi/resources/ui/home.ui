@@ -12,32 +12,41 @@
                 <property name="orientation">vertical</property>
                 <property name="valign">start</property>
                 <child>
-                  <object class="HortuScrolled" id="libhortu">
-                    <property name="title" translatable="yes">Library</property>
+                  <object class="ReorderBox" id="top_box">
+                    <property name="orientation">vertical</property>
+                    <signal name="reordered" handler="on_top_sections_reordered" swapped="yes"/>
+                    <child>
+                      <object class="HortuScrolled" id="libhortu">
+                        <property name="title" translatable="yes">Library</property>
+                        <property name="reorderable">True</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="HortuScrolled" id="hishortu">
+                        <property name="title" translatable="yes">Continue Watching</property>
+                        <property name="is-resume">True</property>
+                        <property name="prefer-thumb">True</property>
+                        <property name="card-shape">Backdrop</property>
+                        <property name="reorderable">True</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="HortuScrolled" id="nextuphortu">
+                        <property name="title" translatable="yes">Next Up</property>
+                        <property name="is-resume">True</property>
+                        <property name="prefer-thumb">True</property>
+                        <property name="card-shape">Backdrop</property>
+                        <property name="reorderable">True</property>
+                      </object>
+                    </child>
                   </object>
                 </child>
                 <child>
-                  <object class="HortuScrolled" id="hishortu">
-                    <property name="title" translatable="yes">Continue Watching</property>
-                    <property name="is-resume">True</property>
-                    <property name="prefer-thumb">True</property>
-                    <property name="card-shape">Backdrop</property>
-                  </object>
-                </child>
-                <child>
-                  <object class="HortuScrolled" id="nextuphortu">
-                    <property name="title" translatable="yes">Next Up</property>
-                    <property name="is-resume">True</property>
-                    <property name="prefer-thumb">True</property>
-                    <property name="card-shape">Backdrop</property>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkBox" id="libsbox">
+                  <object class="ReorderBox" id="libsbox">
                     <property name="orientation">vertical</property>
                     <property name="spacing">6</property>
-                    <property name="height-request">1000</property>
                     <property name="margin-bottom">18</property>
+                    <signal name="reordered" handler="on_latest_reordered" swapped="yes"/>
                   </object>
                 </child>
               </object>

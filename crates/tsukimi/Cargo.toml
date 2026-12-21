@@ -45,7 +45,6 @@ xxhash-rust = { workspace = true, features = ["xxh3"] }
 futures-util.workspace = true
 itertools.workspace = true
 moka = { workspace = true, features = ["future"] }
-glycin = { workspace = true, features = ["gdk4", "tokio"] }
 
 mutsumi.workspace = true
 dandanapi-client.workspace = true
@@ -61,6 +60,7 @@ render = []
 build_libmpv = []
 
 [target.'cfg(target_os = "linux")'.dependencies]
+glycin = { workspace = true, features = ["gdk4", "tokio"] }
 mpris-server.workspace = true
 gdk-x11 = { workspace = true, features = [
   "v4_18",
@@ -70,3 +70,9 @@ gdk-wayland = { workspace = true, features = [
   "v4_18",
   "wayland_crate",
 ] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { workspace = true, features = ["Win32_System_Power"] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource.workspace = true

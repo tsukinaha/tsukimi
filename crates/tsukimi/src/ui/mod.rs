@@ -22,6 +22,8 @@ pub use widgets::{
 
 pub fn init() {
     widgets::fixed_bin::FixedBin::ensure_type();
+    widgets::circular_progress_bin::CircularProgressBin::ensure_type();
+    widgets::reorder_box::ReorderBox::ensure_type();
     widgets::lazy_diff_view::LazyDiffView::ensure_type();
     widgets::menu_info::MenuInfo::ensure_type();
     widgets::hover_scale::HoverScale::ensure_type();

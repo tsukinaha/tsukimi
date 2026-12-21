@@ -10,6 +10,8 @@
     <child>
       <object class="GtkRevealer" id="revealer">
         <property name="reveal-child">False</property>
+        <property name="transition-type">crossfade</property>
+        <property name="transition-duration">150</property>
         <child>
           <object class="GtkBox">
             <property name="orientation">vertical</property>
@@ -19,9 +21,21 @@
             <property name="margin-top">18</property>
             <property name="margin-bottom">18</property>
             <child>
-              <object class="GtkBox">
+              <object class="GtkBox" id="header_box">
                 <property name="orientation">horizontal</property>
                 <property name="hexpand">True</property>
+                <child>
+                  <object class="GtkImage" id="drag_handle">
+                    <property name="visible" bind-source="HortuScrolled" bind-property="reorderable" bind-flags="sync-create"/>
+                    <property name="icon-name">list-drag-handle-symbolic</property>
+                    <property name="valign">center</property>
+                    <property name="margin-start">8</property>
+                    <property name="tooltip-text" translatable="yes">Drag to reorder</property>
+                    <style>
+                      <class name="reorder-drag-handle"/>
+                    </style>
+                  </object>
+                </child>
                 <child>
                   <object class="GtkLabel" id="label">
                     <property name="label" bind-source="HortuScrolled" bind-property="title" bind-flags="sync-create"/>

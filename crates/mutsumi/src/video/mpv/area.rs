@@ -1,13 +1,14 @@
 use glib::Object;
 use gtk::{
-    gio,
     glib,
+    prelude::*,
     subclass::prelude::*,
 };
 
 use crate::{
     PlayParams,
     video::{
+        MpvValue,
         backend::{
             TrackKind,
             TrackSelection,
@@ -18,30 +19,24 @@ use crate::{
 
 use super::{
     RENDER_UPDATE,
-    get_proc_address as epoxy_get_proc_address,
+    platform::{
+        append_gl_render_params,
+        get_proc_address as epoxy_get_proc_address,
+    },
 };
 
 mod imp {
-    use crate::video::{
-        MPV_CTRL,
-        MpvMessage,
-        MutsumiMpvError,
-        mpv::contexted::ContextedMPV,
-    };
-    use libmpv2::Mpv;
     use std::{
+        cell::{
+            Cell,
+            RefCell,
+        },
         ffi::c_void,
         sync::{
             Arc,
             OnceLock,
         },
     };
-
-    use super::*;
-
-    use tokio::sync::oneshot;
-
-    use gdk_x11::X11Display;
 
     use glib::subclass::Signal;
     use glow::HasContext;
@@ -51,21 +46,34 @@ mod imp {
             GLContext,
         },
         glib,
-        prelude::*,
     };
-    use libmpv2::render::{
-        OpenGLInitParams,
-        RenderContext,
-        RenderParam,
-        RenderParamApiType,
+    use libmpv2::{
+        Mpv,
+        render::{
+            OpenGLInitParams,
+            RenderContext,
+            RenderParam,
+            RenderParamApiType,
+        },
     };
     use once_cell::sync::OnceCell;
+    use tokio::sync::oneshot;
+
+    use crate::video::{
+        MPV_CTRL,
+        MpvMessage,
+        MutsumiMpvError,
+        mpv::contexted::ContextedMPV,
+    };
+
+    use super::*;
 
     #[derive(Default)]
     pub struct MPVGLArea {
         pub mpv: ContextedMPV,
-        pub mpv_ctx: OnceCell<RenderContext<'static>>,
+        pub mpv_ctx: RefCell<Option<RenderContext<'static>>>,
         pub gl_ctx: OnceCell<glow::Context>,
+        pub cleared: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -79,11 +87,18 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
 
-            self.obj().set_hexpand(true);
-            self.obj().set_vexpand(true);
+            let obj = self.obj();
+            obj.set_hexpand(true);
+            obj.set_vexpand(true);
         }
 
         fn dispose(&self) {
+            if self.mpv_ctx.borrow().is_some() {
+                if self.obj().is_realized() {
+                    self.obj().make_current();
+                }
+                self.mpv_ctx.borrow_mut().take();
+            }
             self.mpv.shutdown();
         }
 
@@ -122,6 +137,7 @@ mod imp {
                 obj,
                 async move {
                     while RENDER_UPDATE.rx.recv_async().await.is_ok() {
+                        obj.imp().cleared.set(false);
                         obj.queue_render();
                     }
                 }
@@ -129,13 +145,31 @@ mod imp {
         }
 
         fn unrealize(&self) {
+            if self.mpv_ctx.borrow().is_some() {
+                self.obj().make_current();
+                self.mpv_ctx.borrow_mut().take();
+            }
             self.parent_unrealize();
         }
     }
 
     impl GLAreaImpl for MPVGLArea {
         fn render(&self, _context: &GLContext) -> glib::Propagation {
-            let Some(ctx) = self.mpv_ctx.get() else {
+            let gl = self.glow_cxt();
+            if self.cleared.get() {
+                unsafe {
+                    gl.clear_color(0.0, 0.0, 0.0, 1.0);
+                    gl.clear(glow::COLOR_BUFFER_BIT);
+                }
+                return glib::Propagation::Stop;
+            }
+
+            let ctx_ref = self.mpv_ctx.borrow();
+            let Some(ctx) = ctx_ref.as_ref() else {
+                unsafe {
+                    gl.clear_color(0.0, 0.0, 0.0, 1.0);
+                    gl.clear(glow::COLOR_BUFFER_BIT);
+                }
                 return glib::Propagation::Stop;
             };
 
@@ -144,7 +178,7 @@ mod imp {
             let height = self.obj().height() * factor;
 
             unsafe {
-                let fbo = self.glow_cxt().get_parameter_i32(glow::FRAMEBUFFER_BINDING);
+                let fbo = gl.get_parameter_i32(glow::FRAMEBUFFER_BINDING);
                 ctx.render::<GLContext>(fbo, width, height, true).ok();
             }
             glib::Propagation::Stop
@@ -161,15 +195,7 @@ mod imp {
                 }),
             ];
 
-            // MPV render params to enable hardware decoding on X11 and Wayland
-            // displays.
-            //
-            // https://github.com/mpv-player/mpv/blob/86e12929aa0bbc61946d3804982acf887786a7cb/include/mpv/render_gl.h#L91
-            if let Ok(display_wrapper) = display.clone().downcast::<X11Display>() {
-                render_params.push(RenderParam::X11Display(
-                    unsafe { display_wrapper.xdisplay() } as *const c_void,
-                ));
-            }
+            append_gl_render_params(&mut render_params, &display);
 
             let (arc_tx, arc_rx) = oneshot::channel::<Arc<Mpv>>();
 
@@ -182,21 +208,37 @@ mod imp {
                 #[weak(rename_to = imp)]
                 self,
                 async move {
-                    let mpv = arc_rx.await.expect("Actor dropped sender");
-                    let mut ctx = mpv
-                        .create_render_context(render_params)
-                        .expect("Failed creating render context");
+                    let Ok(mpv) = arc_rx.await else {
+                        tracing::error!(target: "mutsumi::mpv", "Actor dropped InitRenderContext sender");
+                        return;
+                    };
+
+                    let obj = imp.obj();
+                    if !obj.is_realized() || obj.error().is_some() {
+                        imp.throw_error(MutsumiMpvError::AreaNotInitialized);
+                        return;
+                    }
+
+                    // Ensure this widget's GL context is current after awaiting the actor reply.
+                    obj.make_current();
+
+                    let mut ctx = match mpv.create_render_context(render_params) {
+                        Ok(ctx) => ctx,
+                        Err(err) => {
+                            tracing::error!(target: "mutsumi::mpv", %err, "Failed creating mpv GL render context");
+                            imp.throw_error(MutsumiMpvError::ContextNotInitialized);
+                            return;
+                        }
+                    };
                     ctx.set_update_callback(|| {
                         let _ = RENDER_UPDATE.tx.send(true);
                     });
-                    //SAFETY: Mpv is kept alive by the actor's Arc for the program lifetime
+                    // SAFETY: Mpv is kept alive by the actor's Arc for the program lifetime.
                     let ctx = unsafe {
                         std::mem::transmute::<RenderContext<'_>, RenderContext<'static>>(ctx)
                     };
-                    imp.mpv_ctx
-                        .set(ctx)
-                        .ok()
-                        .expect("MPV render context already set???");
+                    imp.mpv_ctx.replace(Some(ctx));
+                    obj.queue_render();
                 }
             ));
         }
@@ -219,9 +261,8 @@ mod imp {
 
 glib::wrapper! {
     pub struct MPVGLArea(ObjectSubclass<imp::MPVGLArea>)
-        @extends gtk::Widget ,gtk::GLArea,
-        @implements gio::ActionGroup, gio::ActionMap, gtk::Accessible, gtk::Buildable,
-                    gtk::ConstraintTarget, gtk::Native, gtk::ShortcutManager;
+        @extends gtk::Widget, gtk::GLArea,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
 impl Default for MPVGLArea {
@@ -239,7 +280,7 @@ impl MPVGLArea {
         &self.imp().mpv
     }
 
-    pub fn play(&self, source: PlayParams) {
+    pub fn play(&self, source: &PlayParams) {
         let url = source.url().into_owned();
         let start_time = source.start_time;
 
@@ -259,6 +300,47 @@ impl MPVGLArea {
                 mpv.pause(false);
             }
         ));
+    }
+
+    pub fn push_an_empty_texture(&self) {
+        self.imp().cleared.set(true);
+        self.queue_render();
+    }
+
+    pub fn set_loop_playlist(&self, loop_: &str) {
+        self.mpv().set_loop_playlist(loop_);
+    }
+
+    pub fn set_loop_file(&self, loop_: &str) {
+        self.mpv().set_loop_file(loop_);
+    }
+
+    pub fn playlist_shuffle(&self) {
+        self.mpv().playlist_shuffle();
+    }
+
+    pub fn playlist_unshuffle(&self) {
+        self.mpv().playlist_unshuffle();
+    }
+
+    pub fn set_playlist(&self, urls: &[String]) {
+        self.mpv().set_playlist(urls);
+    }
+
+    pub fn set_playlist_pos(&self, pos: i64) {
+        self.mpv().set_playlist_pos(pos);
+    }
+
+    pub fn playlist_add(&self, url: &str, index: i64) {
+        self.mpv().playlist_add(url, index);
+    }
+
+    pub fn playlist_remove(&self, index: i64) {
+        self.mpv().playlist_remove(index);
+    }
+
+    pub fn playlist_move(&self, from: i64, to: i64) {
+        self.mpv().playlist_move(from, to);
     }
 
     pub fn press_key(&self, key: u32, state: gtk::gdk::ModifierType) {
@@ -301,8 +383,12 @@ impl MPVGLArea {
         self.mpv().set_percent_position(value);
     }
 
-    pub fn set_start(&self, second: u64) {
+    pub fn set_start_time(&self, second: u64) {
         self.mpv().set_start_time(second);
+    }
+
+    pub fn set_start(&self, second: f64) {
+        self.mpv().set_start(second);
     }
 
     pub fn set_aid(&self, value: TrackSelection) {
@@ -359,6 +445,10 @@ impl MPVGLArea {
 
     pub fn set_sub_delay(&self, value: f64) {
         self.mpv().mpv.set_property("sub-delay", value);
+    }
+
+    pub fn set_sub_justify(&self, value: &str) {
+        self.mpv().mpv.set_property("sub-justify", value.to_owned());
     }
 
     pub fn set_sub_bold(&self, value: bool) {
@@ -473,6 +563,13 @@ impl MPVGLArea {
         self.mpv().mpv.set_property("cache-secs", value);
     }
 
+    pub fn set_property<V>(&self, property: &str, value: V)
+    where
+        V: Into<MpvValue>,
+    {
+        self.mpv().mpv.set_property(property, value);
+    }
+
     pub fn display_stats_toggle(&self) {
         self.mpv().display_stats_toggle();
     }
@@ -482,7 +579,7 @@ impl MPVGLArea {
     }
 
     pub fn set_position(&self, position: f64) {
-        self.mpv().set_percent_position(position);
+        self.mpv().set_position(position);
     }
 
     pub fn set_volume(&self, volume: f64) {

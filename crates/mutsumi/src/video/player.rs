@@ -8,9 +8,14 @@ use gtk::{
 use crate::{
     ContextedMPV,
     MpvValue,
-    MutsumiVideoSink,
     PlayParams,
 };
+
+#[cfg(target_os = "linux")]
+pub type VideoBackend = crate::MutsumiVideoSink;
+
+#[cfg(not(target_os = "linux"))]
+pub type VideoBackend = crate::MPVGLArea;
 
 use super::backend::{
     BoxedFuture,
@@ -18,6 +23,7 @@ use super::backend::{
     TrackSelection,
 };
 
+#[cfg(target_os = "linux")]
 mod imp {
     use std::cell::Cell;
 
@@ -124,6 +130,71 @@ mod imp {
     impl BinImpl for MutsumiVideoPlayer {}
 }
 
+#[cfg(not(target_os = "linux"))]
+mod imp {
+    use adw::{
+        prelude::*,
+        subclass::prelude::*,
+    };
+    use gtk::CssProvider;
+
+    use crate::MPVGLArea;
+
+    use super::*;
+
+    #[derive(Default, glib::Properties)]
+    #[properties(wrapper_type = super::MutsumiVideoPlayer)]
+    pub struct MutsumiVideoPlayer {
+        pub backend: MPVGLArea,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for MutsumiVideoPlayer {
+        const NAME: &'static str = "MutsumiVideoPlayer";
+        type Type = super::MutsumiVideoPlayer;
+        type ParentType = adw::Bin;
+    }
+
+    #[glib::derived_properties]
+    impl ObjectImpl for MutsumiVideoPlayer {
+        fn constructed(&self) {
+            self.parent_constructed();
+
+            let obj = self.obj();
+            obj.set_hexpand(true);
+            obj.set_vexpand(true);
+            obj.set_child(Some(&self.backend));
+
+            obj.add_css_class("mutsumi-video-player");
+
+            let provider = CssProvider::new();
+            provider.load_from_string(
+                "
+                .mutsumi-video-player {
+                    background: black;
+                }",
+            );
+
+            gtk::style_context_add_provider_for_display(
+                &gtk::gdk::Display::default().expect("Could not connect to display"),
+                &provider,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
+
+        fn dispose(&self) {
+            self.obj().set_child(gtk::Widget::NONE);
+        }
+    }
+
+    impl MutsumiVideoPlayer {
+        pub fn update_viewport(&self, _width: i32, _height: i32) {}
+    }
+
+    impl WidgetImpl for MutsumiVideoPlayer {}
+    impl BinImpl for MutsumiVideoPlayer {}
+}
+
 glib::wrapper! {
     pub struct MutsumiVideoPlayer(ObjectSubclass<imp::MutsumiVideoPlayer>)
         @extends gtk::Widget, adw::Bin,
@@ -145,7 +216,7 @@ impl MutsumiVideoPlayer {
         self.imp().update_viewport(width, height);
     }
 
-    pub fn backend_ref(&self) -> &MutsumiVideoSink {
+    pub fn backend_ref(&self) -> &VideoBackend {
         let imp = self.imp();
         &imp.backend
     }

@@ -1,6 +1,6 @@
 use gtk::glib;
 
-#[derive(Clone, glib::Boxed)]
+#[derive(Clone, PartialEq, Eq, glib::Boxed)]
 #[boxed_type(name = "TsukimiPictureSource", nullable)]
 pub enum PictureSource {
     Item {

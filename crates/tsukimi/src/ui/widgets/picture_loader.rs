@@ -28,7 +28,8 @@ static IMAGE_LOAD_SEMAPHORE: LazyLock<tokio::sync::Semaphore> = LazyLock::new(||
     tokio::sync::Semaphore::new(
         std::thread::available_parallelism()
             .map(|p| p.get())
-            .unwrap_or(4),
+            .unwrap_or(4)
+            .clamp(2, 4),
     )
 });
 
@@ -80,6 +81,7 @@ pub mod imp {
         pub broken: TemplateChild<gtk::Box>,
         pub cancellable: RefCell<Option<gio::Cancellable>>,
         pub generation: Cell<u64>,
+        pub active_source: RefCell<Option<PictureSource>>,
     }
 
     #[glib::object_subclass]
@@ -165,6 +167,9 @@ impl PictureLoader {
     }
 
     pub fn reload_source(&self, source: PictureSource) {
+        if self.imp().active_source.borrow().as_ref() == Some(&source) {
+            return;
+        }
         self.reset_view();
         match &source {
             PictureSource::Item {
@@ -190,6 +195,7 @@ impl PictureLoader {
     }
 
     pub fn reset(&self) {
+        self.imp().active_source.replace(None);
         self.cancel_current_request();
         self.reset_view();
     }
@@ -216,6 +222,7 @@ impl PictureLoader {
     }
 
     fn load_source(&self, source: PictureSource) {
+        self.imp().active_source.replace(Some(source.clone()));
         let load_token = self.new_request();
         let weak_self = self.downgrade();
         spawn(async move {
@@ -307,6 +314,7 @@ impl PictureLoader {
             return;
         }
         let imp = self.imp();
+        imp.active_source.replace(None);
         imp.broken.set_visible(true);
         imp.spinner.set_visible(false);
         imp.revealer.set_reveal_child(true);

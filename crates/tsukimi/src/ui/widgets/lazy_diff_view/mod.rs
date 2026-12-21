@@ -42,7 +42,7 @@ const HORIZONTAL_MIN_CONTENT_HEIGHT: i32 = 128;
 const VERTICAL_MIN_CONTENT_HEIGHT: i32 = 240;
 const VIRTUAL_ROW_EXTENT: i32 = 84;
 const VIRTUAL_COLUMN_EXTENT: i32 = 186;
-const VIRTUAL_ROW_BUFFER: usize = 4;
+const VIRTUAL_ROW_BUFFER: usize = 2;
 const VIRTUAL_RECYCLE_LIMIT: usize = 64;
 
 pub trait OnSameKey {
@@ -383,27 +383,7 @@ impl LazyDiffView {
 
     pub fn set_items<T: Clone + 'static>(&self, items: Vec<T>) {
         let row_data = self.row_data(items);
-        if self.imp().is_animating.get() {
-            *self.imp().pending_items.borrow_mut() = Some(row_data);
-            return;
-        }
-
-        self.imp().is_animating.set(true);
-        self.apply_items(row_data);
-
-        let weak_self = self.downgrade();
-        gtk::glib::timeout_add_local_once(DIFF_ANIMATION_QUEUE_DELAY, move || {
-            let Some(view) = weak_self.upgrade() else {
-                return;
-            };
-
-            view.finish_animation_batch();
-            view.imp().is_animating.set(false);
-            let pending_items = view.imp().pending_items.borrow_mut().take();
-            if let Some(items) = pending_items {
-                view.set_row_data(items);
-            }
-        });
+        self.set_row_data(row_data);
     }
 
     pub fn insert_item<T: Clone + 'static>(&self, index: usize, item: T) {
@@ -450,6 +430,13 @@ impl LazyDiffView {
     fn set_row_data(&self, items: Vec<RowData>) {
         if self.imp().is_animating.get() {
             *self.imp().pending_items.borrow_mut() = Some(items);
+            return;
+        }
+
+        let is_initial_populate =
+            self.imp().items.borrow().is_empty() && self.imp().rows.borrow().is_empty();
+        if is_initial_populate {
+            self.apply_items(items);
             return;
         }
 
@@ -520,7 +507,11 @@ impl LazyDiffView {
         self.reset_item_extent();
         self.resize_viewport();
 
-        let inserted_keys = self.visible_inserted_keys(&old_items);
+        let inserted_keys = if old_items.is_empty() {
+            HashSet::new()
+        } else {
+            self.visible_inserted_keys(&old_items)
+        };
         self.sync_visible_rows(reorder_offsets, inserted_keys);
     }
 
@@ -598,6 +589,20 @@ impl LazyDiffView {
     fn sync_visible_rows(
         &self, start_offsets: HashMap<String, f64>, inserted_keys: HashSet<String>,
     ) {
+        // Measure the first visible row before instantiating the full range so
+        // wide cards (e.g. Backdrop) do not over-create and immediately recycle rows.
+        if !self.imp().item_extent_measured.get() && !self.imp().items.borrow().is_empty() {
+            let probe_range = self.visible_range();
+            if !probe_range.is_empty() {
+                let first_index = probe_range.start;
+                let row_data = self.imp().items.borrow()[first_index].clone();
+                let row = self.row_for_data(&row_data, first_index, &inserted_keys);
+                let _ = self.update_item_extent_for_row(&row);
+                self.position_row(&row, first_index);
+                self.resize_viewport();
+            }
+        }
+
         let visible_range = self.visible_range();
         let visible_keys = {
             let items = self.imp().items.borrow();

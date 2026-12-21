@@ -18,14 +18,13 @@ yzlm = { version = "0.1.0", path = "crates/yzlm" }
 adw = { version = "0.9", package = "libadwaita" }
 anyhow = "1.0"
 arc-swap = "1.9.1"
-ash = "0.38"
-atomic-wait = "1.1.0"
 base64 = "0.23.0"
 bytefmt = "0.1.7"
 cargo-husky = { version = "1", default-features = false }
 chrono = "0.4"
 clap = "4"
 derive_builder = "0.20.2"
+embed-resource = "3.0"
 flume = "0.12.0"
 fnv = "1.0.7"
 futures = "0.3"
@@ -63,6 +62,7 @@ tracing = "0.1.44"
 tracing-subscriber = "0.3"
 url = "2.5.8"
 uuid = "1.23"
+windows = "0.62"
 wl-proxy = "0.1"
 xxhash-rust = "0.8.15"
 

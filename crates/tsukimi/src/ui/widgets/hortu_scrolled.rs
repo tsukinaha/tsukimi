@@ -46,6 +46,10 @@ mod imp {
         #[property(get, set, construct_only, default_value = false)]
         pub is_resume: OnceCell<bool>,
         #[template_child]
+        pub header_box: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub drag_handle: TemplateChild<gtk::Image>,
+        #[template_child]
         pub label: TemplateChild<gtk::Label>,
         #[template_child]
         pub diffview: TemplateChild<LazyDiffView>,
@@ -60,6 +64,8 @@ mod imp {
 
         #[property(get, set, default_value = false)]
         pub moreview: Cell<bool>,
+        #[property(get, set = Self::set_reorderable, explicit_notify, default_value = false)]
+        pub reorderable: Cell<bool>,
         #[property(get, set)]
         pub title: RefCell<String>,
 
@@ -172,6 +178,24 @@ mod imp {
     impl WidgetImpl for HortuScrolled {}
 
     impl BinImpl for HortuScrolled {}
+
+    impl HortuScrolled {
+        fn set_reorderable(&self, reorderable: bool) {
+            if self.reorderable.get() == reorderable {
+                return;
+            }
+            self.reorderable.set(reorderable);
+            let obj = self.obj();
+            if reorderable {
+                obj.add_css_class("home-section-reorderable");
+                self.header_box.set_cursor_from_name(Some("grab"));
+            } else {
+                obj.remove_css_class("home-section-reorderable");
+                self.header_box.set_cursor_from_name(None);
+            }
+            obj.notify_reorderable();
+        }
+    }
 }
 
 glib::wrapper! {
@@ -195,6 +219,10 @@ impl HortuScrolled {
     pub fn set_morebutton(&self) {
         let imp = self.imp();
         imp.morebutton.set_visible(true);
+    }
+
+    pub fn drag_handle(&self) -> gtk::Box {
+        self.imp().header_box.get()
     }
 
     pub fn set_card_options(&self, options: CardOptions) {

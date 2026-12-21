@@ -209,8 +209,7 @@ impl AccountWindow {
         let root = self.root();
         let window = root.and_downcast_ref::<super::window::Window>().unwrap();
         self.toast(msg);
-        window.set_servers().await;
-        window.set_nav_servers();
+        window.reload_servers();
     }
 
     #[template_callback]
