@@ -67,7 +67,12 @@ cargo_profile = run_command(
     check: true,
 ).stdout().strip()
 
-cargo_target_dir = meson.project_build_root() / 'cargo-target'
+cargo_target_dir = run_command(
+    py3,
+    '-c', 'import os, sys; print(os.environ.get("TSUKIMI_ANDROID_CARGO_TARGET_DIR") or sys.argv[1])',
+    meson.project_build_root() / 'cargo-target',
+    check: true,
+).stdout().strip()
 
 cargo_build = custom_target(
     'cargo-staticlib',

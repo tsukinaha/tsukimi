@@ -38,6 +38,7 @@ jobs:
             bison \
             blueprint-compiler \
             build-essential \
+            ccache \
             cmake \
             desktop-file-utils \
             flex \
@@ -84,7 +85,20 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
+      - name: Cache Android SDK/NDK packages
+        id: cache-android-sdk
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/ndk
+            ${{ env.ANDROID_HOME }}/platforms
+            ${{ env.ANDROID_HOME }}/build-tools
+            ${{ env.ANDROID_HOME }}/platform-tools
+            ${{ env.ANDROID_HOME }}/licenses
+          key: android-sdk-${{ hashFiles('android/pixiewood.lock') }}
+
       - name: Install Android SDK packages
+        if: steps.cache-android-sdk.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           NDK_VER=$(grep -oP '^android-ndk\s*=\s*"\K[^"]+' android/pixiewood.lock)
@@ -101,6 +115,35 @@ jobs:
             sleep 10
           done
           exit 1
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: android-ccache-${{ matrix.arch }}
+          max-size: 2G
+
+      - name: Cache Android native build tree (.so/.a subprojects)
+        uses: actions/cache@v5
+        with:
+          path: |
+            android/.pixiewood/bin-${{ matrix.arch }}
+            android/.pixiewood/pixiewood.ini
+            android/.pixiewood/toolchain.cross
+            android/subprojects
+            ${{ runner.temp }}/sysroot-${{ matrix.arch }}/downloads
+          key: android-native-v1-${{ matrix.arch }}-${{ hashFiles('android/pixiewood.lock', 'android/pixiewood.xml.in', 'android/meson.build', 'android/subprojects/gstreamer-full.wrap', 'android/subprojects/packagefiles/**') }}
+
+      - name: Cache Cargo registry and Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.gradle/caches
+          key: android-cargo-gradle-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'android/pixiewood.lock') }}
+          restore-keys: |
+            android-cargo-gradle-${{ matrix.arch }}-
 
       - name: Clone Pixiewood and mini-studio
         run: |
@@ -124,6 +167,7 @@ jobs:
           PIXIEWOOD_DIR: ${{ runner.temp }}/pixiewood
           ANDROID_STUDIO_DIR: ${{ runner.temp }}/mini-studio
           TSUKIMI_ANDROID_SYSROOT: ${{ runner.temp }}/sysroot-${{ matrix.arch }}
+          TSUKIMI_ANDROID_CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target-${{ matrix.arch }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}

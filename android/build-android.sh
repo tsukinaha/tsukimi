@@ -71,6 +71,9 @@ export "CXX_${TRIPLE//-/_}=$TC/${CLANG_PREFIX}-clang++"
 export "AR_${TRIPLE//-/_}=$TC/llvm-ar"
 export "CARGO_TARGET_${TRIPLE_ENV}_LINKER=$TC/${CLANG_PREFIX}-clang"
 
+# Patch Pixiewood's cross file to wrap NDK clang with ccache if installed.
+python3 ./scripts/patch_meson_cross.py "$PIXIEWOOD_DIR/prepare/android.cross"
+
 # Stage icon and per-arch Pixiewood manifest.
 cp ../crates/tsukimi/resources/icons/moe.tsuna.tsukimi.svg icon.svg
 sed "s/@ARCH@/$ARCH/g" pixiewood.xml.in > "pixiewood-$ARCH.xml"
@@ -81,18 +84,20 @@ python3 ./scripts/fetch-libmpv.py \
     --abi "$ABI" \
     --sysroot "$TSUKIMI_ANDROID_SYSROOT"
 
-# Clean previous build dir for this arch to guarantee a fresh release configure.
-rm -rf ".pixiewood/bin-$ARCH"
-
-# Prepare with host pkg-config unpolluted.
-run_step "pixiewood-prepare" \
-    env -u PKG_CONFIG_PATH -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_SYSROOT_DIR \
-    perl "$PIXIEWOOD_DIR/pixiewood" prepare --release \
-    --meson "$MESON_BIN" \
-    -s "$ANDROID_HOME" \
-    -t "$ANDROID_NDK_HOME" \
-    -a "$ANDROID_STUDIO_DIR" \
-    "pixiewood-$ARCH.xml"
+# Reuse cached Meson build tree (prebuilt .so/.a subprojects) when available.
+if [ ! -f ".pixiewood/bin-$ARCH/build.ninja" ] || [ ! -f ".pixiewood/pixiewood.ini" ] || [ "${2:-}" = "--reprepare" ]; then
+    rm -rf ".pixiewood/bin-$ARCH"
+    run_step "pixiewood-prepare" \
+        env -u PKG_CONFIG_PATH -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_SYSROOT_DIR \
+        perl "$PIXIEWOOD_DIR/pixiewood" prepare --release \
+        --meson "$MESON_BIN" \
+        -s "$ANDROID_HOME" \
+        -t "$ANDROID_NDK_HOME" \
+        -a "$ANDROID_STUDIO_DIR" \
+        "pixiewood-$ARCH.xml"
+else
+    echo "=== [android:$ARCH] reusing cached .pixiewood/bin-$ARCH build tree ==="
+fi
 
 # Generate Gradle project + AndroidManifest.xml and apply manifest patch.
 run_step "pixiewood-generate" perl "$PIXIEWOOD_DIR/pixiewood" generate
