@@ -265,11 +265,10 @@ impl HomePage {
                         widgets.push(imp.hishortu.get().upcast());
                     }
                 }
-                TOP_SECTION_NEXT_UP
-                    if !merged && !nextup_placed => {
-                        widgets.push(imp.nextuphortu.get().upcast());
-                        nextup_placed = true;
-                    }
+                TOP_SECTION_NEXT_UP if !merged && !nextup_placed => {
+                    widgets.push(imp.nextuphortu.get().upcast());
+                    nextup_placed = true;
+                }
                 _ => {}
             }
         }

@@ -261,10 +261,12 @@ mod backend {
             bail!("image load cancelled");
         }
 
-        spawn_tokio_blocking(move || {
-            Ok(gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes))?.upcast())
+        let texture: gdk::Texture = spawn_tokio_blocking(move || {
+            Ok::<_, anyhow::Error>(gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes))?)
         })
-        .await
+        .await?;
+
+        Ok(texture.upcast())
     }
 }
 

@@ -880,7 +880,8 @@ impl ReorderBox {
         session.current_index = cur_idx;
 
         let total_span = entries
-            .iter().rfind(|e| e.is_interactive_slot())
+            .iter()
+            .rfind(|e| e.is_interactive_slot())
             .map(|e| e.slot_pos + e.size)
             .unwrap_or(0.0);
 

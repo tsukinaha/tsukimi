@@ -16,10 +16,7 @@ use linux as imp;
 #[cfg(target_os = "windows")]
 use windows as imp;
 
-use gtk::{
-    graphene,
-    gsk,
-};
+use gtk::gsk;
 
 use crate::ui::Window;
 
@@ -67,6 +64,8 @@ pub fn env_proxy() -> Option<String> {
 pub(crate) fn default_3d_hover_transform(
     w: f32, h: f32, scale: f32, tilt_x_deg: f32, tilt_y_deg: f32, perspective_depth: f32,
 ) -> gsk::Transform {
+    use gtk::graphene;
+
     gsk::Transform::new()
         .translate_3d(&graphene::Point3D::new(w / 2.0, h / 2.0, 0.0))
         .perspective(perspective_depth)
