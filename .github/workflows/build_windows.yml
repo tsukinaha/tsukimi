@@ -83,7 +83,7 @@ jobs:
       - name: Build tsukimi-${{ matrix.target }}
         shell: msys2 {0}
         run: |
-          cargo build --release --locked
+          cargo build --bin tsukimi --release --locked
 
       - name: Prepare Package
         shell: msys2 {0}

@@ -43,7 +43,7 @@ def main(argv: list[str]) -> int:
 
     cmd = [
         args.cargo,
-        "rustc",
+        "build",
         "--manifest-path",
         args.manifest,
         "--lib",
@@ -53,7 +53,6 @@ def main(argv: list[str]) -> int:
     ]
     if args.profile == "release":
         cmd.append("--release")
-    cmd += ["--", "--crate-type", "staticlib"]
 
     print(f"cargo_build.py: {' '.join(cmd)}", flush=True)
     subprocess.run(cmd, env=env, check=True)

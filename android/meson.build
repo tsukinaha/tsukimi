@@ -129,9 +129,7 @@ executable(
     'src/main.c',
     dependencies: app_deps,
     link_args: [
-        '-Wl,--whole-archive',
         cargo_target_dir / android_triple / cargo_profile / 'libtsukimi.a',
-        '-Wl,--no-whole-archive',
         '-L' + android_libdir,
         '-Wl,-rpath-link,' + android_libdir,
         '-Wl,-z,max-page-size=16384',
