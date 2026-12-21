@@ -835,11 +835,8 @@ impl MPVPage {
                 };
 
                 imp.back.replace(Some(back));
-                imp.trickplay.load(
-                    id.to_owned(),
-                    media_source.id.to_owned(),
-                    &imp.video_scale,
-                );
+                imp.trickplay
+                    .load(id.to_owned(), media_source.id.to_owned(), &imp.video_scale);
 
                 let media_stream =
                     if let Some(sub_stream_index) = selected.as_ref().map(|s| s.sub_index) {

@@ -110,7 +110,10 @@ impl MutsumiScalePreview {
     pub fn set_tile(&self, texture: &gdk::Texture, x: f32, y: f32, width: f32, height: f32) {
         let imp = self.imp();
         if !imp.has_dimensions.get() {
-            self.set_preview_dimensions(width.round().max(0.0) as u32, height.round().max(0.0) as u32);
+            self.set_preview_dimensions(
+                width.round().max(0.0) as u32,
+                height.round().max(0.0) as u32,
+            );
         }
         imp.tile_paintable
             .set_tile(texture.clone(), x, y, width, height);
