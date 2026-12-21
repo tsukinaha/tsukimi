@@ -25,11 +25,12 @@ template $MutsumiScalePreview: Popover {
                 "scale-preview-thumbnail",
             ]
 
+            Adw.Bin thumbnail_frame {}
+
+            [overlay]
             Picture picture {
                 content-fit: cover;
                 can-shrink: true;
-                hexpand: true;
-                vexpand: true;
 
                 styles [
                     "scale-preview-picture",

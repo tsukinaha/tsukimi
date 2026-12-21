@@ -13,7 +13,7 @@ const DEFAULT_PREVIEW_WIDTH: f64 = 240.0;
 const MIN_PREVIEW_WIDTH: f64 = 112.0;
 const MIN_PREVIEW_HEIGHT: f64 = 80.0;
 const MAX_PREVIEW_HEIGHT: f64 = 200.0;
-const POPOVER_VERTICAL_OFFSET: i32 = -10;
+const POPOVER_VERTICAL_OFFSET: i32 = -14;
 
 mod imp {
     use std::cell::Cell;
@@ -27,6 +27,8 @@ mod imp {
     pub struct MutsumiScalePreview {
         #[template_child]
         pub thumbnail_box: TemplateChild<gtk::Overlay>,
+        #[template_child]
+        pub thumbnail_frame: TemplateChild<adw::Bin>,
         #[template_child]
         pub picture: TemplateChild<gtk::Picture>,
         #[template_child]
@@ -62,8 +64,27 @@ mod imp {
         }
     }
 
-    impl WidgetImpl for MutsumiScalePreview {}
+    impl WidgetImpl for MutsumiScalePreview {
+        fn map(&self) {
+            self.parent_map();
+            self.set_empty_input_region();
+        }
+
+        fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+            self.parent_size_allocate(width, height, baseline);
+            self.set_empty_input_region();
+        }
+    }
+
     impl PopoverImpl for MutsumiScalePreview {}
+
+    impl MutsumiScalePreview {
+        fn set_empty_input_region(&self) {
+            if let Some(surface) = self.obj().surface() {
+                surface.set_input_region(Some(&gtk::cairo::Region::create()));
+            }
+        }
+    }
 }
 
 glib::wrapper! {
@@ -102,7 +123,7 @@ impl MutsumiScalePreview {
     pub fn set_preview_dimensions(&self, width: u32, height: u32) {
         let imp = self.imp();
         let (display_w, display_h) = compute_display_size(width, height);
-        imp.thumbnail_box.set_size_request(display_w, display_h);
+        imp.thumbnail_frame.set_size_request(display_w, display_h);
         imp.thumbnail_box.set_visible(true);
         imp.has_dimensions.set(true);
     }

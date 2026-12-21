@@ -17,6 +17,17 @@ use crate::{
     MutsumiVideoPlayer,
 };
 
+const HOVER_HORIZONTAL_PADDING: f64 = 6.0;
+const HOVER_VERTICAL_PADDING: f64 = 10.0;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum ScaleCursor {
+    #[default]
+    Default,
+    Pointer,
+    Grabbing,
+}
+
 mod imp {
     use std::{
         cell::{
@@ -37,6 +48,7 @@ mod imp {
         pub dragging: Cell<bool>,
         pub hovering: Cell<bool>,
         pub hover_time: Cell<Option<f64>>,
+        pub(super) cursor: Cell<ScaleCursor>,
         pub chapters: RefCell<Vec<Chapter>>,
         pub preview: RefCell<Option<MutsumiScalePreview>>,
     }
@@ -91,6 +103,7 @@ mod imp {
                     self,
                     move |_, _, x, _| {
                         imp.dragging.set(true);
+                        imp.sync_cursor();
                         imp.update_hover_at_x(x);
                     }
                 ));
@@ -104,6 +117,7 @@ mod imp {
                         if !imp.hovering.get() {
                             imp.hide_preview();
                         }
+                        imp.sync_cursor();
                     }
                 ));
             }
@@ -112,17 +126,15 @@ mod imp {
             motion.connect_enter(glib::clone!(
                 #[weak(rename_to = imp)]
                 self,
-                move |_, x, _| {
-                    imp.hovering.set(true);
-                    imp.update_hover_at_x(x);
+                move |_, x, y| {
+                    imp.handle_pointer_move(x, y);
                 }
             ));
             motion.connect_motion(glib::clone!(
                 #[weak(rename_to = imp)]
                 self,
-                move |_, x, _| {
-                    imp.hovering.set(true);
-                    imp.update_hover_at_x(x);
+                move |_, x, y| {
+                    imp.handle_pointer_move(x, y);
                 }
             ));
             motion.connect_leave(glib::clone!(
@@ -133,6 +145,7 @@ mod imp {
                     if !imp.dragging.get() {
                         imp.hide_preview();
                     }
+                    imp.sync_cursor();
                 }
             ));
             obj.add_controller(motion);
@@ -164,6 +177,9 @@ mod imp {
         }
 
         fn unmap(&self) {
+            self.hovering.set(false);
+            self.dragging.set(false);
+            self.sync_cursor();
             self.hide_preview();
             self.parent_unmap();
         }
@@ -194,6 +210,51 @@ mod imp {
                 .iter()
                 .rfind(|chapter| chapter.time <= time + 0.001)
                 .map(|chapter| chapter.title.clone())
+        }
+
+        fn sync_cursor(&self) {
+            let next = if self.dragging.get() {
+                ScaleCursor::Grabbing
+            } else if self.hovering.get() {
+                ScaleCursor::Pointer
+            } else {
+                ScaleCursor::Default
+            };
+
+            if self.cursor.replace(next) == next {
+                return;
+            }
+
+            let cursor = match next {
+                ScaleCursor::Default => None,
+                ScaleCursor::Pointer => gdk::Cursor::from_name("pointer", None),
+                ScaleCursor::Grabbing => gdk::Cursor::from_name("grabbing", None),
+            };
+            self.obj().set_cursor(cursor.as_ref());
+        }
+
+        fn is_in_hover_zone(&self, x: f64, y: f64, range: gdk::Rectangle) -> bool {
+            if range.width() <= 0 {
+                return false;
+            }
+            let min_x = f64::from(range.x()) - HOVER_HORIZONTAL_PADDING;
+            let max_x = f64::from(range.x() + range.width()) + HOVER_HORIZONTAL_PADDING;
+            let min_y = f64::from(range.y()) - HOVER_VERTICAL_PADDING;
+            let max_y = f64::from(range.y() + range.height()) + HOVER_VERTICAL_PADDING;
+            x >= min_x && x <= max_x && y >= min_y && y <= max_y
+        }
+
+        fn handle_pointer_move(&self, x: f64, y: f64) {
+            let range = self.obj().range_rect();
+            let in_zone = self.is_in_hover_zone(x, y, range);
+            self.hovering.set(in_zone);
+            self.sync_cursor();
+
+            if in_zone || self.dragging.get() {
+                self.update_hover_at_x(x);
+            } else {
+                self.hide_preview();
+            }
         }
 
         fn update_hover_at_x(&self, x: f64) {
