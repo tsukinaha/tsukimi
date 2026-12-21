@@ -85,7 +85,10 @@ pub(crate) mod imp {
         prelude::*,
     };
 
-    use super::SimpleListItem;
+    use super::{
+        MediaSource,
+        SimpleListItem,
+    };
     use crate::{
         ui::{
             provider::{
@@ -194,17 +197,15 @@ pub(crate) mod imp {
         pub indicator: TemplateChild<adw::CarouselIndicatorDots>,
 
         pub selection: gtk::SingleSelection,
-        pub seasonselection: gtk::SingleSelection,
-        pub playbuttonhandlerid: RefCell<Option<glib::SignalHandlerId>>,
         pub run_time_ticks: Cell<u64>,
         pub position_ticks: Cell<u64>,
 
         #[property(get, set, construct_only)]
         pub name: RefCell<Option<String>>,
-        pub selected: RefCell<Option<String>>,
 
         pub videoselection: gtk::SingleSelection,
         pub subselection: gtk::SingleSelection,
+        pub media_sources: RefCell<Vec<MediaSource>>,
 
         #[template_child]
         pub main_carousel: TemplateChild<adw::Carousel>,
@@ -229,7 +230,6 @@ pub(crate) mod imp {
         #[property(get, set, nullable)]
         pub current_item: RefCell<Option<TuItem>>,
 
-        // None if season not changed
         #[property(get, set, nullable)]
         pub current_season: RefCell<Option<String>>,
         #[property(get, set, nullable)]
@@ -240,6 +240,13 @@ pub(crate) mod imp {
         pub episode_list_vec: RefCell<Vec<SimpleListItem>>,
 
         pub video_version_matcher: RefCell<Option<String>>,
+
+        pub intro_generation: Cell<u64>,
+        pub season_generation: Cell<u64>,
+        pub season_initialized: Cell<bool>,
+        pub syncing_seasons: Cell<bool>,
+        pub syncing_dropdowns: Cell<bool>,
+        pub loaded_backdrop_tags: RefCell<Vec<String>>,
     }
 
     #[glib::object_subclass]
@@ -273,7 +280,10 @@ pub(crate) mod imp {
             namedropdown.set_list_factory(Some(&factory::<false>()));
             subdropdown.set_factory(Some(&factory::<true>()));
             subdropdown.set_list_factory(Some(&factory::<false>()));
+            namedropdown.set_model(Some(&self.videoselection));
+            subdropdown.set_model(Some(&self.subselection));
 
+            let obj = self.obj();
             let store = gtk::gio::ListStore::new::<TuObject>();
             self.selection.set_model(Some(&store));
             self.itemlist.set_model(Some(&self.selection));
@@ -281,19 +291,14 @@ pub(crate) mod imp {
                 gtk::SignalListItemFactory::new()
                     .tu_overview_item(ViewGroup::EpisodesView, Default::default()),
             ));
-            self.obj().connect_scroll_controls();
+            obj.connect_scroll_controls();
 
-            let item = self.obj().item();
-
-            if item.item_type() == "Series"
-                || (item.item_type() == "Episode" && item.series_name().is_some())
-            {
+            if obj.is_series_view() {
                 self.toolbar.set_visible(true);
                 self.episode_list_bin.set_visible(true);
                 self.episode_line.set_visible(true);
             }
 
-            let obj = self.obj();
             spawn_g_timeout(glib::clone!(
                 #[weak]
                 obj,
@@ -326,6 +331,12 @@ impl ItemPage {
         Object::builder().property("item", item).build()
     }
 
+    fn is_series_view(&self) -> bool {
+        let item = self.item();
+        let item_type = item.item_type();
+        item_type == SERIES || (item_type == EPISODE && item.series_name().is_some())
+    }
+
     pub async fn setup(&self) {
         let item = self.item();
         let type_ = item.item_type();
@@ -341,31 +352,28 @@ impl ItemPage {
         if type_ == SERIES {
             let series_id = item.id();
 
-            if let Some(item) = self.set_shows_next_up(&series_id).await {
-                // ensure current_item available before season episodes load
-                self.set_current_item(Some(&item));
-                spawn(glib::clone!(
-                    #[weak(rename_to = obj)]
-                    self,
-                    #[strong]
-                    item,
-                    async move {
-                        obj.set_intro::<false>(&item).await;
-                    }
-                ));
-            } else {
-                let imp = self.imp();
-                imp.episode_line.set_text(&gettext("No episode selected"));
-                imp.buttoncontent.set_label(&gettext("Select an episode"));
-            }
-
-            self.imp().actionbox.set_id(Some(series_id.to_owned()));
-            self.imp().actionbox.set_item_type(type_);
-            futures_util::join!(
-                self.setup_item(&series_id, backdrop_source),
-                self.setup_seasons(&series_id),
-            );
-        } else if type_ == EPISODE && item.series_name().is_some() {
+            imp.actionbox.set_id(Some(series_id.to_owned()));
+            imp.actionbox.set_item_type(type_);
+            futures_util::join!(self.setup_item(&series_id, backdrop_source), async {
+                if let Some(next_up) = self.fetch_shows_next_up(&series_id).await {
+                    // Ensure current_item is available before seasons load so we
+                    // select the matching season directly.
+                    self.set_current_item(Some(&next_up));
+                    spawn(glib::clone!(
+                        #[weak(rename_to = obj)]
+                        self,
+                        #[strong]
+                        next_up,
+                        async move {
+                            obj.set_intro::<false>(&next_up).await;
+                        }
+                    ));
+                } else {
+                    imp.playbutton.set_sensitive(false);
+                }
+                self.setup_seasons(&series_id).await;
+            },);
+        } else if self.is_series_view() {
             let series_id = item.series_id().unwrap_or(item.id());
             self.set_current_item(Some(&item));
             spawn(glib::clone!(
@@ -378,14 +386,15 @@ impl ItemPage {
                 }
             ));
 
-            self.imp().actionbox.set_id(Some(series_id.to_owned()));
-            self.imp().actionbox.set_item_type(SERIES);
+            imp.actionbox.set_id(Some(series_id.to_owned()));
+            imp.actionbox.set_item_type(SERIES);
             futures_util::join!(
                 self.setup_item(&series_id, backdrop_source),
                 self.setup_seasons(&series_id),
             );
         } else {
             let id = item.id();
+            self.set_current_item(Some(&item));
 
             spawn(glib::clone!(
                 #[weak(rename_to = obj)]
@@ -395,15 +404,13 @@ impl ItemPage {
                 }
             ));
 
-            self.imp().actionbox.set_id(Some(id.to_owned()));
-            self.imp().actionbox.set_item_type(type_);
+            imp.actionbox.set_id(Some(id.to_owned()));
+            imp.actionbox.set_item_type(type_);
             self.setup_item(&id, backdrop_source).await;
         }
     }
 
     pub async fn update_intro(&self, current_item: TuItem) {
-        let item = self.item();
-
         let id = current_item.id();
         let current_item =
             match spawn_tokio(async move { JELLYFIN_CLIENT.get_item_info(&id).await }).await {
@@ -414,15 +421,19 @@ impl ItemPage {
                 }
             };
 
-        if item.item_type() == "Series" || item.item_type() == "Episode" {
+        if self.is_series_view() {
             self.set_intro::<false>(&current_item).await;
-            self.on_season_selected(None, self.imp().seasonlist.get())
-                .await;
+            if let Some(season_id) = current_item.season_id()
+                && self.current_season().as_deref() != Some(season_id.as_str())
+                && let Some(idx) = self.season_index_by_id(&season_id)
+            {
+                self.select_season_silently(idx as u32);
+            }
+            self.load_selected_season().await;
+            return;
         }
 
-        if item.item_type() == "Video" || item.item_type() == "Movie" {
-            self.set_intro::<true>(&current_item).await;
-        }
+        self.set_intro::<true>(&current_item).await;
     }
 
     async fn setup_item(&self, id: &str, backdrop_source: Option<PictureSource>) {
@@ -437,11 +448,35 @@ impl ItemPage {
         );
     }
 
-    async fn set_intro<const IS_VIDEO: bool>(&self, intro: &TuItem) {
-        let intro_id = intro.id();
-        let play_button = self.imp().playbutton.get();
-        let spinner = self.imp().spinner.get();
+    fn set_no_episode_selected(&self) {
+        let imp = self.imp();
+        self.set_current_item(None::<TuItem>);
+        imp.episode_line.set_text(&gettext("No episode selected"));
+        imp.buttoncontent.set_label(&gettext("Select an episode"));
+        imp.playbutton.set_sensitive(false);
+        imp.spinner.set_visible(false);
+    }
 
+    fn next_intro_generation(&self) -> u64 {
+        let generation = self.imp().intro_generation.get().wrapping_add(1);
+        self.imp().intro_generation.set(generation);
+        generation
+    }
+
+    fn next_season_generation(&self) -> u64 {
+        let generation = self.imp().season_generation.get().wrapping_add(1);
+        self.imp().season_generation.set(generation);
+        generation
+    }
+
+    async fn set_intro<const IS_VIDEO: bool>(&self, intro: &TuItem) {
+        let generation = self.next_intro_generation();
+        let intro_id = intro.id();
+        let imp = self.imp();
+        let play_button = imp.playbutton.get();
+        let spinner = imp.spinner.get();
+
+        self.set_current_item(Some(intro));
         self.set_now_item::<IS_VIDEO>(intro);
 
         play_button.set_sensitive(false);
@@ -457,12 +492,18 @@ impl ItemPage {
         {
             Ok(playback) => playback,
             Err(e) => {
-                self.toast(e.to_user_facing());
+                if self.imp().intro_generation.get() == generation {
+                    spinner.set_visible(false);
+                    self.toast(e.to_user_facing());
+                }
                 return;
             }
         };
 
-        self.set_current_item(Some(intro));
+        if self.imp().intro_generation.get() != generation {
+            return;
+        }
+
         self.set_dropdown(&playback);
         self.set_play_session_id(playback.play_session_id.to_owned());
 
@@ -473,39 +514,57 @@ impl ItemPage {
     }
 
     #[template_callback]
-    async fn on_season_selected(&self, _param: Option<glib::ParamSpec>, dropdown: gtk::DropDown) {
-        let item = self.item();
-        let item_type = item.item_type();
-        if item_type != "Series" && item_type != "Episode" {
+    async fn on_season_selected(&self, _param: Option<glib::ParamSpec>, _dropdown: gtk::DropDown) {
+        if self.imp().syncing_seasons.get() {
+            return;
+        }
+        self.load_selected_season().await;
+    }
+
+    fn season_index_by_id(&self, season_id: &str) -> Option<usize> {
+        self.imp()
+            .season_list_vec
+            .borrow()
+            .iter()
+            .position(|season| season.id == season_id)
+    }
+
+    fn select_season_silently(&self, index: u32) {
+        let imp = self.imp();
+        imp.syncing_seasons.set(true);
+        imp.seasonlist.set_selected(index);
+        imp.syncing_seasons.set(false);
+    }
+
+    async fn load_selected_season(&self) {
+        if !self.is_series_view() {
             return;
         }
 
+        let item = self.item();
         let imp = self.imp();
-        imp.episode_stack.set_visible_child_name("loading");
+        let generation = self.next_season_generation();
+        let position = imp.seasonlist.selected() as usize;
 
-        let series_id = item.series_id().unwrap_or(item.id());
-        let position = dropdown.selected();
-
-        let current_item = self.current_item();
-        let current_season_id = current_item.as_ref().and_then(|item| item.season_id());
-
-        let season_id = match (position, current_season_id) {
-            (0, None) => {
+        let season_id = {
+            let season_list = imp.season_list_vec.borrow();
+            let Some(season) = season_list.get(position) else {
+                drop(season_list);
+                self.set_current_season(None::<String>);
                 self.set_episode_list(Vec::new(), 0);
                 imp.episode_switcher.clear();
+                if self.current_item().is_none() {
+                    self.set_no_episode_selected();
+                }
                 return;
-            }
-            (0, Some(season_id)) => season_id,
-            _ => {
-                let season_list = imp.season_list_vec.borrow();
-                let Some(season) = season_list.get(position.saturating_sub(1) as usize) else {
-                    return;
-                };
-                season.id.to_owned()
-            }
+            };
+            season.id.to_owned()
         };
+
+        imp.episode_stack.set_visible_child_name("loading");
         self.set_current_season(Some(season_id.to_owned()));
 
+        let series_id = item.series_id().unwrap_or(item.id());
         let mut events = fetch_with_cache(
             &format!("season_{season_id}"),
             CachePolicy::ReadCacheAndRefresh,
@@ -517,17 +576,44 @@ impl ItemPage {
         )
         .await;
 
+        let mut loaded_any = false;
         while let Some(event) = events.recv().await {
+            if self.imp().season_generation.get() != generation {
+                return;
+            }
             match event {
                 CacheEvent::Data { data, .. } => {
+                    loaded_any = true;
                     let items = data.items;
+                    if self.current_item().is_none() {
+                        if let Some(first) = first_episode_item(&items) {
+                            let first_item = TuItem::from_simple(first.clone());
+                            self.set_current_item(Some(&first_item));
+                            spawn(glib::clone!(
+                                #[weak(rename_to = obj)]
+                                self,
+                                #[strong]
+                                first_item,
+                                async move {
+                                    obj.set_intro::<false>(&first_item).await;
+                                }
+                            ));
+                        } else {
+                            self.set_no_episode_selected();
+                        }
+                    }
+
+                    let current_item = self.current_item();
                     let start_idx = if let Some(current_item) = current_item.as_ref()
                         && self.current_season() == current_item.season_id()
                     {
                         Self::search_episode_index(&items, current_item)
-                            .map(|_| {
-                                current_item.index_number().saturating_sub(1) as usize
-                                    / EpisodeSwitcher::EPISODES_PER_GROUP
+                            .map(|found_idx| {
+                                let group_basis = items[found_idx]
+                                    .index_number
+                                    .map(|n| n.saturating_sub(1) as usize)
+                                    .unwrap_or(found_idx);
+                                group_basis / EpisodeSwitcher::EPISODES_PER_GROUP
                                     * EpisodeSwitcher::EPISODES_PER_GROUP
                             })
                             .unwrap_or_default()
@@ -536,9 +622,11 @@ impl ItemPage {
                     };
 
                     let max_episode_number = items
-                        .last()
-                        .and_then(|item| item.index_number)
-                        .unwrap_or_default() as usize;
+                        .iter()
+                        .filter_map(|episode| episode.index_number)
+                        .max()
+                        .map(|n| n as usize)
+                        .unwrap_or(items.len());
 
                     self.set_episode_list(items, start_idx);
                     self.imp().episode_switcher.load_from_range(
@@ -561,6 +649,12 @@ impl ItemPage {
                     );
                 }
                 CacheEvent::Error(e) => {
+                    if !loaded_any {
+                        self.imp().episode_stack.set_visible_child_name("fallback");
+                        if self.current_item().is_none() {
+                            self.set_no_episode_selected();
+                        }
+                    }
                     self.toast(e.to_user_facing());
                     return;
                 }
@@ -582,44 +676,42 @@ impl ItemPage {
         };
         let list = imp.episode_list_vec.borrow();
         if list.is_empty() {
+            store.splice(0, store.n_items(), &[] as &[TuObject]);
             imp.episode_stack.set_visible_child_name("fallback");
             return;
         }
+
         let (start_episode, end_episode) = (
             start_index as u32 + 1,
             start_index as u32 + EpisodeSwitcher::EPISODES_PER_GROUP as u32,
         );
-        let (left, right) = (
-            list.partition_point(|item| {
-                item.index_number
-                    .expect("index_number should be present in SimpleListItem")
-                    < start_episode
-            }),
-            list.partition_point(|item| {
-                item.index_number
-                    .expect("index_number should be present in SimpleListItem")
-                    <= end_episode
-            }),
-        );
-        let slice = &list[left..right];
-        let scroll_to = match self.current_item() {
-            None => None,
-            Some(item) => {
-                let (season_id, index_number) = (item.season_id(), item.index_number());
-                if self.current_season() != season_id
-                    || index_number < start_episode
-                    || index_number > end_episode
-                {
-                    None
-                } else {
-                    Self::search_episode_index(slice, &item)
+        let all_numbered_and_sorted = list.iter().all(|item| item.index_number.is_some())
+            && list
+                .windows(2)
+                .all(|w| w[0].index_number <= w[1].index_number);
+
+        let slice = if all_numbered_and_sorted {
+            let left = list.partition_point(|item| item.index_number.unwrap_or(0) < start_episode);
+            let right = list.partition_point(|item| item.index_number.unwrap_or(0) <= end_episode);
+            &list[left..right]
+        } else {
+            let left = start_index.min(list.len());
+            let right = (start_index + EpisodeSwitcher::EPISODES_PER_GROUP).min(list.len());
+            &list[left..right]
+        };
+
+        let scroll_to = self
+            .current_item()
+            .and_then(|item| {
+                if self.current_season() != item.season_id() {
+                    return None;
                 }
-            }
-        }
-        .or_else(|| {
-            // If the current item is not in this range, reset the list to its first item.
-            (!self.is_at_lower() || imp.selection.selected() != 0).then_some(0)
-        });
+                Self::search_episode_index(slice, &item)
+            })
+            .or_else(|| {
+                // If the current item is not in this range, reset the list to its first item.
+                (!self.is_at_lower() || imp.selection.selected() != 0).then_some(0)
+            });
 
         let items = slice
             .iter()
@@ -628,7 +720,9 @@ impl ItemPage {
         store.splice(0, store.n_items(), &items);
         imp.episode_stack.set_visible_child_name("view");
 
-        if let Some(scroll_index) = scroll_to {
+        if let Some(scroll_index) = scroll_to
+            && scroll_index < items.len()
+        {
             let itemlist = imp.itemlist.get();
             // Wait one frame so GtkListView can allocate rows before scrolling
             itemlist.add_tick_callback(move |itemlist, _| {
@@ -642,12 +736,13 @@ impl ItemPage {
     }
 
     fn search_episode_index(list: &[SimpleListItem], current_item: &TuItem) -> Option<usize> {
+        let target_id = current_item.id();
+        if let Some(pos) = list.iter().position(|item| item.id == target_id) {
+            return Some(pos);
+        }
         let index_number = current_item.index_number();
-        list.binary_search_by_key(&index_number, |item| {
-            item.index_number
-                .expect("index_number should be present in SimpleListItem")
-        })
-        .ok()
+        list.iter()
+            .position(|item| item.index_number == Some(index_number))
     }
 
     async fn on_episode_switcher_clicked(&self, btn: &EpisodeButton) {
@@ -655,7 +750,7 @@ impl ItemPage {
         self.set_episode_list_range(start_index as usize);
     }
 
-    async fn set_shows_next_up(&self, id: &str) -> Option<TuItem> {
+    async fn fetch_shows_next_up(&self, id: &str) -> Option<TuItem> {
         let id = id.to_string();
         let next_up =
             match spawn_tokio(async move { JELLYFIN_CLIENT.get_shows_next_up(&id).await }).await {
@@ -667,12 +762,7 @@ impl ItemPage {
             };
 
         let next_up_item = next_up.items.into_iter().next()?;
-
-        let tu_item = TuItem::from_simple(next_up_item);
-
-        self.set_now_item::<false>(&tu_item);
-
-        Some(tu_item)
+        Some(TuItem::from_simple(next_up_item))
     }
 
     fn set_now_item<const IS_VIDEO: bool>(&self, item: &TuItem) {
@@ -703,77 +793,80 @@ impl ItemPage {
         self.set_finishes_at(item.run_time_ticks(), item.playback_position_ticks());
     }
 
-    pub fn set_dropdown(&self, playbackinfo: &Media) {
+    #[template_callback]
+    fn on_video_source_selected_cb(&self) {
+        if self.imp().syncing_dropdowns.get() {
+            return;
+        }
+        self.on_video_source_selected();
+    }
+
+    fn on_video_source_selected(&self) {
         let imp = self.imp();
         let namedropdown = imp.namedropdown.get();
         let subdropdown = imp.subdropdown.get();
 
-        let matcher = imp.video_version_matcher.borrow().to_owned();
+        let Some(entry) = namedropdown
+            .selected_item()
+            .and_downcast::<glib::BoxedAnyObject>()
+        else {
+            imp.subselection
+                .set_model(Some(&gtk::gio::ListStore::new::<glib::BoxedAnyObject>()));
+            return;
+        };
 
-        let vstore = gtk::gio::ListStore::new::<glib::BoxedAnyObject>();
-        imp.videoselection.set_model(Some(&vstore));
+        let dl: std::cell::Ref<DropdownList> = entry.borrow();
+        let selected = dl.id.as_deref();
 
         let sstore = gtk::gio::ListStore::new::<glib::BoxedAnyObject>();
-        imp.subselection.set_model(Some(&sstore));
+        let mut objects = Vec::new();
+        let mut subtitle_choice = None;
 
-        namedropdown.set_model(Some(&imp.videoselection));
-        subdropdown.set_model(Some(&imp.subselection));
+        for media in imp.media_sources.borrow().iter() {
+            if selected.is_some_and(|id| id == media.id) {
+                let mut lang_list = Vec::new();
+                for stream in &media.media_streams {
+                    if stream.stream_type == "Subtitle" {
+                        let Ok(sub_dl) = DropdownListBuilder::default()
+                            .line1(stream.display_title.to_owned())
+                            .line2(stream.title.to_owned())
+                            .sub_lang(stream.language.to_owned())
+                            .index(Some(stream.index))
+                            .build()
+                        else {
+                            continue;
+                        };
 
-        let media_sources = playbackinfo.media_sources.to_owned();
-
-        let mut v_dl: Vec<String> = Vec::new();
-
-        namedropdown.connect_selected_item_notify(glib::clone!(
-            #[weak]
-            imp,
-            move |dropdown| {
-                let Some(entry) = dropdown
-                    .selected_item()
-                    .and_downcast::<glib::BoxedAnyObject>()
-                else {
-                    return;
-                };
-
-                let dl: std::cell::Ref<DropdownList> = entry.borrow();
-                let selected = &dl.id;
-
-                let mut objects = Vec::new();
-                let mut subtitle_choice = None;
-                for media in &media_sources {
-                    if selected.as_deref().is_some_and(|s| s == media.id) {
-                        let mut lang_list = Vec::new();
-                        for stream in &media.media_streams {
-                            if stream.stream_type == "Subtitle" {
-                                let Ok(dl) = DropdownListBuilder::default()
-                                    .line1(stream.display_title.to_owned())
-                                    .line2(stream.title.to_owned())
-                                    .sub_lang(stream.language.to_owned())
-                                    .index(Some(stream.index))
-                                    .build()
-                                else {
-                                    continue;
-                                };
-
-                                lang_list
-                                    .push((stream.index, dl.line1.to_owned().unwrap_or_default()));
-                                objects.push(glib::BoxedAnyObject::new(dl));
-                            }
-                        }
-
-                        subtitle_choice = make_subtitle_version_choice(lang_list);
-                        break;
+                        lang_list.push((stream.index, sub_dl.line1.to_owned().unwrap_or_default()));
+                        objects.push(glib::BoxedAnyObject::new(sub_dl));
                     }
                 }
-                sstore.splice(0, sstore.n_items(), &objects);
-                if let Some(u) = subtitle_choice {
-                    subdropdown.set_selected(u.1 as u32);
-                }
-
-                imp.video_version_matcher.replace(dl.line1.to_owned());
+                subtitle_choice = make_subtitle_version_choice(lang_list);
+                break;
             }
-        ));
+        }
 
+        sstore.splice(0, 0, &objects);
+        imp.subselection.set_model(Some(&sstore));
+        if let Some(u) = subtitle_choice {
+            subdropdown.set_selected(u.1 as u32);
+        }
+
+        imp.video_version_matcher.replace(dl.line1.to_owned());
+    }
+
+    pub fn set_dropdown(&self, playbackinfo: &Media) {
+        let imp = self.imp();
+        let namedropdown = imp.namedropdown.get();
+        let matcher = imp.video_version_matcher.borrow().to_owned();
+
+        imp.media_sources
+            .replace(playbackinfo.media_sources.to_owned());
+
+        let vstore = gtk::gio::ListStore::new::<glib::BoxedAnyObject>();
+        let mut v_dl = Vec::new();
         let mut objects = Vec::new();
+
         for media in &playbackinfo.media_sources {
             let line2 = media
                 .bit_rate
@@ -793,6 +886,8 @@ impl ItemPage {
         }
 
         vstore.extend_from_slice(&objects);
+        imp.syncing_dropdowns.set(true);
+        imp.videoselection.set_model(Some(&vstore));
 
         if let Some(matcher) = matcher {
             if let Some(p) = make_video_version_choice_from_matcher(v_dl, &matcher) {
@@ -801,6 +896,9 @@ impl ItemPage {
         } else if let Some(p) = make_video_version_choice_from_filter(v_dl) {
             namedropdown.set_selected(p as u32);
         }
+        imp.syncing_dropdowns.set(false);
+
+        self.on_video_source_selected();
     }
 
     pub async fn setup_background(&self, source: PictureSource) {
@@ -828,7 +926,18 @@ impl ItemPage {
 
     pub async fn add_backdrops(&self, image_tags: Vec<String>, id: &str) {
         let imp = self.imp();
+        if *imp.loaded_backdrop_tags.borrow() == image_tags {
+            return;
+        }
+        let expected_tags = image_tags.clone();
+        imp.loaded_backdrop_tags.replace(expected_tags.clone());
+
         let carousel = imp.carousel.imp().carousel.get();
+        while carousel.n_pages() > 1 {
+            let page = carousel.nth_page(carousel.n_pages() - 1);
+            carousel.remove(&page);
+        }
+
         for (tag_num, tag) in image_tags.into_iter().enumerate().skip(1) {
             let source = PictureSource::Item {
                 id: id.to_string(),
@@ -837,6 +946,9 @@ impl ItemPage {
                 image_index: Some(tag_num as u8),
             };
             if let Ok(file) = resolve_picture_file(source).await {
+                if *imp.loaded_backdrop_tags.borrow() != expected_tags {
+                    return;
+                }
                 let picture = gtk::Picture::builder()
                     .halign(gtk::Align::Fill)
                     .valign(gtk::Align::Fill)
@@ -868,18 +980,54 @@ impl ItemPage {
             match event {
                 CacheEvent::Data { data, .. } => {
                     let season_list = data.items;
-                    let names = season_list
-                        .iter()
-                        .map(|season| season.name.as_str())
-                        .collect::<Vec<_>>();
-                    season_list_store.splice(
-                        1,
-                        season_list_store.n_items().saturating_sub(1),
-                        &names,
-                    );
+                    let was_initialized = imp.season_initialized.get();
+                    let previous_season_id = self.current_season();
+
+                    let target_index = if was_initialized {
+                        previous_season_id
+                            .as_deref()
+                            .and_then(|sid| season_list.iter().position(|s| s.id == sid))
+                    } else {
+                        None
+                    }
+                    .or_else(|| {
+                        self.current_item()
+                            .and_then(|item| item.season_id())
+                            .and_then(|sid| season_list.iter().position(|s| s.id == sid))
+                    })
+                    .or_else(|| first_season_index(&season_list));
+
+                    let next_season_id =
+                        target_index.and_then(|idx| season_list.get(idx).map(|s| s.id.clone()));
+
                     imp.seasonshortu.set_items(season_list.to_owned());
                     imp.season_list_vec.replace(season_list);
-                    self.on_season_selected(None, imp.seasonlist.get()).await;
+
+                    {
+                        let season_list = imp.season_list_vec.borrow();
+                        let names = season_list
+                            .iter()
+                            .map(|season| season.name.as_str())
+                            .collect::<Vec<_>>();
+
+                        imp.syncing_seasons.set(true);
+                        season_list_store.splice(0, season_list_store.n_items(), &names);
+                        if let Some(index) = target_index {
+                            imp.seasonlist.set_selected(index as u32);
+                        }
+                        imp.season_initialized.set(true);
+                        imp.syncing_seasons.set(false);
+                    }
+
+                    if !was_initialized || previous_season_id != next_season_id {
+                        spawn(glib::clone!(
+                            #[weak(rename_to = obj)]
+                            self,
+                            async move {
+                                obj.load_selected_season().await;
+                            }
+                        ));
+                    }
                 }
                 CacheEvent::Error(e) => {
                     self.toast(e.to_user_facing());
@@ -1318,7 +1466,12 @@ impl ItemPage {
             media_source_id: video_dl.id.to_owned().unwrap_or_default(),
         };
 
-        let item = self.current_item().unwrap_or(self.item());
+        let Some(item) = self
+            .current_item()
+            .or_else(|| (!self.is_series_view()).then(|| self.item()))
+        else {
+            return;
+        };
         let start_seconds = item.playback_position_ticks() as f64 / 10_000_000.0;
 
         let episode_list = self.imp().episode_list_vec.borrow();
@@ -1355,22 +1508,13 @@ impl ItemPage {
 
     #[template_callback]
     async fn on_season_view_more_clicked(&self) {
-        let object = self.imp().seasonlist.selected_item();
-        let Some(season_name) = object.and_downcast_ref::<gtk::StringObject>() else {
+        let selected = self.imp().seasonlist.selected() as usize;
+        let season = self.imp().season_list_vec.borrow().get(selected).cloned();
+        let Some(season) = season else {
             return;
         };
 
-        let season_name = season_name.string().to_string();
-
-        let season_list = self.imp().season_list_vec.borrow();
-        let Some(season) = season_list.iter().find(|s| s.name == season_name) else {
-            self.toast(gettext(
-                "Season not found. Is this a continue watching list?",
-            ));
-            return;
-        };
-
-        let item = TuItem::from_simple(season.to_owned());
+        let item = TuItem::from_simple(season);
         item.activate(self);
     }
 }
@@ -1422,4 +1566,23 @@ pub struct SelectedVideoSubInfo {
     pub sub_index: i64,
     pub video_index: i64,
     pub media_source_id: String,
+}
+
+fn first_season_index(season_list: &[SimpleListItem]) -> Option<usize> {
+    season_list
+        .iter()
+        .position(|season| season.index_number == Some(1))
+        .or_else(|| {
+            season_list
+                .iter()
+                .position(|season| season.index_number.is_some_and(|n| n > 0))
+        })
+        .or_else(|| (!season_list.is_empty()).then_some(0))
+}
+
+fn first_episode_item(episodes: &[SimpleListItem]) -> Option<&SimpleListItem> {
+    episodes
+        .iter()
+        .find(|episode| episode.index_number == Some(1))
+        .or_else(|| episodes.first())
 }
