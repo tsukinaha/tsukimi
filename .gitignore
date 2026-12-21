@@ -13,3 +13,4 @@
 !/android/subprojects/gstreamer-full.wrap
 !/android/subprojects/packagefiles
 !/android/subprojects/packagefiles/**
+__pycache__/
