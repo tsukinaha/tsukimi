@@ -64,10 +64,12 @@ use super::{
         ActivityLogs,
         Back,
         DeleteInfo,
+        EmbyThumbnailSet,
         ExternalIdInfo,
         FilterList,
         ImageItem,
         ImageSearchResult,
+        ItemTrickplay,
         List,
         LoginResponse,
         Media,
@@ -78,6 +80,7 @@ use super::{
         ScheduledTask,
         ServerInfo,
         SimpleListItem,
+        TrickplayMap,
         User,
     },
 };
@@ -827,6 +830,115 @@ impl JellyfinClient {
             ("includeSegmentTypes", "Outro"),
         ];
         self.request(&path, &params).await
+    }
+
+    pub async fn get_item_trickplay(&self, id: &str) -> Result<Option<TrickplayMap>> {
+        if !self.is_jellyfin() {
+            bail!("Trickplay is not supported on Emby");
+        }
+        let s = self.session();
+        let path = format!("Users/{}/Items/{}", s.account.user_id, id);
+        let item: ItemTrickplay = self.request(&path, &[]).await?;
+        Ok(item.trickplay)
+    }
+
+    pub async fn get_trickplay_tile(
+        &self, item_id: &str, width: u32, index: u32, media_source_id: Option<&str>,
+    ) -> Result<Vec<u8>> {
+        if !self.is_jellyfin() {
+            bail!("Trickplay is not supported on Emby");
+        }
+        let path = format!("Videos/{item_id}/Trickplay/{width}/{index}.jpg");
+        let params: Vec<(&str, &str)> = media_source_id
+            .map(|id| vec![("mediaSourceId", id)])
+            .unwrap_or_default();
+        let response = self.request_picture(&path, &params).await?;
+        let status = response.status();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            bail!("Trickplay tile not found (HTTP 404) at {path}");
+        }
+        let bytes = response.error_for_status()?.bytes().await?;
+        if bytes.is_empty() {
+            bail!("Trickplay tile is empty at {path}");
+        }
+        Ok(bytes.to_vec())
+    }
+
+    pub async fn get_emby_thumbnail_set(
+        &self, item_id: &str, media_source_id: Option<&str>, width: Option<u32>,
+    ) -> Result<EmbyThumbnailSet> {
+        if self.is_jellyfin() {
+            bail!("Emby ThumbnailSet is not supported on Jellyfin");
+        }
+        let path = format!("Items/{item_id}/ThumbnailSet");
+        let width_str = width.map(|w| w.to_string());
+        let mut params = Vec::new();
+        if let Some(id) = media_source_id {
+            params.push(("MediaSourceId", id));
+        }
+        if let Some(ref w) = width_str {
+            params.push(("Width", w.as_str()));
+        }
+        self.request(&path, &params).await
+    }
+
+    pub async fn get_emby_bif(
+        &self, item_id: &str, media_source_id: Option<&str>, width: Option<u32>,
+    ) -> Result<Vec<u8>> {
+        if self.is_jellyfin() {
+            bail!("Emby BIF is not supported on Jellyfin");
+        }
+        let path = format!("Videos/{item_id}/index.bif");
+        let width_str = width.map(|w| w.to_string());
+        let mut params = Vec::new();
+        if let Some(id) = media_source_id {
+            params.push(("MediaSourceId", id));
+        }
+        if let Some(ref w) = width_str {
+            params.push(("Width", w.as_str()));
+        }
+        let response = self.request_picture(&path, &params).await?;
+        let status = response.status();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            bail!("Emby BIF not found (HTTP 404) at {path}");
+        }
+        let bytes = response.error_for_status()?.bytes().await?;
+        if bytes.is_empty() {
+            bail!("Emby BIF is empty at {path}");
+        }
+        Ok(bytes.to_vec())
+    }
+
+    pub async fn get_emby_thumbnail_image(
+        &self, item_id: &str, media_source_id: Option<&str>, position_ticks: u64,
+        tag: Option<&str>, max_width: u32,
+    ) -> Result<Vec<u8>> {
+        if self.is_jellyfin() {
+            bail!("Emby thumbnail image endpoint is not supported on Jellyfin");
+        }
+        let path = format!("Items/{item_id}/Images/Thumbnail");
+        let ticks_str = position_ticks.to_string();
+        let width_str = max_width.to_string();
+        let mut params = vec![
+            ("maxWidth", width_str.as_str()),
+            ("PositionTicks", ticks_str.as_str()),
+        ];
+        if let Some(id) = media_source_id {
+            params.push(("MediaSourceId", id));
+        }
+        if let Some(tag) = tag {
+            params.push(("tag", tag));
+        }
+        let response = self.request_picture(&path, &params).await?;
+        let status = response.status();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            bail!("Emby thumbnail image not found (HTTP 404) at {path}");
+        }
+        let bytes = response.error_for_status()?.bytes().await?;
+        if bytes.is_empty() {
+            bail!("Emby thumbnail image is empty at {path}");
+        }
+        Ok(bytes.to_vec())
     }
 
     pub async fn scan(&self, id: &str) -> Result<Response> {

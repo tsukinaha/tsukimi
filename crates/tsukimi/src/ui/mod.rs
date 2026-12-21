@@ -41,7 +41,6 @@ pub fn init() {
 
     mpv::danmaku_scale_row::DanmakuScaleRow::ensure_type();
     mpv::sink::MPVPlaySink::ensure_type();
-    mpv::video_scale::VideoScale::ensure_type();
     mpv::volume_bar::VolumeBar::ensure_type();
     mpv::danmaku_popover::DanmakuPopover::ensure_type();
 

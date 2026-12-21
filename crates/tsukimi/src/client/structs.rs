@@ -139,6 +139,50 @@ impl MediaSegment {
     }
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct TrickplayInfo {
+    #[serde(rename = "Width")]
+    pub width: u32,
+    #[serde(rename = "Height")]
+    pub height: u32,
+    #[serde(rename = "TileWidth")]
+    pub tile_width: u32,
+    #[serde(rename = "TileHeight")]
+    pub tile_height: u32,
+    #[serde(rename = "ThumbnailCount")]
+    pub thumbnail_count: u32,
+    #[serde(rename = "Interval")]
+    pub interval: u32,
+    #[serde(rename = "Bandwidth", default)]
+    pub bandwidth: u32,
+}
+
+/// Nested Trickplay metadata map from Jellyfin's `BaseItemDto.Trickplay`:
+/// `mediaSourceId -> thumbnailWidth -> TrickplayInfo`.
+pub type TrickplayMap = HashMap<String, HashMap<String, TrickplayInfo>>;
+
+#[derive(Deserialize, Debug, Clone, Default)]
+pub struct ItemTrickplay {
+    #[serde(rename = "Trickplay")]
+    pub trickplay: Option<TrickplayMap>,
+}
+
+#[derive(Deserialize, Debug, Clone, Default, PartialEq)]
+pub struct EmbyThumbnailSet {
+    #[serde(rename = "AspectRatio", default)]
+    pub aspect_ratio: Option<f64>,
+    #[serde(rename = "Thumbnails", default)]
+    pub thumbnails: Vec<EmbyThumbnailInfo>,
+}
+
+#[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct EmbyThumbnailInfo {
+    #[serde(rename = "PositionTicks")]
+    pub position_ticks: u64,
+    #[serde(rename = "ImageTag", default)]
+    pub image_tag: Option<String>,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct LiveMedia {
     #[serde(rename = "MediaSources")]

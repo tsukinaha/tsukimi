@@ -407,6 +407,10 @@ impl MutsumiPlayer {
         self.imp().overlay_status.get()
     }
 
+    pub fn video_scale(&self) -> MutsumiVideoScale {
+        self.imp().video_scale.get()
+    }
+
     pub fn open_playlist(&self) {
         self.imp().sidebar_stack.set_visible_child_name("playlist");
         self.imp().split_view.set_show_sidebar(true);
@@ -1040,6 +1044,9 @@ impl MutsumiPlayer {
 
     fn set_reveal_overlay(&self, reveal: bool) {
         let imp = self.imp();
+        if !reveal {
+            imp.video_scale.hide_preview();
+        }
         imp.bottom_revealer.set_reveal_child(reveal);
         imp.top_revealer.set_reveal_child(reveal);
 

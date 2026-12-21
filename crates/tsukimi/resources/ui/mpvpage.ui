@@ -468,7 +468,7 @@
                           </object>
                         </child>
                         <child>
-                          <object class="VideoScale" id="video_scale">
+                          <object class="MutsumiVideoScale" id="video_scale">
                             <property name="focusable">True</property>
                             <property name="valign">center</property>
                             <property name="hexpand">True</property>

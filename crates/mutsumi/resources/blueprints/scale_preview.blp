@@ -1,0 +1,78 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $MutsumiScalePreview: Popover {
+    autohide: false;
+    can-focus: false;
+    can-target: false;
+    has-arrow: false;
+    position: top;
+
+    styles [
+        "scale-preview-popover",
+    ]
+
+    Box {
+        orientation: vertical;
+        spacing: 6;
+
+        Overlay thumbnail_box {
+            visible: false;
+            overflow: hidden;
+            halign: center;
+
+            styles [
+                "scale-preview-thumbnail",
+            ]
+
+            Picture picture {
+                content-fit: cover;
+                can-shrink: true;
+                hexpand: true;
+                vexpand: true;
+
+                styles [
+                    "scale-preview-picture",
+                ]
+            }
+
+            [overlay]
+            Adw.Spinner spinner {
+                visible: false;
+                halign: center;
+                valign: center;
+                width-request: 24;
+                height-request: 24;
+            }
+        }
+
+        Box {
+            orientation: vertical;
+            spacing: 2;
+            halign: center;
+
+            Label chapter_label {
+                visible: false;
+                halign: center;
+                ellipsize: end;
+                max-width-chars: 28;
+
+                styles [
+                    "caption",
+                    "scale-preview-chapter",
+                ]
+            }
+
+            Label time_label {
+                halign: center;
+                label: "0:00";
+
+                styles [
+                    "numeric",
+                    "caption-heading",
+                    "scale-preview-time",
+                ]
+            }
+        }
+    }
+}
