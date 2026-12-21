@@ -41,7 +41,6 @@
       <option>-DFFmpeg:default_library=static</option>
       <option>-Dgstreamer-full:gst-full=enabled</option>
       <option>-Dgstreamer-full:gst-full-target-type=static_library</option>
-      <option>-Dgstreamer-full:gst-full-libraries=gstreamer-1.0</option>
       <!-- Disable unneeded monorepo subprojects and tooling. -->
       <option>-Dgstreamer-full:ugly=disabled</option>
       <option>-Dgstreamer-full:devtools=disabled</option>

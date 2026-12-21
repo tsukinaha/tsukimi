@@ -67,7 +67,7 @@ jobs:
             sassc \
             unzip \
             xz-utils
-          pip3 install --break-system-packages "meson>=1.11.0"
+          pip3 install --break-system-packages "meson==1.12.1"
 
       - name: Setup Java
         uses: actions/setup-java@v5

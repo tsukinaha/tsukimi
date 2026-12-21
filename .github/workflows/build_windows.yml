@@ -89,13 +89,19 @@ jobs:
         shell: msys2 {0}
         run: |
           set -euo pipefail
+          trap 'echo "::error title=windows-prepare::Failed at line $LINENO: $BASH_COMMAND"' ERR
+
           mkdir -p artifact/tsukimi-x86_64-windows-gnu/{bin,share,lib}
           cd artifact/tsukimi-x86_64-windows-gnu
 
           cp -v "$GITHUB_WORKSPACE/target/release/tsukimi.exe" bin/
           cp -v "/${{ matrix.msystem }}/bin/gdbus.exe" bin/
           cp -v "/${{ matrix.msystem }}/bin/libmpv-2.dll" bin/
-          cp -v "/${{ matrix.msystem }}/bin/libepoxy-0.dll" bin/
+          for epoxy in libepoxy-0.dll epoxy-0.dll; do
+            if [ -f "/${{ matrix.msystem }}/bin/$epoxy" ]; then
+              cp -v "/${{ matrix.msystem }}/bin/$epoxy" bin/
+            fi
+          done
 
           if [ -d "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" ]; then
             cp -rv "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" lib/
@@ -147,8 +153,10 @@ jobs:
             ldd bin/tsukimi.exe || true
             ldd bin/libmpv-2.dll || true
             find lib/ -type f -name "*.dll" -exec ldd "{}" \; || true
-          } | grep -o '/${{ matrix.msystem }}[^ ]*\.dll' | sort -u | while IFS= read -r dll; do
-            [ -f "$dll" ] && cp -v --update=none "$dll" bin/
+          } | { grep -o '/${{ matrix.msystem }}[^ ]*\.dll' || true; } | sort -u | while IFS= read -r dll; do
+            if [ -f "$dll" ]; then
+              cp -v --update=none "$dll" bin/
+            fi
           done
 
       - name: Create NSIS installer

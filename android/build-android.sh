@@ -49,7 +49,10 @@ run_step() {
         echo "::error title=android-$ARCH:$label::ERRORS: ${err_lines:0:800} || TAIL: $tail_msg"
         if [ -f ".pixiewood/bin-$ARCH/meson-logs/meson-log.txt" ]; then
             local mtail
-            mtail=$(tail -n 20 ".pixiewood/bin-$ARCH/meson-logs/meson-log.txt" | tr '\r\n' '  ' | tail -c 1200)
+            mtail=$(awk '/Traceback/{found=1} found{print}' ".pixiewood/bin-$ARCH/meson-logs/meson-log.txt" | tail -n 35 | tr '\r\n' '  ' | tail -c 1500)
+            if [ -z "$mtail" ]; then
+                mtail=$(tail -n 25 ".pixiewood/bin-$ARCH/meson-logs/meson-log.txt" | tr '\r\n' '  ' | tail -c 1500)
+            fi
             echo "::error title=android-$ARCH:meson-log::$mtail"
         fi
         return 1
