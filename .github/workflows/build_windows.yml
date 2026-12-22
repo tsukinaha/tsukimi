@@ -51,6 +51,7 @@ jobs:
             mingw-w64-${{ matrix.env }}-meson
             mingw-w64-${{ matrix.env }}-ninja
             mingw-w64-${{ matrix.env }}-shaderc
+            mingw-w64-${{ matrix.env }}-spirv-cross
             mingw-w64-${{ matrix.env }}-vulkan-headers
             mingw-w64-${{ matrix.env }}-sassc
             patch
@@ -98,14 +99,15 @@ jobs:
         uses: actions/cache@v5
         with:
           path: windows/.gtk4-cache
-          key: win-gtk4-patched-${{ matrix.msystem }}-${{ steps.gtk4.outputs.version }}-${{ hashFiles('windows/patches/gtk4-win32-dcomp-dxgi-perf.patch', 'windows/scripts/build-patched-gtk4.sh') }}
+          key: win-gtk4-patched-${{ matrix.msystem }}-${{ steps.gtk4.outputs.version }}-${{ hashFiles('windows/patches/*.patch', 'windows/scripts/build-patched-gtk4.sh') }}
 
       - name: Build and install patched GTK4 DLL
         shell: msys2 {0}
         run: |
           bash windows/scripts/build-patched-gtk4.sh \
             "$GITHUB_WORKSPACE/windows/.gtk4-cache" \
-            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-dcomp-dxgi-perf.patch"
+            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-dcomp-dxgi-perf.patch" \
+            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-d3d12-renderer.patch"
 
       - name: Build tsukimi-${{ matrix.target }}
         shell: msys2 {0}

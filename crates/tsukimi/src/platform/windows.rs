@@ -58,7 +58,7 @@ fn env_has_flag(var: &str, flag: &str) -> bool {
 
 fn enable_dcomp_if_needed() {
     // GTK 4.24+ (GNOME/gtk!9593) made Win32 DirectComposition opt-in via
-    // `GDK_DEBUG=dcomp`, while both the GL and Vulkan Win32 backends require
+    // `GDK_DEBUG=dcomp`, while the D3D12, GL, and Vulkan Win32 backends require
     // DirectComposition and silently fall back to CPU Cairo rendering without it.
     let using_cairo =
         std::env::var("GSK_RENDERER").is_ok_and(|renderer| renderer.eq_ignore_ascii_case("cairo"));
@@ -93,7 +93,7 @@ pub fn init_env(xdg_cache_home: Option<&str>) {
 }
 
 pub fn default_gsk_renderer() -> Option<&'static str> {
-    Some("gl")
+    Some("d3d12")
 }
 
 fn locale_dir() -> &'static str {

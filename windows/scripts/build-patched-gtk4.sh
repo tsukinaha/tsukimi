@@ -3,8 +3,13 @@
 set -euo pipefail
 trap 'echo "::error title=gtk4-patch::Failed at line $LINENO: $BASH_COMMAND"' ERR
 
-CACHE_DIR="${1:?usage: build-patched-gtk4.sh <cache-dir> <patch-file>}"
-PATCH_FILE="${2:?usage: build-patched-gtk4.sh <cache-dir> <patch-file>}"
+CACHE_DIR="${1:?usage: build-patched-gtk4.sh <cache-dir> <patch-file>...}"
+shift
+if [ "$#" -lt 1 ]; then
+    echo "usage: build-patched-gtk4.sh <cache-dir> <patch-file>..." >&2
+    exit 1
+fi
+PATCH_FILES=("$@")
 
 GTK_VER="$(pkg-config --modversion gtk4)"
 GTK_MINOR="${GTK_VER%.*}"
@@ -38,8 +43,10 @@ if curl -fsSL -o "$FONT_PATCH" \
     patch -d "$SRC_DIR" -Np1 < "$FONT_PATCH" || echo "build-patched-gtk4: skipping font patch (already applied or changed)"
 fi
 
-echo "build-patched-gtk4: applying ${PATCH_FILE}"
-patch -d "$SRC_DIR" -Np1 < "$PATCH_FILE"
+for PATCH_FILE in "${PATCH_FILES[@]}"; do
+    echo "build-patched-gtk4: applying ${PATCH_FILE}"
+    patch -d "$SRC_DIR" -Np1 < "$PATCH_FILE"
+done
 
 BUILD_DIR="${WORK_DIR}/build"
 MSYS2_ARG_CONV_EXCL="--prefix=" meson setup "$BUILD_DIR" "$SRC_DIR" \
