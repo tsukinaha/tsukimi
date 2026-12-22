@@ -11,7 +11,6 @@ use gettextrs::{
     setlocale,
     textdomain,
 };
-use gtk::gsk;
 use tracing::{
     info,
     warn,
@@ -64,12 +63,6 @@ pub fn register_gio_resources() {
 pub fn prevent_suspend(_window: &Window) {}
 
 pub fn allow_suspend(_window: &Window) {}
-
-pub fn hover_scale_transform(
-    w: f32, h: f32, scale: f32, tilt_x_deg: f32, tilt_y_deg: f32, perspective_depth: f32,
-) -> gsk::Transform {
-    super::default_3d_hover_transform(w, h, scale, tilt_x_deg, tilt_y_deg, perspective_depth)
-}
 
 /// C-ABI entry point invoked by the Android Pixiewood `main()` shim (`android/src/main.c`).
 #[unsafe(no_mangle)]

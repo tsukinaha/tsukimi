@@ -7,7 +7,6 @@ use gettextrs::{
     textdomain,
 };
 use gtk::{
-    gsk,
     prelude::*,
     subclass::prelude::*,
 };
@@ -80,10 +79,4 @@ pub fn allow_suspend(window: &Window) {
     if let Some(cookie) = window.imp().suspend_cookie.take() {
         app.uninhibit(cookie);
     }
-}
-
-pub fn hover_scale_transform(
-    w: f32, h: f32, scale: f32, tilt_x_deg: f32, tilt_y_deg: f32, perspective_depth: f32,
-) -> gsk::Transform {
-    super::default_3d_hover_transform(w, h, scale, tilt_x_deg, tilt_y_deg, perspective_depth)
 }

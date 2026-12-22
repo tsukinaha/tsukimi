@@ -894,3 +894,256 @@ diff -ruN gtk-orig/gsk/gpu/gskglimage.c gtk-patched/gsk/gpu/gskglimage.c
  }
  
  GLint
+diff -ruN gtk-orig/gsk/gsktransformnode.c gtk-patched/gsk/gsktransformnode.c
+--- gtk-orig/gsk/gsktransformnode.c	2026-12-22 16:32:04.967339835 +0800
++++ gtk-patched/gsk/gsktransformnode.c	2026-12-22 16:32:42.820889320 +0800
+@@ -31,6 +31,9 @@
+ #include "gdk/gdkcolorprivate.h"
+ #include "gdk/gdkrectangleprivate.h"
+ 
++#include <math.h>
++#include <stdint.h>
++
+ 
+ static void
+ region_union_region_affine (cairo_region_t       *region,
+@@ -76,6 +79,227 @@
+   parent_class->finalize (node);
+ }
+ 
++static inline uint32_t
++sample_argb32_pixel (const uint32_t *pixels,
++                     int             width,
++                     int             height,
++                     int             stride,
++                     int             x,
++                     int             y)
++{
++  if (x < 0 || y < 0 || x >= width || y >= height)
++    return 0;
++
++  return pixels[(gsize) y * stride + x];
++}
++
++static void
++gsk_transform_node_draw_3d (GskTransformNode *self,
++                            cairo_t          *cr,
++                            GskCairoData     *data)
++{
++  const graphene_rect_t *child_bounds = &self->child->bounds;
++  const graphene_rect_t *node_bounds = &((GskRenderNode *) self)->bounds;
++  const int max_dim = 4096;
++  graphene_rect_t clip_rect, dst_rect;
++  graphene_matrix_t mat;
++  cairo_matrix_t ctm;
++  double clip_x1, clip_y1, clip_x2, clip_y2;
++  double sx, sy, dst_sx, dst_sy, src_sx, src_sy;
++  int dst_x, dst_y, dst_w, dst_h;
++  int src_x, src_y, src_w, src_h;
++  float m[16];
++  double h00, h01, h02, h10, h11, h12, h20, h21, h22;
++  double det, inv_det;
++  double i00, i01, i02, i10, i11, i12, i20, i21, i22;
++  cairo_surface_t *src_surface = NULL;
++  cairo_surface_t *dst_surface = NULL;
++  cairo_t *src_cr;
++  const uint32_t *src_pixels;
++  uint32_t *dst_pixels;
++  int src_stride, dst_stride;
++  double inv_dst_sx, inv_dst_sy, x_start;
++  double du_dx, dv_dx, dw_dx;
++  int px, py;
++
++  if (gsk_rect_is_empty (child_bounds) || gsk_rect_is_empty (node_bounds))
++    return;
++
++  cairo_clip_extents (cr, &clip_x1, &clip_y1, &clip_x2, &clip_y2);
++  if (clip_x2 <= clip_x1 || clip_y2 <= clip_y1)
++    return;
++
++  clip_rect = GRAPHENE_RECT_INIT (clip_x1, clip_y1,
++                                  clip_x2 - clip_x1,
++                                  clip_y2 - clip_y1);
++  if (!graphene_rect_intersection (node_bounds, &clip_rect, &dst_rect) ||
++      gsk_rect_is_empty (&dst_rect))
++    return;
++
++  cairo_get_matrix (cr, &ctm);
++  sx = hypot (ctm.xx, ctm.yx);
++  sy = hypot (ctm.xy, ctm.yy);
++  if (!isfinite (sx) || !isfinite (sy) || sx <= 1e-6 || sy <= 1e-6)
++    return;
++
++  dst_sx = sx;
++  dst_sy = sy;
++  if (dst_rect.size.width * dst_sx > max_dim)
++    dst_sx = max_dim / dst_rect.size.width;
++  if (dst_rect.size.height * dst_sy > max_dim)
++    dst_sy = max_dim / dst_rect.size.height;
++
++  src_sx = sx;
++  src_sy = sy;
++  if (child_bounds->size.width * src_sx > max_dim)
++    src_sx = max_dim / child_bounds->size.width;
++  if (child_bounds->size.height * src_sy > max_dim)
++    src_sy = max_dim / child_bounds->size.height;
++
++  dst_x = (int) floor (dst_rect.origin.x * dst_sx);
++  dst_y = (int) floor (dst_rect.origin.y * dst_sy);
++  dst_w = (int) ceil ((dst_rect.origin.x + dst_rect.size.width) * dst_sx) - dst_x;
++  dst_h = (int) ceil ((dst_rect.origin.y + dst_rect.size.height) * dst_sy) - dst_y;
++  if (dst_w <= 0 || dst_h <= 0 || dst_w > max_dim + 2 || dst_h > max_dim + 2)
++    return;
++
++  src_x = (int) floor (child_bounds->origin.x * src_sx);
++  src_y = (int) floor (child_bounds->origin.y * src_sy);
++  src_w = (int) ceil ((child_bounds->origin.x + child_bounds->size.width) * src_sx) - src_x;
++  src_h = (int) ceil ((child_bounds->origin.y + child_bounds->size.height) * src_sy) - src_y;
++  if (src_w <= 0 || src_h <= 0 || src_w > max_dim + 2 || src_h > max_dim + 2)
++    return;
++
++  gsk_transform_to_matrix (self->transform, &mat);
++  graphene_matrix_to_float (&mat, m);
++
++  /* Projective 2D homography H for child plane z = 0: (u, v, 0, 1) * M */
++  h00 = m[0];  h01 = m[4];  h02 = m[12];
++  h10 = m[1];  h11 = m[5];  h12 = m[13];
++  h20 = m[3];  h21 = m[7];  h22 = m[15];
++
++  det = h00 * (h11 * h22 - h12 * h21)
++      - h01 * (h10 * h22 - h12 * h20)
++      + h02 * (h10 * h21 - h11 * h20);
++  if (!isfinite (det) || fabs (det) < 1e-12)
++    return;
++
++  inv_det = 1.0 / det;
++  i00 = (h11 * h22 - h12 * h21) * inv_det;
++  i01 = (h02 * h21 - h01 * h22) * inv_det;
++  i02 = (h01 * h12 - h02 * h11) * inv_det;
++  i10 = (h12 * h20 - h10 * h22) * inv_det;
++  i11 = (h00 * h22 - h02 * h20) * inv_det;
++  i12 = (h02 * h10 - h00 * h12) * inv_det;
++  i20 = (h10 * h21 - h11 * h20) * inv_det;
++  i21 = (h01 * h20 - h00 * h21) * inv_det;
++  i22 = (h00 * h11 - h01 * h10) * inv_det;
++
++  src_surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, src_w, src_h);
++  if (cairo_surface_status (src_surface) != CAIRO_STATUS_SUCCESS)
++    goto cleanup;
++
++  src_cr = cairo_create (src_surface);
++  cairo_translate (src_cr, -src_x, -src_y);
++  cairo_scale (src_cr, src_sx, src_sy);
++  gsk_render_node_draw_full (self->child, src_cr, data);
++  cairo_destroy (src_cr);
++  cairo_surface_flush (src_surface);
++
++  dst_surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, dst_w, dst_h);
++  if (cairo_surface_status (dst_surface) != CAIRO_STATUS_SUCCESS)
++    goto cleanup;
++
++  src_pixels = (const uint32_t *) (const void *) cairo_image_surface_get_data (src_surface);
++  dst_pixels = (uint32_t *) (void *) cairo_image_surface_get_data (dst_surface);
++  if (src_pixels == NULL || dst_pixels == NULL)
++    goto cleanup;
++
++  src_stride = cairo_image_surface_get_stride (src_surface) / 4;
++  dst_stride = cairo_image_surface_get_stride (dst_surface) / 4;
++
++  inv_dst_sx = 1.0 / dst_sx;
++  inv_dst_sy = 1.0 / dst_sy;
++  x_start = (dst_x + 0.5) * inv_dst_sx;
++  du_dx = i00 * inv_dst_sx;
++  dv_dx = i10 * inv_dst_sx;
++  dw_dx = i20 * inv_dst_sx;
++
++  for (py = 0; py < dst_h; py++)
++    {
++      double y = (dst_y + py + 0.5) * inv_dst_sy;
++      double u_num = i00 * x_start + i01 * y + i02;
++      double v_num = i10 * x_start + i11 * y + i12;
++      double w_num = i20 * x_start + i21 * y + i22;
++      uint32_t *dst_row = dst_pixels + (gsize) py * dst_stride;
++
++      for (px = 0; px < dst_w; px++)
++        {
++          if (w_num > 1e-6)
++            {
++              double inv_w = 1.0 / w_num;
++              double fx = (u_num * inv_w) * src_sx - src_x - 0.5;
++              double fy = (v_num * inv_w) * src_sy - src_y - 0.5;
++
++              if (fx > -1.0 && fy > -1.0 && fx < (double) src_w && fy < (double) src_h)
++                {
++                  int x0 = (int) floor (fx);
++                  int y0 = (int) floor (fy);
++                  uint32_t wx = (uint32_t) ((fx - x0) * 256.0 + 0.5);
++                  uint32_t wy = (uint32_t) ((fy - y0) * 256.0 + 0.5);
++                  uint32_t iwx, iwy, w00, w10, w01, w11;
++                  uint32_t p00, p10, p01, p11;
++                  uint32_t c0, c1, c2, c3;
++
++                  if (wx > 256)
++                    wx = 256;
++                  if (wy > 256)
++                    wy = 256;
++                  iwx = 256 - wx;
++                  iwy = 256 - wy;
++                  w00 = iwx * iwy;
++                  w10 = wx * iwy;
++                  w01 = iwx * wy;
++                  w11 = wx * wy;
++
++                  p00 = sample_argb32_pixel (src_pixels, src_w, src_h, src_stride, x0, y0);
++                  p10 = sample_argb32_pixel (src_pixels, src_w, src_h, src_stride, x0 + 1, y0);
++                  p01 = sample_argb32_pixel (src_pixels, src_w, src_h, src_stride, x0, y0 + 1);
++                  p11 = sample_argb32_pixel (src_pixels, src_w, src_h, src_stride, x0 + 1, y0 + 1);
++
++                  c0 = ((p00 & 0xff) * w00 + (p10 & 0xff) * w10 +
++                        (p01 & 0xff) * w01 + (p11 & 0xff) * w11 + 32768) >> 16;
++                  c1 = (((p00 >> 8) & 0xff) * w00 + ((p10 >> 8) & 0xff) * w10 +
++                        ((p01 >> 8) & 0xff) * w01 + ((p11 >> 8) & 0xff) * w11 + 32768) >> 16;
++                  c2 = (((p00 >> 16) & 0xff) * w00 + ((p10 >> 16) & 0xff) * w10 +
++                        ((p01 >> 16) & 0xff) * w01 + ((p11 >> 16) & 0xff) * w11 + 32768) >> 16;
++                  c3 = (((p00 >> 24) & 0xff) * w00 + ((p10 >> 24) & 0xff) * w10 +
++                        ((p01 >> 24) & 0xff) * w01 + ((p11 >> 24) & 0xff) * w11 + 32768) >> 16;
++
++                  dst_row[px] = c0 | (c1 << 8) | (c2 << 16) | (c3 << 24);
++                }
++            }
++
++          u_num += du_dx;
++          v_num += dv_dx;
++          w_num += dw_dx;
++        }
++    }
++
++  cairo_surface_mark_dirty (dst_surface);
++
++  cairo_save (cr);
++  cairo_scale (cr, inv_dst_sx, inv_dst_sy);
++  cairo_set_source_surface (cr, dst_surface, dst_x, dst_y);
++  cairo_pattern_set_filter (cairo_get_source (cr), CAIRO_FILTER_BILINEAR);
++  cairo_paint (cr);
++  cairo_restore (cr);
++
++cleanup:
++  g_clear_pointer (&dst_surface, cairo_surface_destroy);
++  g_clear_pointer (&src_surface, cairo_surface_destroy);
++}
++
+ static void
+ gsk_transform_node_draw (GskRenderNode *node,
+                          cairo_t       *cr,
+@@ -87,10 +311,7 @@
+ 
+   if (gsk_transform_get_category (self->transform) < GSK_TRANSFORM_CATEGORY_2D)
+     {
+-      GdkRGBA pink = { 255 / 255., 105 / 255., 180 / 255., 1.0 };
+-      gdk_cairo_set_source_rgba_ccs (cr, data->ccs, &pink);
+-      gdk_cairo_rect (cr, &node->bounds);
+-      cairo_fill (cr);
++      gsk_transform_node_draw_3d (self, cr, data);
+       return;
+     }
+ 

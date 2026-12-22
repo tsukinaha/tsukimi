@@ -199,14 +199,13 @@ mod imp {
                 return;
             };
 
-            let transform = crate::platform::hover_scale_transform(
-                w,
-                h,
-                scale,
-                tilt_x_deg,
-                tilt_y_deg,
-                super::PERSPECTIVE_DEPTH,
-            );
+            let transform = gsk::Transform::new()
+                .translate_3d(&graphene::Point3D::new(w / 2.0, h / 2.0, 0.0))
+                .perspective(super::PERSPECTIVE_DEPTH)
+                .rotate_3d(tilt_y_deg, &graphene::Vec3::y_axis())
+                .rotate_3d(tilt_x_deg, &graphene::Vec3::x_axis())
+                .scale(scale, scale)
+                .translate_3d(&graphene::Point3D::new(-w / 2.0, -h / 2.0, 0.0));
 
             snapshot.append_node(gsk::TransformNode::new(&node, Some(&transform)));
         }

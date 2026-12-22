@@ -8,10 +8,6 @@ use gettextrs::{
     setlocale,
     textdomain,
 };
-use gtk::{
-    graphene,
-    gsk,
-};
 use tracing::{
     info,
     warn,
@@ -151,14 +147,4 @@ pub fn allow_suspend(_window: &Window) {
     } else {
         info!("System suspend uninhibited");
     }
-}
-
-pub fn hover_scale_transform(
-    w: f32, h: f32, scale: f32, _tilt_x_deg: f32, _tilt_y_deg: f32, _perspective_depth: f32,
-) -> gsk::Transform {
-    // Windows GSK has issues with 3-D perspective transform nodes; fall back to 2-D scale.
-    gsk::Transform::new()
-        .translate(&graphene::Point::new(w / 2.0, h / 2.0))
-        .scale(scale, scale)
-        .translate(&graphene::Point::new(-w / 2.0, -h / 2.0))
 }
