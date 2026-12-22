@@ -163,31 +163,24 @@ mod imp {
                 init.set_option("config-dir", SETTINGS.mpv_config_dir().as_str())?;
             }
 
+            init.set_option(
+                "hwdec",
+                crate::ui::match_hwdec_interop(SETTINGS.mpv_hwdec()),
+            )?;
+
             #[cfg(target_os = "linux")]
-            {
-                init.set_option(
-                    "hwdec",
-                    crate::ui::match_hwdec_interop(SETTINGS.mpv_hwdec()),
-                )?;
-
-                match SETTINGS.mpv_renderer() {
-                    1 => {
-                        init.set_option("gpu-context", "waylandvk")?;
-                    }
-                    2 => {
-                        init.set_option("gpu-context", "wayland")?;
-                    }
-                    3 => {
-                        init.set_option("vo", "wlshm")?;
-                        init.set_option("hwdec", "auto-copy-safe")?;
-                    }
-                    _ => (),
+            match SETTINGS.mpv_renderer() {
+                1 => {
+                    init.set_option("gpu-context", "waylandvk")?;
                 }
-            }
-
-            #[cfg(not(target_os = "linux"))]
-            {
-                init.set_option("hwdec", "auto-copy-safe")?;
+                2 => {
+                    init.set_option("gpu-context", "wayland")?;
+                }
+                3 => {
+                    init.set_option("vo", "wlshm")?;
+                    init.set_option("hwdec", "auto-copy-safe")?;
+                }
+                _ => (),
             }
 
             init.set_option("user-agent", crate::USER_AGENT.as_str())?;

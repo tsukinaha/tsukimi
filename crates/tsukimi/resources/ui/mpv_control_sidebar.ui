@@ -783,7 +783,7 @@
                 <property name="description">--hwdec</property>
                 <child>
                   <object class="AdwActionRow">
-                    <property name="title" translatable="yes">no (default)</property>
+                    <property name="title">no</property>
                     <property name="activatable-widget">hwdec_group</property>
                     <child type="prefix">
                       <object class="GtkCheckButton" id="hwdec_group">
@@ -796,7 +796,7 @@
                 </child>
                 <child>
                   <object class="AdwActionRow">
-                    <property name="title">auto-safe</property>
+                    <property name="title" translatable="yes">auto-safe (default)</property>
                     <property name="activatable-widget">hwdec_group2</property>
                     <child type="prefix">
                       <object class="GtkCheckButton" id="hwdec_group2">

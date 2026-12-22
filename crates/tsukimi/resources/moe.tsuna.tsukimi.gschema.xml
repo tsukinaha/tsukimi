@@ -179,7 +179,7 @@
       <summary>Danmaku shadow offset</summary>
     </key>
     <key name="mpv-hwdec" type="i">
-      <default>0</default>
+      <default>1</default>
       <summary>Hardware Decoding</summary>
       <description>0: no, 1: auto-safe, 2: vaapi</description>
     </key>

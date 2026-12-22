@@ -194,7 +194,7 @@ impl MutsumiControlSidebar {
 
         let action_hwdec = gio::ActionEntry::builder("hwdec")
             .parameter_type(Some(&i32::static_variant_type()))
-            .state(0.to_variant())
+            .state(1.to_variant())
             .activate(glib::clone!(
                 #[weak(rename_to = obj)]
                 self,
