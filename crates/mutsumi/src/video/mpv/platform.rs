@@ -11,6 +11,16 @@ use gtk::gdk::{
 use libmpv2::render::RenderParam;
 
 #[cfg(target_os = "linux")]
+pub(crate) fn default_hwdec() -> &'static str {
+    "auto-safe"
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn default_hwdec() -> &'static str {
+    "auto-copy-safe"
+}
+
+#[cfg(target_os = "linux")]
 pub(crate) fn configure_vo(mpv: &libmpv2::MpvInitializer) -> libmpv2::Result<()> {
     mpv.set_option("vo", "gpu-next")?;
 

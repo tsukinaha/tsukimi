@@ -137,8 +137,21 @@ mod imp {
                 obj,
                 async move {
                     while RENDER_UPDATE.rx.recv_async().await.is_ok() {
-                        obj.imp().cleared.set(false);
-                        obj.queue_render();
+                        // Coalesce burst notifications before scheduling a single render.
+                        while RENDER_UPDATE.rx.try_recv().is_ok() {}
+                        let imp = obj.imp();
+                        let should_render = imp
+                            .mpv_ctx
+                            .borrow()
+                            .as_ref()
+                            .and_then(|ctx| ctx.update().ok())
+                            .is_none_or(|flags| {
+                                (flags & libmpv2::render::mpv_render_update::Frame) != 0
+                            });
+                        if should_render {
+                            imp.cleared.set(false);
+                            obj.queue_render();
+                        }
                     }
                 }
             ));

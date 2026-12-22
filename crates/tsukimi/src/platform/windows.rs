@@ -38,7 +38,35 @@ pub fn parse_args() -> crate::Args {
     crate::Args::parse()
 }
 
+fn env_has_flag(var: &str, flag: &str) -> bool {
+    std::env::var(var).is_ok_and(|value| {
+        value
+            .split(|c: char| c == ':' || c == ',' || c.is_whitespace())
+            .any(|token| token.eq_ignore_ascii_case(flag))
+    })
+}
+
+fn enable_dcomp_if_needed() {
+    // GTK 4.24+ (GNOME/gtk!9593) made Win32 DirectComposition opt-in via
+    // `GDK_DEBUG=dcomp`, while both the GL and Vulkan Win32 backends require
+    // DirectComposition and silently fall back to CPU Cairo rendering without it.
+    let using_cairo =
+        std::env::var("GSK_RENDERER").is_ok_and(|renderer| renderer.eq_ignore_ascii_case("cairo"));
+    if using_cairo || env_has_flag("GDK_DISABLE", "dcomp") || env_has_flag("GDK_DEBUG", "dcomp") {
+        return;
+    }
+
+    let next = match std::env::var("GDK_DEBUG") {
+        Ok(existing) if !existing.trim().is_empty() => format!("{existing},dcomp"),
+        _ => "dcomp".to_owned(),
+    };
+    info!("Windows: Enabling DirectComposition via GDK_DEBUG={next}");
+    unsafe { std::env::set_var("GDK_DEBUG", next) };
+}
+
 pub fn init_env(xdg_cache_home: Option<&str>) {
+    enable_dcomp_if_needed();
+
     if let Some(xdg_cache_home) = xdg_cache_home {
         info!("Windows: Setting XDG_CACHE_HOME to {xdg_cache_home}");
         unsafe { std::env::set_var("XDG_CACHE_HOME", xdg_cache_home) };

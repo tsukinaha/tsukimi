@@ -29,11 +29,21 @@ pub fn match_sub_border_style<'a>(matcher: i32) -> &'a str {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub fn match_hwdec_interop<'a>(matcher: i32) -> &'a str {
     match matcher {
         0 => "no",
         1 => "auto-safe",
         2 => "vaapi",
         _ => "no",
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn match_hwdec_interop<'a>(matcher: i32) -> &'a str {
+    match matcher {
+        0 => "no",
+        1 | 2 => "auto-copy-safe",
+        _ => "auto-copy-safe",
     }
 }
