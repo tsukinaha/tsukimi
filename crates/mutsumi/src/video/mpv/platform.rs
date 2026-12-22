@@ -38,7 +38,26 @@ pub(crate) fn configure_vo(mpv: &libmpv2::MpvInitializer) -> libmpv2::Result<()>
     Ok(())
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+pub(crate) fn configure_vo(mpv: &libmpv2::MpvInitializer) -> libmpv2::Result<()> {
+    mpv.set_option("vo", "gpu-next")?;
+    mpv.set_option("gpu-api", "d3d11")?;
+    mpv.set_option("gpu-context", "d3d11")?;
+    mpv.set_option("d3d11-output-mode", "composition")?;
+    mpv.set_option("d3d11-composition-size", "1280x720")?;
+
+    if crate::gdk_hdr_enabled() {
+        mpv.set_option("d3d11-output-format", "rgb10_a2")?;
+        mpv.set_option("d3d11-output-csp", "pq")?;
+        mpv.set_option("target-colorspace-hint", "no")?;
+        mpv.set_option("target-prim", "bt.2020")?;
+        mpv.set_option("target-trc", "pq")?;
+    }
+
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub(crate) fn configure_vo(mpv: &libmpv2::MpvInitializer) -> libmpv2::Result<()> {
     mpv.set_option("vo", "libmpv")?;
     // Fire libmpv render update callbacks right at frame display time instead of

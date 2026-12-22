@@ -7,6 +7,8 @@ mod paintable;
 mod platform;
 #[cfg(target_os = "linux")]
 mod proxy;
+#[cfg(target_os = "windows")]
+mod win32_dcomp;
 
 pub use actor::*;
 pub use area::*;
@@ -15,6 +17,8 @@ pub use contexted::*;
 pub use paintable::*;
 #[cfg(target_os = "linux")]
 pub use proxy::*;
+#[cfg(target_os = "windows")]
+pub use win32_dcomp::*;
 
 use flume::{
     Receiver,

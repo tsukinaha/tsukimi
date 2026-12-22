@@ -14,7 +14,10 @@ use crate::{
 #[cfg(target_os = "linux")]
 pub type VideoBackend = crate::MutsumiVideoSink;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+pub type VideoBackend = crate::MPVWin32Area;
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub type VideoBackend = crate::MPVGLArea;
 
 use super::backend::{
@@ -138,14 +141,12 @@ mod imp {
     };
     use gtk::CssProvider;
 
-    use crate::MPVGLArea;
-
     use super::*;
 
     #[derive(Default, glib::Properties)]
     #[properties(wrapper_type = super::MutsumiVideoPlayer)]
     pub struct MutsumiVideoPlayer {
-        pub backend: MPVGLArea,
+        pub backend: VideoBackend,
     }
 
     #[glib::object_subclass]

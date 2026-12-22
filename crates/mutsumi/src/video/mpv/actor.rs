@@ -213,6 +213,8 @@ impl MpvActor {
         mpv.observe_property("speed", Format::Double, 9)?;
         mpv.observe_property("playlist", Format::String, 10)?;
         mpv.observe_property("eof-reached", Format::Flag, 11)?;
+        #[cfg(target_os = "windows")]
+        mpv.observe_property("vo-configured", Format::Flag, 12)?;
 
         let mpv = SendMpv {
             mpv: Arc::new(mpv),
@@ -394,6 +396,18 @@ impl SendMpv {
                                 .send(ListenEvent::PausedForCache(pause || seeking, time_millis));
                         }
                     }
+                    #[cfg(target_os = "windows")]
+                    "vo-configured" => {
+                        if let PropertyData::Flag(configured) = change {
+                            if configured {
+                                self.publish_win32_swapchain();
+                            } else {
+                                let _ = super::win32_dcomp::WIN32_SWAPCHAIN_CHANNEL
+                                    .tx
+                                    .send(super::win32_dcomp::Win32SwapChainUpdate::Detached);
+                            }
+                        }
+                    }
                     _ => {}
                 },
                 Event::Seek { .. } => {
@@ -401,13 +415,21 @@ impl SendMpv {
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::Seek(time_millis));
                 }
                 Event::PlaybackRestart { .. } => {
+                    #[cfg(target_os = "windows")]
+                    self.publish_win32_swapchain();
                     let time_millis = self.get_property::<f64>("audio-pts").unwrap_or(0.0) * 1000.0;
                     let _ = MPV_EVENT_CHANNEL
                         .tx
                         .send(ListenEvent::PlaybackRestart(time_millis));
                 }
                 Event::FileLoaded => {
+                    #[cfg(target_os = "windows")]
+                    self.publish_win32_swapchain();
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::FileLoaded);
+                }
+                #[cfg(target_os = "windows")]
+                Event::VideoReconfig => {
+                    self.publish_win32_swapchain();
                 }
                 Event::EndFile(reason) => {
                     self.has_file.set(false);
@@ -420,6 +442,10 @@ impl SendMpv {
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::Pause(pause));
                 }
                 Event::Shutdown => {
+                    #[cfg(target_os = "windows")]
+                    let _ = super::win32_dcomp::WIN32_SWAPCHAIN_CHANNEL
+                        .tx
+                        .send(super::win32_dcomp::Win32SwapChainUpdate::Detached);
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::Shutdown);
                     let _ = MPV_CTRL.tx.send(MpvMessage::Shutdown);
                     return false;
@@ -437,6 +463,22 @@ impl SendMpv {
         }
 
         true
+    }
+
+    #[cfg(target_os = "windows")]
+    fn publish_win32_swapchain(&self) {
+        if let Ok(raw) = self.get_property::<i64>("display-swapchain")
+            && raw != 0
+            && let Some(sc) = unsafe {
+                super::win32_dcomp::ComSwapChain::from_borrowed(
+                    raw as usize as *mut std::ffi::c_void,
+                )
+            }
+        {
+            let _ = super::win32_dcomp::WIN32_SWAPCHAIN_CHANNEL
+                .tx
+                .send(super::win32_dcomp::Win32SwapChainUpdate::Attached(sc));
+        }
     }
 
     fn get_property_value(

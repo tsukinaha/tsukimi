@@ -19,7 +19,9 @@ use gtk::prelude::*;
 pub fn init() {
     #[cfg(target_os = "linux")]
     MutsumiVideoLayout::ensure_type();
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "windows")]
+    MPVWin32Area::ensure_type();
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     MPVGLArea::ensure_type();
     MutsumiVideoPlayer::ensure_type();
 }
