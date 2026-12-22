@@ -19,7 +19,13 @@ mod backend {
     };
     use tracing::warn;
 
-    use crate::utils::spawn;
+    use crate::{
+        client::picture_source::PictureSource,
+        utils::{
+            resolve_picture_file,
+            spawn,
+        },
+    };
 
     const DEFAULT_ANIMATION_FRAME_DELAY: Duration = Duration::from_millis(100);
 
@@ -114,6 +120,30 @@ mod backend {
             @implements gdk::Paintable;
     }
 
+    pub async fn paintable_from_source(
+        source: PictureSource, delay: Option<Duration>, cancellable: Option<gio::Cancellable>,
+        semaphore: &'static tokio::sync::Semaphore,
+    ) -> Result<gdk::Paintable> {
+        if cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
+            bail!("image load cancelled");
+        }
+
+        if let Some(delay) = delay {
+            glib::timeout_future(delay).await;
+            if cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
+                bail!("image load cancelled");
+            }
+        }
+
+        let file = resolve_picture_file(source).await?;
+        if cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
+            bail!("image load cancelled");
+        }
+
+        let _permit = semaphore.acquire().await?;
+        paintable_from_file(file, cancellable).await
+    }
+
     pub async fn paintable_from_file(
         file: gio::File, cancellable: Option<gio::Cancellable>,
     ) -> Result<gdk::Paintable> {
@@ -197,7 +227,10 @@ mod backend {
 
 #[cfg(not(target_os = "linux"))]
 mod backend {
-    use std::sync::OnceLock;
+    use std::{
+        sync::OnceLock,
+        time::Duration,
+    };
 
     use anyhow::{
         Result,
@@ -211,11 +244,12 @@ mod backend {
     };
 
     use crate::{
-        client::ReqClient,
-        utils::{
-            spawn_tokio,
-            spawn_tokio_blocking,
+        client::{
+            ReqClient,
+            jellyfin_client::JELLYFIN_CLIENT,
+            picture_source::PictureSource,
         },
+        utils::spawn_tokio,
     };
 
     fn http_client() -> &'static reqwest::Client {
@@ -223,29 +257,61 @@ mod backend {
         CLIENT.get_or_init(ReqClient::build)
     }
 
-    async fn read_file_bytes(file: &gio::File) -> Result<Vec<u8>> {
-        if let Some(path) = file.path() {
-            return spawn_tokio(async move { Ok(tokio::fs::read(path).await?) }).await;
-        }
-
-        let uri = file.uri();
-        if uri.starts_with("http://") || uri.starts_with("https://") {
-            let url = uri.to_string();
-            return spawn_tokio(async move {
-                let bytes = http_client()
-                    .get(&url)
-                    .send()
-                    .await?
-                    .error_for_status()?
-                    .bytes()
-                    .await?;
-                Ok(bytes.to_vec())
-            })
-            .await;
-        }
-
-        let (bytes, _) = file.load_contents_future().await?;
+    async fn fetch_http_bytes(url: &str) -> Result<Vec<u8>> {
+        let bytes = http_client()
+            .get(url)
+            .send()
+            .await?
+            .error_for_status()?
+            .bytes()
+            .await?;
         Ok(bytes.to_vec())
+    }
+
+    async fn decode_texture(bytes: Vec<u8>) -> Result<gdk::Texture> {
+        tokio::task::spawn_blocking(move || {
+            Ok::<_, anyhow::Error>(gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes))?)
+        })
+        .await?
+    }
+
+    pub async fn paintable_from_source(
+        source: PictureSource, delay: Option<Duration>, cancellable: Option<gio::Cancellable>,
+        semaphore: &'static tokio::sync::Semaphore,
+    ) -> Result<gdk::Paintable> {
+        if cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
+            bail!("image load cancelled");
+        }
+
+        // Run delay, download/cache read, decode semaphore, and decoding in a single
+        // Tokio task so the GLib main loop is woken only once when the texture is ready.
+        let texture: gdk::Texture = spawn_tokio(async move {
+            if let Some(delay) = delay {
+                tokio::time::sleep(delay).await;
+                if cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
+                    bail!("image load cancelled");
+                }
+            }
+
+            let bytes = match source {
+                PictureSource::Url { url } => fetch_http_bytes(&url).await?,
+                source => JELLYFIN_CLIENT.get_image_bytes(source).await?,
+            };
+
+            if cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
+                bail!("image load cancelled");
+            }
+
+            let _permit = semaphore.acquire().await?;
+            if cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
+                bail!("image load cancelled");
+            }
+
+            decode_texture(bytes).await
+        })
+        .await?;
+
+        Ok(texture.upcast())
     }
 
     pub async fn paintable_from_file(
@@ -255,19 +321,44 @@ mod backend {
             bail!("image load cancelled");
         }
 
-        let bytes = read_file_bytes(&file).await?;
+        if let Some(path) = file.path() {
+            let texture: gdk::Texture = spawn_tokio(async move {
+                let bytes = tokio::fs::read(path).await?;
+                if cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
+                    bail!("image load cancelled");
+                }
+                decode_texture(bytes).await
+            })
+            .await?;
+            return Ok(texture.upcast());
+        }
 
+        let uri = file.uri();
+        if uri.starts_with("http://") || uri.starts_with("https://") {
+            let url = uri.to_string();
+            let texture: gdk::Texture = spawn_tokio(async move {
+                let bytes = fetch_http_bytes(&url).await?;
+                if cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
+                    bail!("image load cancelled");
+                }
+                decode_texture(bytes).await
+            })
+            .await?;
+            return Ok(texture.upcast());
+        }
+
+        let (bytes, _) = file.load_contents_future().await?;
         if cancellable.as_ref().is_some_and(|c| c.is_cancelled()) {
             bail!("image load cancelled");
         }
-
-        let texture: gdk::Texture = spawn_tokio_blocking(move || {
-            Ok::<_, anyhow::Error>(gdk::Texture::from_bytes(&glib::Bytes::from_owned(bytes))?)
-        })
-        .await?;
+        let bytes = bytes.to_vec();
+        let texture: gdk::Texture = spawn_tokio(async move { decode_texture(bytes).await }).await?;
 
         Ok(texture.upcast())
     }
 }
 
-pub use backend::paintable_from_file;
+pub use backend::{
+    paintable_from_file,
+    paintable_from_source,
+};

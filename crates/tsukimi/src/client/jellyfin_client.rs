@@ -200,6 +200,38 @@ fn build_base_url(url: Url, server_type: ServerType) -> Result<Url> {
     }
 }
 
+async fn write_cache_file_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    use std::sync::atomic::{
+        AtomicU64,
+        Ordering,
+    };
+
+    static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut tmp_name = path
+        .file_name()
+        .map(|name| name.to_os_string())
+        .unwrap_or_default();
+    tmp_name.push(format!(".tmp.{seq}"));
+    let tmp_path = path.with_file_name(tmp_name);
+
+    if let Err(err) = tokio::fs::write(&tmp_path, bytes).await {
+        let _ = tokio::fs::remove_file(&tmp_path).await;
+        return Err(err.into());
+    }
+
+    if let Err(err) = tokio::fs::rename(&tmp_path, path).await {
+        // On Windows, rename fails if the destination already exists (e.g. concurrent write).
+        let _ = tokio::fs::remove_file(&tmp_path).await;
+        if tokio::fs::metadata(path).await.is_ok_and(|m| m.is_file()) {
+            return Ok(());
+        }
+        return Err(err.into());
+    }
+
+    Ok(())
+}
+
 fn generate_hash(s: &str) -> String {
     let mut hasher = fnv::FnvHasher::default();
     hasher.write(s.as_bytes());
@@ -655,14 +687,7 @@ impl JellyfinClient {
         self.request(&path, &[]).await
     }
 
-    pub async fn get_image(&self, source: PictureSource) -> Result<PathBuf> {
-        let mut path = jellyfin_cache_path().await;
-        path.push(source.cache_key());
-
-        if tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_file()) {
-            return Ok(path);
-        }
-
+    async fn fetch_image_bytes(&self, source: PictureSource) -> Result<Vec<u8>> {
         let (request_path, max_height, max_width, tag) = match source {
             PictureSource::Item {
                 id,
@@ -701,8 +726,39 @@ impl JellyfinClient {
         if bytes.is_empty() {
             bail!("Image is empty");
         }
-        tokio::fs::write(&path, bytes).await?;
+        Ok(bytes.to_vec())
+    }
+
+    pub async fn get_image(&self, source: PictureSource) -> Result<PathBuf> {
+        let mut path = jellyfin_cache_path().await;
+        path.push(source.cache_key());
+
+        if tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_file()) {
+            return Ok(path);
+        }
+
+        let bytes = self.fetch_image_bytes(source).await?;
+        write_cache_file_atomic(&path, &bytes).await?;
         Ok(path)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub async fn get_image_bytes(&self, source: PictureSource) -> Result<Vec<u8>> {
+        let mut path = jellyfin_cache_path().await;
+        path.push(source.cache_key());
+
+        if let Ok(bytes) = tokio::fs::read(&path).await
+            && !bytes.is_empty()
+        {
+            return Ok(bytes);
+        }
+
+        let bytes = self.fetch_image_bytes(source).await?;
+        let bytes_for_cache = bytes.clone();
+        tokio::spawn(async move {
+            let _ = write_cache_file_atomic(&path, &bytes_for_cache).await;
+        });
+        Ok(bytes)
     }
 
     // Only support base64 encoded images
