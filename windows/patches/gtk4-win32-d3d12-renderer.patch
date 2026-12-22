@@ -5087,13 +5087,13 @@ diff -ruN gtk-d3d12-orig/gsk/meson.build gtk-d3d12-patched/gsk/meson.build
    c_name: '_gsk',
 diff -ruN gtk-d3d12-orig/meson.build gtk-d3d12-patched/meson.build
 --- gtk-d3d12-orig/meson.build	2026-12-22 17:41:54.563310869 +0800
-+++ gtk-d3d12-patched/meson.build	2026-12-22 17:45:52.303507383 +0800
++++ gtk-d3d12-patched/meson.build	2026-12-22 17:59:19.636483873 +0800
 @@ -711,7 +711,8 @@
  vulkan_dep = dependency('vulkan',
                          version: vulkan_req,
                          required: vulkan_enabled)
 -glslc = find_program('glslc', required: vulkan_enabled)
-+glslc = find_program('glslc', required: vulkan_enabled or win32_enabled)
++glslc = find_program('glslc', required: win32_enabled ? true : vulkan_enabled)
 +spirv_cross = find_program('spirv-cross', required: win32_enabled)
  if vulkan_dep.found() and glslc.found()
    have_vulkan = true
