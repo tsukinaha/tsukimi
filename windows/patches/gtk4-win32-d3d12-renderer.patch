@@ -139,8 +139,8 @@ diff -ruN gtk-d3d12-orig/gdk/gdkdamagetrackerprivate.h gtk-d3d12-patched/gdk/gdk
 +G_END_DECLS
 diff -ruN gtk-d3d12-orig/gdk/gdkmemoryformat.c gtk-d3d12-patched/gdk/gdkmemoryformat.c
 --- gtk-d3d12-orig/gdk/gdkmemoryformat.c	2026-12-22 17:41:54.565217714 +0800
-+++ gtk-d3d12-patched/gdk/gdkmemoryformat.c	2026-12-22 17:45:52.342507886 +0800
-@@ -6826,6 +6826,16 @@
++++ gtk-d3d12-patched/gdk/gdkmemoryformat.c	2026-12-22 18:29:36.739303161 +0800
+@@ -6826,6 +6826,31 @@
    return memory_formats[format].win32.dxgi_srgb_format;
  }
  
@@ -151,7 +151,22 @@ diff -ruN gtk-d3d12-orig/gdk/gdkmemoryformat.c gtk-d3d12-patched/gdk/gdkmemoryfo
 +{
 +  *out_shader_4_component_mapping = gdk_swizzle_to_d3d12 (memory_formats[format].shader[nth].swizzle);
 +
-+  return memory_formats[format].shader[nth].dxgi_format;
++  switch (format)
++    {
++    case GDK_MEMORY_G8_B8R8_420:
++    case GDK_MEMORY_G8_R8B8_420:
++      return nth == 0 ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_R8G8_UNORM;
++
++    case GDK_MEMORY_G10X6_B10X6R10X6_420:
++    case GDK_MEMORY_G16_B16R16_420:
++      return nth == 0 ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R16G16_UNORM;
++
++    case GDK_MEMORY_G8B8G8R8_422:
++      return nth == 0 ? DXGI_FORMAT_R8G8_B8G8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
++
++    default:
++      return memory_formats[format].win32.dxgi_format;
++    }
 +}
 +
  gboolean
