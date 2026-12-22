@@ -12,8 +12,8 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
 +              /* GLib's Win32 poll rounds millisecond timeouts upward; trim half a
 +               * millisecond so high-refresh displays (e.g. 240Hz / 4.17ms) do not
 +               * consistently overshoot by an extra tick. */
-+              if (interval > 500000)
-+                interval -= 500000;
++              if (interval > 1000000)
++                interval -= 1000000;
 +              else
 +                interval = 0;
 +#endif
@@ -715,7 +715,7 @@ diff -ruN gtk-orig/gdk/win32/gdksurface-win32.c gtk-patched/gdk/win32/gdksurface
  
  static void gdk_win32_surface_maximize (GdkSurface *surface);
  static void gdk_win32_surface_unmaximize (GdkSurface *surface);
-@@ -155,10 +155,21 @@
+@@ -155,10 +155,27 @@
  
  static void
  gdk_win32_impl_frame_clock_after_paint (GdkFrameClock *clock,
@@ -733,12 +733,18 @@ diff -ruN gtk-orig/gdk/win32/gdksurface-win32.c gtk-patched/gdk/win32/gdksurface
 +      int rate_mhz = monitor ? gdk_monitor_get_refresh_rate (monitor) : 0;
 +
 +      if (rate_mhz > 0)
-+        monitor_refresh_ns = (uint64_t) ((G_NSEC_PER_SEC * 1000ULL) / (uint64_t) rate_mhz);
++        {
++          monitor_refresh_ns = (uint64_t) ((G_NSEC_PER_SEC * 1000ULL) / (uint64_t) rate_mhz);
++          gdk_frame_clock_submitted (clock,
++                                     gdk_frame_clock_get_frame_counter (clock),
++                                     monitor_refresh_ns);
++          return;
++        }
 +    }
  
    if (QueryPerformanceFrequency (&tick_frequency))
      {
-@@ -169,17 +180,21 @@
+@@ -169,17 +186,21 @@
  
        if (SUCCEEDED (hr))
          {
@@ -762,7 +768,7 @@ diff -ruN gtk-orig/gdk/win32/gdksurface-win32.c gtk-patched/gdk/win32/gdksurface
  }
  
  void
-@@ -194,23 +209,20 @@
+@@ -194,23 +215,20 @@
  }
  
  void
@@ -788,7 +794,7 @@ diff -ruN gtk-orig/gdk/win32/gdksurface-win32.c gtk-patched/gdk/win32/gdksurface
    empty_region = CreateRectRgn (0, 0, -1, -1);
  
    if (empty_region == NULL)
-@@ -229,6 +241,15 @@
+@@ -229,6 +247,15 @@
    DeleteObject (empty_region);
  }
  
@@ -804,7 +810,7 @@ diff -ruN gtk-orig/gdk/win32/gdksurface-win32.c gtk-patched/gdk/win32/gdksurface
  static const char *
  get_default_title (void)
  {
-@@ -351,16 +372,17 @@
+@@ -351,16 +378,17 @@
  }
  
  static GdkFrameClock *
@@ -827,7 +833,7 @@ diff -ruN gtk-orig/gdk/win32/gdksurface-win32.c gtk-patched/gdk/win32/gdksurface
  
    return frame_clock;
  }
-@@ -395,13 +417,13 @@
+@@ -395,13 +423,13 @@
    if (G_OBJECT_TYPE (impl) == GDK_TYPE_WIN32_TOPLEVEL)
      {
        dwStyle |= WS_OVERLAPPEDWINDOW;

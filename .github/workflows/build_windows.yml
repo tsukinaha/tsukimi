@@ -120,7 +120,7 @@ jobs:
           set -euo pipefail
           trap 'echo "::error title=windows-prepare::Failed at line $LINENO: $BASH_COMMAND"' ERR
 
-          mkdir -p artifact/tsukimi-x86_64-windows-gnu/{bin,share,lib}
+          mkdir -p artifact/tsukimi-x86_64-windows-gnu/{bin,etc,share,lib}
           cd artifact/tsukimi-x86_64-windows-gnu
 
           cp -v "$GITHUB_WORKSPACE/target/release/tsukimi.exe" bin/
@@ -131,6 +131,10 @@ jobs:
               cp -v "/${{ matrix.msystem }}/bin/$epoxy" bin/
             fi
           done
+
+          if [ -d "/${{ matrix.msystem }}/etc/fonts" ]; then
+            cp -rvL "/${{ matrix.msystem }}/etc/fonts" etc/
+          fi
 
           if [ -d "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" ]; then
             cp -rv "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" lib/

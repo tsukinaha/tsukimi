@@ -16,7 +16,7 @@ fn ring_samples(outline_px: f32) -> usize {
     ((outline_px * std::f32::consts::TAU).ceil() as usize).clamp(8, 24)
 }
 
-struct Style {
+pub(crate) struct Style {
     ring: Vec<graphene::Point>,
     outline: gdk::RGBA,
     shadow: Option<graphene::Point>,
@@ -38,16 +38,22 @@ pub struct DanmakuVisual {
 }
 
 impl DanmakuVisual {
-    pub fn new(
-        layout: &pango::Layout, outline_px: f64, shadow_offset: f64, color: Color,
+    pub(crate) fn new_with_style(
+        layout: &pango::Layout, style: &Style, color: Color,
     ) -> Option<Self> {
-        let style = Style::new(outline_px, shadow_offset);
         let snapshot = gtk::Snapshot::new();
         style.append(&snapshot, layout, &color.into());
         Some(Self {
             node: snapshot.to_node()?,
             baked: None,
         })
+    }
+
+    pub fn new(
+        layout: &pango::Layout, outline_px: f64, shadow_offset: f64, color: Color,
+    ) -> Option<Self> {
+        let style = Style::new(outline_px, shadow_offset);
+        Self::new_with_style(layout, &style, color)
     }
 
     pub fn needs_bake(&self, scale: f64) -> bool {
@@ -66,10 +72,15 @@ impl DanmakuVisual {
         )
     }
 
-    fn append(&self, snapshot: &gtk::Snapshot, x: f32, y: f32) {
+    fn append(&self, snapshot: &gtk::Snapshot, x: f32, y: f32, scale: f32) {
         let Some(baked) = &self.baked else {
+            // Snap unbaked text nodes to device pixels so scrolling danmaku do not
+            // thrash all 16 subpixel glyph rasterization slots while waiting to bake.
+            let snap = scale.max(1.0);
+            let sx = (x * snap).round() / snap;
+            let sy = (y * snap).round() / snap;
             snapshot.save();
-            snapshot.translate(&graphene::Point::new(x, y));
+            snapshot.translate(&graphene::Point::new(sx, sy));
             snapshot.append_node(&self.node);
             snapshot.restore();
             return;
@@ -157,14 +168,18 @@ fn bake_one_atlas(
 }
 
 impl Style {
-    fn new(outline_px: f64, shadow_offset: f64) -> Self {
+    pub(crate) fn new(outline_px: f64, shadow_offset: f64) -> Self {
         let outline_px = outline_px as f32;
         let ring = if outline_px > 0.0 {
             let samples = ring_samples(outline_px);
             (0..samples)
                 .map(|i| {
                     let angle = std::f32::consts::TAU * i as f32 / samples as f32;
-                    graphene::Point::new(angle.cos() * outline_px, angle.sin() * outline_px)
+                    // Quantize ring offsets to quarter-pixels to align with GSK's
+                    // 4x4 subpixel glyph cache grid and reduce unique glyph uploads.
+                    let ox = (angle.cos() * outline_px * 4.0).round() * 0.25;
+                    let oy = (angle.sin() * outline_px * 4.0).round() * 0.25;
+                    graphene::Point::new(ox, oy)
                 })
                 .collect()
         } else {
@@ -218,20 +233,23 @@ impl DanmakwSnapshotExt for gtk::Snapshot {
             renderer.recompute_max_rows();
         }
 
+        let scale = renderer.scale_factor as f32;
+
         for sd in renderer.scroll_danmaku.iter() {
             sd.visual
-                .append(self, sd.x, renderer.scrolled_top_y(sd.row));
+                .append(self, sd.x, renderer.scrolled_top_y(sd.row), scale);
         }
 
         for cd in renderer.top_center_danmaku.iter() {
             let x = (width - cd.width) / 2.0;
-            cd.visual.append(self, x, renderer.top_center_y(cd.row));
+            cd.visual
+                .append(self, x, renderer.top_center_y(cd.row), scale);
         }
 
         for cd in renderer.bottom_center_danmaku.iter() {
             let x = (width - cd.width) / 2.0;
             cd.visual
-                .append(self, x, renderer.bottom_center_y(cd.row, height));
+                .append(self, x, renderer.bottom_center_y(cd.row, height), scale);
         }
     }
 }

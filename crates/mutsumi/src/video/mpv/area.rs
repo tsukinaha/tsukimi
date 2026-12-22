@@ -32,7 +32,6 @@ mod imp {
             RefCell,
         },
         ffi::c_void,
-        num::NonZeroU32,
         sync::{
             Arc,
             OnceLock,
@@ -43,10 +42,15 @@ mod imp {
     use glow::HasContext;
     use gtk::{
         gdk::{
+            self,
             Display,
             GLContext,
+            MemoryFormat,
+            RGBA,
+            Texture,
         },
         glib,
+        graphene,
     };
     use libmpv2::{
         Mpv,
@@ -69,23 +73,36 @@ mod imp {
 
     use super::*;
 
+    const GL_FRAME_SLOTS: usize = 3;
+
+    struct GlFrameSlot {
+        fbo: glow::Framebuffer,
+        tex: glow::Texture,
+        sync: Option<glow::Fence>,
+        width: i32,
+        height: i32,
+    }
+
     #[derive(Default)]
     pub struct MPVGLArea {
         pub mpv: ContextedMPV,
         pub mpv_ctx: RefCell<Option<RenderContext<'static>>>,
+        pub gdk_gl_ctx: RefCell<Option<GLContext>>,
         pub gl_ctx: OnceCell<glow::Context>,
         pub cleared: Cell<bool>,
         pub mpv_dirty: Cell<bool>,
-        pub cached_fbo: Cell<Option<glow::Framebuffer>>,
-        pub cached_tex: Cell<Option<glow::Texture>>,
-        pub cached_size: Cell<(i32, i32)>,
+        slots: RefCell<[Option<GlFrameSlot>; GL_FRAME_SLOTS]>,
+        slot_cursor: Cell<usize>,
+        current_texture: RefCell<Option<Texture>>,
+        current_size: Cell<(i32, i32)>,
+        update_loop_started: Cell<bool>,
     }
 
     #[glib::object_subclass]
     impl ObjectSubclass for MPVGLArea {
         const NAME: &'static str = "MPVGLArea";
         type Type = super::MPVGLArea;
-        type ParentType = gtk::GLArea;
+        type ParentType = gtk::Widget;
     }
 
     impl ObjectImpl for MPVGLArea {
@@ -98,16 +115,7 @@ mod imp {
         }
 
         fn dispose(&self) {
-            if self.mpv_ctx.borrow().is_some()
-                || self.cached_fbo.get().is_some()
-                || self.cached_tex.get().is_some()
-            {
-                if self.obj().is_realized() {
-                    self.obj().make_current();
-                }
-                self.cleanup_gl_cache();
-                self.mpv_ctx.borrow_mut().take();
-            }
+            self.cleanup_gl_resources();
             self.mpv.shutdown();
         }
 
@@ -128,211 +136,208 @@ mod imp {
             self.parent_realize();
 
             let obj = self.obj();
-            if obj.error().is_some() {
+            let Some(surface) = obj.native().and_then(|n| n.surface()) else {
                 self.throw_error(MutsumiMpvError::AreaNotInitialized);
-                return;
-            }
-
-            obj.make_current();
-            let Some(gl_context) = obj.context() else {
-                self.throw_error(MutsumiMpvError::ContextNotInitialized);
                 return;
             };
 
-            self.setup_mpv(gl_context, obj.display());
+            let gl_context = match surface.create_gl_context() {
+                Ok(ctx) => ctx,
+                Err(err) => {
+                    tracing::error!(target: "mutsumi::mpv", %err, "Failed to create GdkGLContext");
+                    self.throw_error(MutsumiMpvError::ContextNotInitialized);
+                    return;
+                }
+            };
 
-            glib::spawn_future_local(glib::clone!(
-                #[weak]
-                obj,
-                async move {
-                    while RENDER_UPDATE.rx.recv_async().await.is_ok() {
-                        // Coalesce burst notifications before scheduling a single render.
-                        while RENDER_UPDATE.rx.try_recv().is_ok() {}
-                        let imp = obj.imp();
-                        let should_render = imp
-                            .mpv_ctx
-                            .borrow()
-                            .as_ref()
-                            .and_then(|ctx| ctx.update().ok())
-                            .is_none_or(|flags| {
-                                (flags & libmpv2::render::mpv_render_update::Frame) != 0
-                            });
-                        if should_render {
-                            imp.cleared.set(false);
-                            imp.mpv_dirty.set(true);
-                            obj.queue_render();
+            if let Err(err) = gl_context.realize() {
+                tracing::error!(target: "mutsumi::mpv", %err, "Failed to realize GdkGLContext");
+                self.throw_error(MutsumiMpvError::ContextNotInitialized);
+                return;
+            }
+
+            let prev_ctx = GLContext::current();
+            gl_context.make_current();
+            self.gdk_gl_ctx.replace(Some(gl_context.clone()));
+
+            self.setup_mpv(gl_context, obj.display());
+            Self::restore_gl_context(prev_ctx);
+
+            if !self.update_loop_started.replace(true) {
+                glib::spawn_future_local(glib::clone!(
+                    #[weak]
+                    obj,
+                    async move {
+                        while RENDER_UPDATE.rx.recv_async().await.is_ok() {
+                            // Coalesce burst notifications before scheduling a single redraw.
+                            while RENDER_UPDATE.rx.try_recv().is_ok() {}
+                            let imp = obj.imp();
+                            let should_render = imp
+                                .mpv_ctx
+                                .borrow()
+                                .as_ref()
+                                .and_then(|ctx| ctx.update().ok())
+                                .is_none_or(|flags| {
+                                    (flags & libmpv2::render::mpv_render_update::Frame) != 0
+                                });
+                            if should_render {
+                                imp.cleared.set(false);
+                                imp.mpv_dirty.set(true);
+                                obj.queue_draw();
+                            }
                         }
                     }
-                }
-            ));
+                ));
+            }
         }
 
         fn unrealize(&self) {
-            if self.mpv_ctx.borrow().is_some()
-                || self.cached_fbo.get().is_some()
-                || self.cached_tex.get().is_some()
-            {
-                self.obj().make_current();
-                self.cleanup_gl_cache();
-                self.mpv_ctx.borrow_mut().take();
-            }
+            self.cleanup_gl_resources();
             self.parent_unrealize();
         }
-    }
 
-    impl GLAreaImpl for MPVGLArea {
-        fn render(&self, _context: &GLContext) -> glib::Propagation {
-            let gl = self.glow_cxt();
-            if self.cleared.get() {
-                unsafe {
-                    gl.clear_color(0.0, 0.0, 0.0, 1.0);
-                    gl.clear(glow::COLOR_BUFFER_BIT);
-                }
-                return glib::Propagation::Stop;
-            }
-
-            let ctx_ref = self.mpv_ctx.borrow();
-            let Some(ctx) = ctx_ref.as_ref() else {
-                unsafe {
-                    gl.clear_color(0.0, 0.0, 0.0, 1.0);
-                    gl.clear(glow::COLOR_BUFFER_BIT);
-                }
-                return glib::Propagation::Stop;
-            };
-
-            let factor = self.obj().scale_factor();
-            let width = self.obj().width() * factor;
-            let height = self.obj().height() * factor;
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            let obj = self.obj();
+            let width = obj.width();
+            let height = obj.height();
             if width <= 0 || height <= 0 {
-                return glib::Propagation::Stop;
+                return;
             }
 
-            unsafe {
-                let target_fbo_id = gl.get_parameter_i32(glow::FRAMEBUFFER_BINDING);
-                let target_fbo = NonZeroU32::new(target_fbo_id as u32).map(glow::NativeFramebuffer);
-
-                if let Some((cache_fbo, resized)) = self.ensure_cached_fbo(gl, width, height) {
-                    if self.mpv_dirty.replace(false) || resized {
-                        ctx.render::<GLContext>(cache_fbo.0.get() as i32, width, height, true)
-                            .ok();
-                    }
-
-                    let scissor_enabled = gl.is_enabled(glow::SCISSOR_TEST);
-                    if scissor_enabled {
-                        gl.disable(glow::SCISSOR_TEST);
-                    }
-                    gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(cache_fbo));
-                    gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, target_fbo);
-                    gl.blit_framebuffer(
-                        0,
-                        0,
-                        width,
-                        height,
-                        0,
-                        0,
-                        width,
-                        height,
-                        glow::COLOR_BUFFER_BIT,
-                        glow::NEAREST,
-                    );
-                    gl.bind_framebuffer(glow::FRAMEBUFFER, target_fbo);
-                    if scissor_enabled {
-                        gl.enable(glow::SCISSOR_TEST);
-                    }
-                } else {
-                    self.mpv_dirty.set(false);
-                    gl.bind_framebuffer(glow::FRAMEBUFFER, target_fbo);
-                    ctx.render::<GLContext>(target_fbo_id, width, height, true)
-                        .ok();
-                }
+            let rect = graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
+            if self.cleared.get() {
+                snapshot.append_color(&RGBA::BLACK, &rect);
+                return;
             }
-            glib::Propagation::Stop
+
+            let scale = obj
+                .native()
+                .and_then(|n| n.surface())
+                .map(|s| s.scale())
+                .unwrap_or_else(|| obj.scale_factor() as f64);
+            let pixel_w = ((width as f64 * scale).round() as i32).max(1);
+            let pixel_h = ((height as f64 * scale).round() as i32).max(1);
+
+            let needs_render = self.mpv_dirty.get()
+                || self.current_size.get() != (pixel_w, pixel_h)
+                || self.current_texture.borrow().is_none();
+
+            if needs_render {
+                self.render_video_frame(pixel_w, pixel_h);
+            }
+
+            if let Some(texture) = self.current_texture.borrow().as_ref() {
+                // mpv renders into an OpenGL FBO with bottom-left origin; flip vertically
+                // into GSK's top-left coordinate space while keeping the cached texture
+                // untouched across 240Hz overlay/danmaku redraws.
+                snapshot.save();
+                snapshot.translate(&graphene::Point::new(0.0, height as f32));
+                snapshot.scale(1.0, -1.0);
+                snapshot.append_texture(texture, &rect);
+                snapshot.restore();
+            } else {
+                snapshot.append_color(&RGBA::BLACK, &rect);
+            }
         }
     }
 
     impl MPVGLArea {
-        fn setup_mpv(&self, gl_context: GLContext, display: Display) {
-            let mut render_params = vec![
-                RenderParam::ApiType(RenderParamApiType::OpenGl),
-                RenderParam::InitParams(OpenGLInitParams {
-                    get_proc_address,
-                    ctx: gl_context,
-                }),
-            ];
-
-            append_gl_render_params(&mut render_params, &display);
-
-            let (arc_tx, arc_rx) = oneshot::channel::<Arc<Mpv>>();
-
-            MPV_CTRL
-                .tx
-                .send(MpvMessage::InitRenderContext(arc_tx))
-                .expect("Init render context failed");
-
-            glib::spawn_future_local(glib::clone!(
-                #[weak(rename_to = imp)]
-                self,
-                async move {
-                    let Ok(mpv) = arc_rx.await else {
-                        tracing::error!(target: "mutsumi::mpv", "Actor dropped InitRenderContext sender");
-                        return;
-                    };
-
-                    let obj = imp.obj();
-                    if !obj.is_realized() || obj.error().is_some() {
-                        imp.throw_error(MutsumiMpvError::AreaNotInitialized);
-                        return;
-                    }
-
-                    // Ensure this widget's GL context is current after awaiting the actor reply.
-                    obj.make_current();
-
-                    let mut ctx = match mpv.create_render_context(render_params) {
-                        Ok(ctx) => ctx,
-                        Err(err) => {
-                            tracing::error!(target: "mutsumi::mpv", %err, "Failed creating mpv GL render context");
-                            imp.throw_error(MutsumiMpvError::ContextNotInitialized);
-                            return;
-                        }
-                    };
-                    ctx.set_update_callback(|| {
-                        let _ = RENDER_UPDATE.tx.send(true);
-                    });
-                    // SAFETY: Mpv is kept alive by the actor's Arc for the program lifetime.
-                    let ctx = unsafe {
-                        std::mem::transmute::<RenderContext<'_>, RenderContext<'static>>(ctx)
-                    };
-                    imp.mpv_ctx.replace(Some(ctx));
-                    imp.mpv_dirty.set(true);
-                    obj.queue_render();
-                }
-            ));
+        fn restore_gl_context(prev: Option<GLContext>) {
+            if let Some(ctx) = prev {
+                ctx.make_current();
+            } else {
+                GLContext::clear_current();
+            }
         }
 
-        unsafe fn ensure_cached_fbo(
-            &self, gl: &glow::Context, width: i32, height: i32,
-        ) -> Option<(glow::Framebuffer, bool)> {
-            if self.cached_size.get() == (width, height)
-                && let Some(fbo) = self.cached_fbo.get()
-            {
-                return Some((fbo, false));
-            }
-
-            let tex = match self.cached_tex.get() {
-                Some(tex) => tex,
-                None => {
-                    let tex = unsafe { gl.create_texture().ok()? };
-                    self.cached_tex.set(Some(tex));
-                    tex
-                }
+        fn render_video_frame(&self, width: i32, height: i32) {
+            let mpv_ref = self.mpv_ctx.borrow();
+            let Some(mpv_ctx) = mpv_ref.as_ref() else {
+                return;
+            };
+            let gl_ctx_ref = self.gdk_gl_ctx.borrow();
+            let Some(gdk_gl_ctx) = gl_ctx_ref.as_ref() else {
+                return;
             };
 
-            let fbo = match self.cached_fbo.get() {
-                Some(fbo) => fbo,
-                None => {
-                    let fbo = unsafe { gl.create_framebuffer().ok()? };
-                    self.cached_fbo.set(Some(fbo));
-                    fbo
+            let prev_ctx = GLContext::current();
+            gdk_gl_ctx.make_current();
+            let gl = self.glow_cxt();
+
+            let slot_idx = self.slot_cursor.get() % GL_FRAME_SLOTS;
+            let mut slots = self.slots.borrow_mut();
+
+            let Some((fbo_id, tex_id, fence)) = (unsafe {
+                self.ensure_slot(gl, &mut slots[slot_idx], width, height)
+                    .map(|slot| {
+                        if let Some(old_sync) = slot.sync.take() {
+                            gl.delete_sync(old_sync);
+                        }
+                        let _ = mpv_ctx.render::<GLContext>(
+                            slot.fbo.0.get() as i32,
+                            width,
+                            height,
+                            true,
+                        );
+                        let fence = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0).ok();
+                        gl.flush();
+                        slot.sync = fence;
+                        (slot.fbo.0.get(), slot.tex.0.get(), fence)
+                    })
+            }) else {
+                Self::restore_gl_context(prev_ctx);
+                return;
+            };
+            let _ = fbo_id;
+            drop(slots);
+
+            let texture = unsafe {
+                gdk::GLTextureBuilder::new()
+                    .set_context(Some(gdk_gl_ctx))
+                    .set_id(tex_id)
+                    .set_format(MemoryFormat::R8g8b8a8Premultiplied)
+                    .set_width(width)
+                    .set_height(height)
+                    .set_sync(fence.map(|f| f.0 as *const libc::c_void))
+                    .build()
+            };
+
+            self.slot_cursor.set(slot_idx + 1);
+            self.current_texture.replace(Some(texture));
+            self.current_size.set((width, height));
+            self.mpv_dirty.set(false);
+
+            Self::restore_gl_context(prev_ctx);
+        }
+
+        unsafe fn ensure_slot<'a>(
+            &self, gl: &glow::Context, slot: &'a mut Option<GlFrameSlot>, width: i32, height: i32,
+        ) -> Option<&'a mut GlFrameSlot> {
+            if let Some(existing) = slot.as_ref()
+                && existing.width == width
+                && existing.height == height
+            {
+                return slot.as_mut();
+            }
+
+            if let Some(old) = slot.take() {
+                unsafe {
+                    if let Some(sync) = old.sync {
+                        gl.delete_sync(sync);
+                    }
+                    gl.delete_framebuffer(old.fbo);
+                    gl.delete_texture(old.tex);
+                }
+            }
+
+            let tex = unsafe { gl.create_texture().ok()? };
+            let fbo = unsafe {
+                match gl.create_framebuffer() {
+                    Ok(fbo) => fbo,
+                    Err(_) => {
+                        gl.delete_texture(tex);
+                        return None;
+                    }
                 }
             };
 
@@ -341,12 +346,12 @@ mod imp {
                 gl.tex_parameter_i32(
                     glow::TEXTURE_2D,
                     glow::TEXTURE_MIN_FILTER,
-                    glow::NEAREST as i32,
+                    glow::LINEAR as i32,
                 );
                 gl.tex_parameter_i32(
                     glow::TEXTURE_2D,
                     glow::TEXTURE_MAG_FILTER,
-                    glow::NEAREST as i32,
+                    glow::LINEAR as i32,
                 );
                 gl.tex_parameter_i32(
                     glow::TEXTURE_2D,
@@ -380,31 +385,126 @@ mod imp {
                     0,
                 );
                 let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+                gl.bind_framebuffer(glow::FRAMEBUFFER, None);
                 if status != glow::FRAMEBUFFER_COMPLETE {
-                    self.cleanup_gl_cache();
+                    gl.delete_framebuffer(fbo);
+                    gl.delete_texture(tex);
                     return None;
                 }
             }
 
-            self.cached_size.set((width, height));
-            Some((fbo, true))
+            *slot = Some(GlFrameSlot {
+                fbo,
+                tex,
+                sync: None,
+                width,
+                height,
+            });
+            slot.as_mut()
         }
 
-        fn cleanup_gl_cache(&self) {
-            if let Some(gl) = self.gl_ctx.get() {
-                unsafe {
-                    if let Some(fbo) = self.cached_fbo.take() {
-                        gl.delete_framebuffer(fbo);
+        fn cleanup_gl_resources(&self) {
+            self.current_texture.take();
+            self.current_size.set((0, 0));
+
+            let has_gl_state =
+                self.mpv_ctx.borrow().is_some() || self.slots.borrow().iter().any(Option::is_some);
+
+            if has_gl_state {
+                let prev_ctx = GLContext::current();
+                if let Some(gl_ctx) = self.gdk_gl_ctx.borrow().as_ref() {
+                    gl_ctx.make_current();
+                }
+
+                if let Some(gl) = self.gl_ctx.get() {
+                    let mut slots = self.slots.borrow_mut();
+                    for slot in slots.iter_mut() {
+                        if let Some(s) = slot.take() {
+                            unsafe {
+                                if let Some(sync) = s.sync {
+                                    gl.delete_sync(sync);
+                                }
+                                gl.delete_framebuffer(s.fbo);
+                                gl.delete_texture(s.tex);
+                            }
+                        }
                     }
-                    if let Some(tex) = self.cached_tex.take() {
-                        gl.delete_texture(tex);
+                } else {
+                    for slot in self.slots.borrow_mut().iter_mut() {
+                        *slot = None;
                     }
                 }
-            } else {
-                self.cached_fbo.set(None);
-                self.cached_tex.set(None);
+
+                self.mpv_ctx.borrow_mut().take();
+                Self::restore_gl_context(prev_ctx);
             }
-            self.cached_size.set((0, 0));
+
+            self.gdk_gl_ctx.borrow_mut().take();
+        }
+
+        fn setup_mpv(&self, gl_context: GLContext, display: Display) {
+            let mut render_params = vec![
+                RenderParam::ApiType(RenderParamApiType::OpenGl),
+                RenderParam::InitParams(OpenGLInitParams {
+                    get_proc_address,
+                    ctx: gl_context,
+                }),
+            ];
+
+            append_gl_render_params(&mut render_params, &display);
+
+            let (arc_tx, arc_rx) = oneshot::channel::<Arc<Mpv>>();
+
+            MPV_CTRL
+                .tx
+                .send(MpvMessage::InitRenderContext(arc_tx))
+                .expect("Init render context failed");
+
+            glib::spawn_future_local(glib::clone!(
+                #[weak(rename_to = imp)]
+                self,
+                async move {
+                    let Ok(mpv) = arc_rx.await else {
+                        tracing::error!(target: "mutsumi::mpv", "Actor dropped InitRenderContext sender");
+                        return;
+                    };
+
+                    let obj = imp.obj();
+                    let Some(gl_ctx) = imp.gdk_gl_ctx.borrow().clone() else {
+                        imp.throw_error(MutsumiMpvError::AreaNotInitialized);
+                        return;
+                    };
+                    if !obj.is_realized() {
+                        imp.throw_error(MutsumiMpvError::AreaNotInitialized);
+                        return;
+                    }
+
+                    // Ensure this widget's GL context is current after awaiting the actor reply.
+                    let prev_ctx = GLContext::current();
+                    gl_ctx.make_current();
+
+                    let mut ctx = match mpv.create_render_context(render_params) {
+                        Ok(ctx) => ctx,
+                        Err(err) => {
+                            Self::restore_gl_context(prev_ctx);
+                            tracing::error!(target: "mutsumi::mpv", %err, "Failed creating mpv GL render context");
+                            imp.throw_error(MutsumiMpvError::ContextNotInitialized);
+                            return;
+                        }
+                    };
+                    ctx.set_update_callback(|| {
+                        let _ = RENDER_UPDATE.tx.send(true);
+                    });
+                    // SAFETY: Mpv is kept alive by the actor's Arc for the program lifetime.
+                    let ctx = unsafe {
+                        std::mem::transmute::<RenderContext<'_>, RenderContext<'static>>(ctx)
+                    };
+                    imp.mpv_ctx.replace(Some(ctx));
+                    imp.mpv_dirty.set(true);
+                    Self::restore_gl_context(prev_ctx);
+                    obj.queue_draw();
+                }
+            ));
         }
 
         fn glow_cxt(&self) -> &glow::Context {
@@ -425,7 +525,7 @@ mod imp {
 
 glib::wrapper! {
     pub struct MPVGLArea(ObjectSubclass<imp::MPVGLArea>)
-        @extends gtk::Widget, gtk::GLArea,
+        @extends gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
@@ -468,7 +568,7 @@ impl MPVGLArea {
 
     pub fn push_an_empty_texture(&self) {
         self.imp().cleared.set(true);
-        self.queue_render();
+        self.queue_draw();
     }
 
     pub fn set_loop_playlist(&self, loop_: &str) {

@@ -90,6 +90,20 @@ impl CenterRowTracker {
     }
 }
 
+struct CachedFont {
+    font_name: Arc<str>,
+    font_weight: pango::Weight,
+    font_size_bits: u64,
+    desc: pango::FontDescription,
+    font_px: f64,
+}
+
+struct CachedStyle {
+    outline_bits: u64,
+    shadow_bits: u64,
+    style: Style,
+}
+
 pub struct DanmakwRenderer {
     pub danmaku_queue: DanmakuQueue,
     pub last_time: f64,
@@ -122,6 +136,9 @@ pub struct DanmakwRenderer {
     top_center_tracker: CenterRowTracker,
     bottom_center_tracker: CenterRowTracker,
     cached_metrics: Option<FontMetrics>,
+    cached_font: Option<CachedFont>,
+    cached_style: Option<CachedStyle>,
+    reusable_layout: Option<Layout>,
 
     defer_bake: bool,
     bake_deadline: Option<f64>,
@@ -169,6 +186,9 @@ impl DanmakwRenderer {
             intensity: Intensity::default(),
             overlay_scroll_hint: 0,
             cached_metrics: None,
+            cached_font: None,
+            cached_style: None,
+            reusable_layout: None,
             defer_bake: false,
             bake_deadline: None,
         }
@@ -411,13 +431,35 @@ impl DanmakwRenderer {
         });
     }
 
-    pub fn add_danmaku(&mut self, context: &Context, screen_width: f32, danmaku: Danmaku) {
-        let mut font_desc = pango::FontDescription::default();
-        font_desc.set_family(&self.font_name);
-        font_desc.set_weight(self.font_weight);
-        font_desc.set_size((self.font_size * pango::SCALE as f64).round() as i32);
+    pub fn has_visible_danmaku(&self) -> bool {
+        !self.scroll_danmaku.is_empty()
+            || !self.top_center_danmaku.is_empty()
+            || !self.bottom_center_danmaku.is_empty()
+    }
 
-        let font_px = font_px_for(context, &font_desc, self.font_size);
+    pub fn add_danmaku(&mut self, context: &Context, screen_width: f32, danmaku: Danmaku) {
+        let font_size_bits = self.font_size.to_bits();
+        let font_stale = self.cached_font.as_ref().is_none_or(|c| {
+            c.font_size_bits != font_size_bits
+                || c.font_weight != self.font_weight
+                || c.font_name.as_ref() != self.font_name.as_ref()
+        });
+        if font_stale {
+            let mut desc = pango::FontDescription::default();
+            desc.set_family(&self.font_name);
+            desc.set_weight(self.font_weight);
+            desc.set_size((self.font_size * pango::SCALE as f64).round() as i32);
+            let font_px = font_px_for(context, &desc, self.font_size);
+            self.cached_font = Some(CachedFont {
+                font_name: Arc::clone(&self.font_name),
+                font_weight: self.font_weight,
+                font_size_bits,
+                desc,
+                font_px,
+            });
+        }
+
+        let font_px = self.cached_font.as_ref().expect("populated above").font_px;
         if self
             .cached_metrics
             .as_ref()
@@ -430,15 +472,35 @@ impl DanmakwRenderer {
             self.recompute_max_rows();
         }
 
-        let layout = Layout::new(context);
-        layout.set_font_description(Some(&font_desc));
+        let outline_bits = self.outline_px.to_bits();
+        let shadow_bits = self.shadow_offset.to_bits();
+        if self
+            .cached_style
+            .as_ref()
+            .is_none_or(|s| s.outline_bits != outline_bits || s.shadow_bits != shadow_bits)
+        {
+            self.cached_style = Some(CachedStyle {
+                outline_bits,
+                shadow_bits,
+                style: Style::new(self.outline_px, self.shadow_offset),
+            });
+        }
+
+        let layout = match self.reusable_layout.as_ref() {
+            Some(existing) if existing.context() == *context => existing,
+            _ => {
+                self.reusable_layout = Some(Layout::new(context));
+                self.reusable_layout.as_ref().expect("populated above")
+            }
+        };
+        let font_desc = &self.cached_font.as_ref().expect("populated above").desc;
+        layout.set_font_description(Some(font_desc));
         layout.set_text(&danmaku.content);
 
         let text_width = layout.pixel_size().0 as f32;
+        let style = &self.cached_style.as_ref().expect("populated above").style;
 
-        let Some(visual) =
-            DanmakuVisual::new(&layout, self.outline_px, self.shadow_offset, danmaku.color)
-        else {
+        let Some(visual) = DanmakuVisual::new_with_style(layout, style, danmaku.color) else {
             return;
         };
 
