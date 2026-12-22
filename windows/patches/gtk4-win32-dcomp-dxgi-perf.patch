@@ -1,6 +1,6 @@
 diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
---- gtk-orig/gdk/gdkframeclockidle.c	2026-12-22 21:52:14.440802594 +0800
-+++ gtk-patched/gdk/gdkframeclockidle.c	2026-12-22 22:02:43.194162221 +0800
+--- gtk-orig/gdk/gdkframeclockidle.c	2026-12-22 23:37:29.824084508 +0800
++++ gtk-patched/gdk/gdkframeclockidle.c	2026-12-22 23:41:58.852252266 +0800
 @@ -32,6 +32,80 @@
  #include "gdkprivate.h"
  #include "gdkprofilerprivate.h"
@@ -82,18 +82,19 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
  #define FRAME_INTERVAL ((G_NSEC_PER_SEC + 30) / 60) /* nanoseconds */
  
  typedef enum {
-@@ -56,6 +130,10 @@
+@@ -56,6 +130,11 @@
    gint64 freeze_time; /* in nanoseconds */
  
    GSource *source;
 +#ifdef G_OS_WIN32
 +  HANDLE hr_timer;
++  uint64_t win32_next_target;
 +  guint hr_timer_unavailable : 1;
 +#endif
  
    guint paint_is_thaw : 1;
  };
-@@ -77,10 +155,31 @@
+@@ -77,10 +156,31 @@
    GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
  
    g_clear_pointer (&priv->source, g_source_destroy);
@@ -125,7 +126,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
  /* Note: This is never called on first frame, so
   * smoothed_frame_time_base != 0 and we have a valid frame_interval. */
  static uint64_t
-@@ -187,18 +286,57 @@
+@@ -187,18 +287,61 @@
    if (should_run_source (self) && priv->source == NULL)
      {
        uint64_t interval = 0;
@@ -141,8 +142,12 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
          }
  
 +#ifdef G_OS_WIN32
-+      if (interval > 200000)
-+        interval -= 200000;
++      /* Leave a 1ms wake margin before the deadline so Windows waitable timer
++       * scheduler jitter (0.5-1ms) never misses a 240Hz (4.17ms) VBlank; D3D12
++       * Present1(SyncInterval=1) performs the final hardware VSync lock.
++       */
++      if (interval > 1000000)
++        interval -= 1000000;
 +      else
 +        interval = 0;
 +
@@ -184,7 +189,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
        g_source_set_static_name (priv->source, "[gtk] gdk_frame_clock_frame");
        g_source_set_callback (priv->source,
                               gdk_frame_clock_source_cb, 
-@@ -218,7 +356,13 @@
+@@ -218,7 +361,13 @@
    GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
  
    if (!should_run_source (self))
@@ -199,7 +204,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
  }
  
  static uint64_t
-@@ -230,6 +374,23 @@
+@@ -230,6 +379,23 @@
  
    frame_interval = gdk_frame_clock_get_refresh_interval (GDK_FRAME_CLOCK (self));
  
@@ -223,7 +228,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
    /*
     * The first clock cycle of an animation might have been triggered by some external event. An external
     * event can be an input event, an expired timer, data arriving over the network etc. This can happen at
-@@ -339,6 +500,15 @@
+@@ -339,6 +505,15 @@
        return now;
      }
  
@@ -239,7 +244,61 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
    /* Since time is monotonic this is <= what we will pick for the next cycle, but
       more likely than not it will be equal if we're doing a constant animation. */
    new_smoothed_time = compute_smooth_frame_time (self, now, FALSE,
-@@ -463,6 +633,9 @@
+@@ -377,8 +552,23 @@
+        * simply advanced in increments of the refresh interval, but this time we are in sync with the vsync. If we start
+        * receiving "frame drawn" events shortly after losing them, then we should still be in sync.
+        */
++#ifdef G_OS_WIN32
++      {
++        uint64_t period = priv->smoothed_frame_time_period;
++        uint64_t now = g_get_monotonic_time_ns ();
++
++        if (priv->win32_next_target == 0 ||
++            now >= priv->win32_next_target + period * 2)
++          priv->win32_next_target = priv->smoothed_frame_time_base + period;
++        else
++          priv->win32_next_target += period;
++
++        priv->min_next_frame_time = priv->win32_next_target;
++      }
++#else
+       uint64_t smooth_cycle_start = priv->smoothed_frame_time_base - priv->smoothed_frame_time_phase;
+       priv->min_next_frame_time = smooth_cycle_start + priv->smoothed_frame_time_period;
++#endif
+ 
+       maybe_start_idle (self, FALSE);
+     }
+@@ -413,6 +603,9 @@
+   GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
+ 
+   priv->smooth_phase_state = SMOOTH_PHASE_STATE_AWAIT_FIRST;
++#ifdef G_OS_WIN32
++  priv->win32_next_target = 0;
++#endif
+   maybe_start_idle (self, FALSE);
+ }
+ 
+@@ -423,6 +616,9 @@
+   GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
+ 
+   maybe_stop_idle (self);
++#ifdef G_OS_WIN32
++  priv->win32_next_target = 0;
++#endif
+   priv->smooth_phase_state = SMOOTH_PHASE_STATE_VALID;
+ }
+ 
+@@ -435,6 +631,9 @@
+   if (GDK_PROFILER_IS_RUNNING)
+     priv->freeze_time = GDK_PROFILER_CURRENT_TIME;
+ 
++#ifdef G_OS_WIN32
++  priv->win32_next_target = 0;
++#endif
+   maybe_stop_idle (self);
+ }
+ 
+@@ -463,6 +662,9 @@
    GdkFrameClockClass *frame_clock_class = (GdkFrameClockClass *)klass;
  
    gobject_class->dispose = gdk_frame_clock_idle_dispose;
@@ -250,8 +309,8 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
    frame_clock_class->compute_frame_time = gdk_frame_clock_idle_compute_frame_time;
    frame_clock_class->request_phase = gdk_frame_clock_idle_request_phase;
 diff -ruN gtk-orig/gdk/gdkglcontextprivate.h gtk-patched/gdk/gdkglcontextprivate.h
---- gtk-orig/gdk/gdkglcontextprivate.h	2026-12-22 21:52:16.601772579 +0800
-+++ gtk-patched/gdk/gdkglcontextprivate.h	2026-12-22 21:53:52.766878350 +0800
+--- gtk-orig/gdk/gdkglcontextprivate.h	2026-12-22 23:37:35.722416221 +0800
++++ gtk-patched/gdk/gdkglcontextprivate.h	2026-12-22 23:40:10.584423879 +0800
 @@ -92,6 +92,7 @@
                                                                   GdkGLContext          *other);
  
@@ -261,9 +320,80 @@ diff -ruN gtk-orig/gdk/gdkglcontextprivate.h gtk-patched/gdk/gdkglcontextprivate
  
  typedef struct {
 diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay-win32.c
---- gtk-orig/gdk/win32/gdkdisplay-win32.c	2026-12-22 21:52:17.197764515 +0800
-+++ gtk-patched/gdk/win32/gdkdisplay-win32.c	2026-12-22 21:53:52.767084289 +0800
-@@ -514,11 +514,7 @@
+--- gtk-orig/gdk/win32/gdkdisplay-win32.c	2026-12-22 23:38:00.049312656 +0800
++++ gtk-patched/gdk/win32/gdkdisplay-win32.c	2026-12-22 23:42:18.499195263 +0800
+@@ -39,6 +39,11 @@
+ 
+ #include <dwmapi.h>
+ #include <shellscalingapi.h>
++#if defined(__has_include)
++#if __has_include(<dxgi1_6.h>)
++#include <dxgi1_6.h>
++#endif
++#endif
+ 
+ #ifdef HAVE_EGL
+ # include <epoxy/egl.h>
+@@ -427,7 +432,10 @@
+                                       ID3D12Device      **d3d12_device,
+                                       GError            **error)
+ {
+-  IDXGIAdapter1 *adapter;
++  IDXGIAdapter1 *adapter = NULL;
++#ifdef __IDXGIFactory6_INTERFACE_DEFINED__
++  IDXGIFactory6 *dxgi_factory6 = NULL;
++#endif
+   HRESULT hr;
+   guint i;
+ 
+@@ -445,9 +453,29 @@
+   /* This function records the first error in the error variable and then
+      sets error = NULL to ignore future errors. */
+ 
+-  for (i = 0; IDXGIFactory4_EnumAdapters1 (self->dxgi_factory, i, &adapter) != DXGI_ERROR_NOT_FOUND; i++)
++#ifdef __IDXGIFactory6_INTERFACE_DEFINED__
++  if (required == 0 && g_getenv ("GDK_WIN32_NO_HIGH_PERF_GPU") == NULL)
++    IDXGIFactory4_QueryInterface (self->dxgi_factory, &IID_IDXGIFactory6, (void **) &dxgi_factory6);
++#endif
++
++  for (i = 0; ; i++)
+     {
+       DXGI_ADAPTER_DESC1 desc;
++      HRESULT enum_hr;
++
++#ifdef __IDXGIFactory6_INTERFACE_DEFINED__
++      if (dxgi_factory6 != NULL)
++        enum_hr = IDXGIFactory6_EnumAdapterByGpuPreference (dxgi_factory6,
++                                                            i,
++                                                            DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
++                                                            &IID_IDXGIAdapter1,
++                                                            (void **) &adapter);
++      else
++#endif
++        enum_hr = IDXGIFactory4_EnumAdapters1 (self->dxgi_factory, i, &adapter);
++
++      if (enum_hr == DXGI_ERROR_NOT_FOUND || FAILED (enum_hr) || adapter == NULL)
++        break;
+ 
+       hr = IDXGIAdapter1_GetDesc1 (adapter, &desc);
+       if (!gdk_win32_check_hresult (hr, error, "Failed to get adapter description"))
+@@ -501,9 +529,15 @@
+         }
+ 
+       gdk_win32_com_clear (&adapter);
++#ifdef __IDXGIFactory6_INTERFACE_DEFINED__
++      gdk_win32_com_clear (&dxgi_factory6);
++#endif
+       return TRUE;
+     }
+ 
++#ifdef __IDXGIFactory6_INTERFACE_DEFINED__
++  gdk_win32_com_clear (&dxgi_factory6);
++#endif
+   g_set_error (error, GDK_WIN32_HRESULT_ERROR, DXGI_ERROR_NOT_FOUND, "No adapters available");
+   return FALSE;
+ }
+@@ -514,11 +548,7 @@
    const GUID my_IID_IDCompositionDevice = { 0xC37EA93A,0xE7AA,0x450D, { 0xB1,0x6F,0x97,0x46,0xCB,0x04,0x07,0xF3 } };
    IDXGIDevice *dxgi_device;
  
@@ -277,8 +407,8 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
    
    hr_warn (ID3D11Device_QueryInterface (self->d3d11_device, &IID_IDXGIDevice, (void **) &dxgi_device));
 diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.h gtk-patched/gdk/win32/gdkdisplay-win32.h
---- gtk-orig/gdk/win32/gdkdisplay-win32.h	2026-12-22 21:52:14.900660123 +0800
-+++ gtk-patched/gdk/win32/gdkdisplay-win32.h	2026-12-22 21:53:52.767316286 +0800
+--- gtk-orig/gdk/win32/gdkdisplay-win32.h	2026-12-22 23:38:05.671065108 +0800
++++ gtk-patched/gdk/win32/gdkdisplay-win32.h	2026-12-22 23:40:10.584671860 +0800
 @@ -177,6 +177,8 @@
    guint hasWglARBCreateContext : 1;
    guint hasWglARBPixelFormat : 1;
@@ -289,8 +419,8 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.h gtk-patched/gdk/win32/gdkdisplay
    struct {
      guint disallow_swap_exchange : 1;
 diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkglcontext-win32-wgl.c
---- gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c	2026-12-22 21:52:14.718798655 +0800
-+++ gtk-patched/gdk/win32/gdkglcontext-win32-wgl.c	2026-12-22 21:53:52.767539496 +0800
+--- gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c	2026-12-22 23:38:11.848905908 +0800
++++ gtk-patched/gdk/win32/gdkglcontext-win32-wgl.c	2026-12-22 23:40:10.584800224 +0800
 @@ -41,7 +41,18 @@
  #include <epoxy/wgl.h>
  
@@ -894,8 +1024,8 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
    gobject_class->dispose = gdk_win32_gl_context_wgl_dispose;
  }
 diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32.c gtk-patched/gdk/win32/gdkglcontext-win32.c
---- gtk-orig/gdk/win32/gdkglcontext-win32.c	2026-12-22 21:52:16.648771939 +0800
-+++ gtk-patched/gdk/win32/gdkglcontext-win32.c	2026-12-22 21:53:52.767858517 +0800
+--- gtk-orig/gdk/win32/gdkglcontext-win32.c	2026-12-22 23:38:17.039433249 +0800
++++ gtk-patched/gdk/win32/gdkglcontext-win32.c	2026-12-22 23:40:10.584976696 +0800
 @@ -104,6 +104,7 @@
      }
    
@@ -921,8 +1051,8 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32.c gtk-patched/gdk/win32/gdkglcon
  }
  
 diff -ruN gtk-orig/gdk/win32/gdkprivate-win32.h gtk-patched/gdk/win32/gdkprivate-win32.h
---- gtk-orig/gdk/win32/gdkprivate-win32.h	2026-12-22 21:52:17.010767011 +0800
-+++ gtk-patched/gdk/win32/gdkprivate-win32.h	2026-12-22 21:53:52.767974977 +0800
+--- gtk-orig/gdk/win32/gdkprivate-win32.h	2026-12-22 23:38:28.189093378 +0800
++++ gtk-patched/gdk/win32/gdkprivate-win32.h	2026-12-22 23:40:10.585042265 +0800
 @@ -74,6 +74,7 @@
  BOOL _gdk_win32_get_cursor_pos (GdkDisplay *display,
                                  LPPOINT     lpPoint);
@@ -932,8 +1062,8 @@ diff -ruN gtk-orig/gdk/win32/gdkprivate-win32.h gtk-patched/gdk/win32/gdkprivate
  
  void _gdk_win32_dnd_exit (void);
 diff -ruN gtk-orig/gdk/win32/gdksurface-win32.c gtk-patched/gdk/win32/gdksurface-win32.c
---- gtk-orig/gdk/win32/gdksurface-win32.c	2026-12-22 21:52:15.081793534 +0800
-+++ gtk-patched/gdk/win32/gdksurface-win32.c	2026-12-22 22:02:43.200162176 +0800
+--- gtk-orig/gdk/win32/gdksurface-win32.c	2026-12-22 23:38:35.109371066 +0800
++++ gtk-patched/gdk/win32/gdksurface-win32.c	2026-12-22 23:40:10.585221862 +0800
 @@ -66,7 +66,7 @@
  static void gdk_win32_push_modal_surface        (GdkSurface *surface);
  static void gdk_win32_remove_modal_surface      (GdkSurface *surface);
@@ -1085,8 +1215,8 @@ diff -ruN gtk-orig/gdk/win32/gdksurface-win32.c gtk-patched/gdk/win32/gdksurface
    else if (G_OBJECT_TYPE (impl) == GDK_TYPE_WIN32_POPUP)
      {
 diff -ruN gtk-orig/gdk/win32/gdkvulkancontext-win32.c gtk-patched/gdk/win32/gdkvulkancontext-win32.c
---- gtk-orig/gdk/win32/gdkvulkancontext-win32.c	2026-12-22 21:53:41.681047388 +0800
-+++ gtk-patched/gdk/win32/gdkvulkancontext-win32.c	2026-12-22 21:53:52.768516938 +0800
+--- gtk-orig/gdk/win32/gdkvulkancontext-win32.c	2026-12-22 23:38:40.271986925 +0800
++++ gtk-patched/gdk/win32/gdkvulkancontext-win32.c	2026-12-22 23:40:10.585423700 +0800
 @@ -126,6 +126,7 @@
      }
    
@@ -1096,8 +1226,8 @@ diff -ruN gtk-orig/gdk/win32/gdkvulkancontext-win32.c gtk-patched/gdk/win32/gdkv
    if (!GDK_DRAW_CONTEXT_CLASS (gdk_win32_vulkan_context_parent_class)->surface_attach (context, error))
      {
 diff -ruN gtk-orig/gsk/gpu/gskglimage.c gtk-patched/gsk/gpu/gskglimage.c
---- gtk-orig/gsk/gpu/gskglimage.c	2026-12-22 21:53:47.633434952 +0800
-+++ gtk-patched/gsk/gpu/gskglimage.c	2026-12-22 21:53:52.768625202 +0800
+--- gtk-orig/gsk/gpu/gskglimage.c	2026-12-22 23:38:54.585475248 +0800
++++ gtk-patched/gsk/gpu/gskglimage.c	2026-12-22 23:40:10.585499708 +0800
 @@ -21,6 +21,7 @@
    GLenum gl_type[3];
  
@@ -1136,8 +1266,8 @@ diff -ruN gtk-orig/gsk/gpu/gskglimage.c gtk-patched/gsk/gpu/gskglimage.c
  
  GLint
 diff -ruN gtk-orig/gsk/gsktransformnode.c gtk-patched/gsk/gsktransformnode.c
---- gtk-orig/gsk/gsktransformnode.c	2026-12-22 21:53:52.755457619 +0800
-+++ gtk-patched/gsk/gsktransformnode.c	2026-12-22 21:53:52.768783480 +0800
+--- gtk-orig/gsk/gsktransformnode.c	2026-12-22 23:40:05.423084695 +0800
++++ gtk-patched/gsk/gsktransformnode.c	2026-12-22 23:40:10.585609308 +0800
 @@ -31,6 +31,9 @@
  #include "gdk/gdkcolorprivate.h"
  #include "gdk/gdkrectangleprivate.h"

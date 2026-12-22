@@ -1,6 +1,6 @@
 diff -ruN gtk-d3d12-orig/gdk/gdkdamagetracker.c gtk-d3d12-patched/gdk/gdkdamagetracker.c
 --- gtk-d3d12-orig/gdk/gdkdamagetracker.c	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gdk/gdkdamagetracker.c	2026-12-22 21:53:52.775656031 +0800
++++ gtk-d3d12-patched/gdk/gdkdamagetracker.c	2026-12-22 23:40:10.592993454 +0800
 @@ -0,0 +1,96 @@
 +#include "config.h"
 +
@@ -100,7 +100,7 @@ diff -ruN gtk-d3d12-orig/gdk/gdkdamagetracker.c gtk-d3d12-patched/gdk/gdkdamaget
 +}
 diff -ruN gtk-d3d12-orig/gdk/gdkdamagetrackerprivate.h gtk-d3d12-patched/gdk/gdkdamagetrackerprivate.h
 --- gtk-d3d12-orig/gdk/gdkdamagetrackerprivate.h	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gdk/gdkdamagetrackerprivate.h	2026-12-22 21:53:52.775717607 +0800
++++ gtk-d3d12-patched/gdk/gdkdamagetrackerprivate.h	2026-12-22 23:40:10.593051911 +0800
 @@ -0,0 +1,35 @@
 +#pragma once
 +
@@ -138,8 +138,8 @@ diff -ruN gtk-d3d12-orig/gdk/gdkdamagetrackerprivate.h gtk-d3d12-patched/gdk/gdk
 +
 +G_END_DECLS
 diff -ruN gtk-d3d12-orig/gdk/gdkmemoryformat.c gtk-d3d12-patched/gdk/gdkmemoryformat.c
---- gtk-d3d12-orig/gdk/gdkmemoryformat.c	2026-12-22 21:52:17.712757640 +0800
-+++ gtk-d3d12-patched/gdk/gdkmemoryformat.c	2026-12-22 21:53:52.776076313 +0800
+--- gtk-d3d12-orig/gdk/gdkmemoryformat.c	2026-12-22 23:37:43.036827571 +0800
++++ gtk-d3d12-patched/gdk/gdkmemoryformat.c	2026-12-22 23:40:10.593401007 +0800
 @@ -6826,6 +6826,31 @@
    return memory_formats[format].win32.dxgi_srgb_format;
  }
@@ -173,8 +173,8 @@ diff -ruN gtk-d3d12-orig/gdk/gdkmemoryformat.c gtk-d3d12-patched/gdk/gdkmemoryfo
  gdk_memory_format_find_by_dmabuf_fourcc (guint32          fourcc,
                                           gboolean         premultiplied,
 diff -ruN gtk-d3d12-orig/gdk/gdkmemoryformatprivate.h gtk-d3d12-patched/gdk/gdkmemoryformatprivate.h
---- gtk-d3d12-orig/gdk/gdkmemoryformatprivate.h	2026-12-22 21:52:16.144778804 +0800
-+++ gtk-d3d12-patched/gdk/gdkmemoryformatprivate.h	2026-12-22 21:53:52.776363554 +0800
+--- gtk-d3d12-orig/gdk/gdkmemoryformatprivate.h	2026-12-22 23:37:48.729147698 +0800
++++ gtk-d3d12-patched/gdk/gdkmemoryformatprivate.h	2026-12-22 23:40:10.593708146 +0800
 @@ -142,6 +142,9 @@
  DXGI_FORMAT             gdk_memory_format_get_dxgi_format           (GdkMemoryFormat             format,
                                                                       guint                      *out_shader_4_component_mapping);
@@ -186,8 +186,8 @@ diff -ruN gtk-d3d12-orig/gdk/gdkmemoryformatprivate.h gtk-d3d12-patched/gdk/gdkm
  gboolean                gdk_memory_format_find_by_cairo_format      (cairo_format_t              cairo_format,
                                                                       GdkMemoryFormat            *out_memory_format);
 diff -ruN gtk-d3d12-orig/gdk/meson.build gtk-d3d12-patched/gdk/meson.build
---- gtk-d3d12-orig/gdk/meson.build	2026-12-22 21:52:16.837544921 +0800
-+++ gtk-d3d12-patched/gdk/meson.build	2026-12-22 21:53:52.776423868 +0800
+--- gtk-d3d12-orig/gdk/meson.build	2026-12-22 23:37:54.607990339 +0800
++++ gtk-d3d12-patched/gdk/meson.build	2026-12-22 23:40:10.593777873 +0800
 @@ -15,6 +15,7 @@
    'gdkcontentproviderimpl.c',
    'gdkcontentserializer.c',
@@ -198,7 +198,7 @@ diff -ruN gtk-d3d12-orig/gdk/meson.build gtk-d3d12-patched/gdk/meson.build
    'gdkdevicetool.c',
 diff -ruN gtk-d3d12-orig/gdk/win32/gdkd3d12context.c gtk-d3d12-patched/gdk/win32/gdkd3d12context.c
 --- gtk-d3d12-orig/gdk/win32/gdkd3d12context.c	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gdk/win32/gdkd3d12context.c	2026-12-22 22:02:43.207162124 +0800
++++ gtk-d3d12-patched/gdk/win32/gdkd3d12context.c	2026-12-22 23:40:10.593885118 +0800
 @@ -0,0 +1,390 @@
 +/* GDK - The GIMP Drawing Kit
 + *
@@ -592,7 +592,7 @@ diff -ruN gtk-d3d12-orig/gdk/win32/gdkd3d12context.c gtk-d3d12-patched/gdk/win32
 +}
 diff -ruN gtk-d3d12-orig/gdk/win32/gdkd3d12contextprivate.h gtk-d3d12-patched/gdk/win32/gdkd3d12contextprivate.h
 --- gtk-d3d12-orig/gdk/win32/gdkd3d12contextprivate.h	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gdk/win32/gdkd3d12contextprivate.h	2026-12-22 21:53:52.776598447 +0800
++++ gtk-d3d12-patched/gdk/win32/gdkd3d12contextprivate.h	2026-12-22 23:40:10.593949065 +0800
 @@ -0,0 +1,51 @@
 +/* GDK - The GIMP Drawing Kit
 + *
@@ -646,8 +646,8 @@ diff -ruN gtk-d3d12-orig/gdk/win32/gdkd3d12contextprivate.h gtk-d3d12-patched/gd
 +
 +G_END_DECLS
 diff -ruN gtk-d3d12-orig/gdk/win32/gdkmain-win32.c gtk-d3d12-patched/gdk/win32/gdkmain-win32.c
---- gtk-d3d12-orig/gdk/win32/gdkmain-win32.c	2026-12-22 21:52:14.606800242 +0800
-+++ gtk-d3d12-patched/gdk/win32/gdkmain-win32.c	2026-12-22 21:53:52.776654222 +0800
+--- gtk-d3d12-orig/gdk/win32/gdkmain-win32.c	2026-12-22 23:38:23.068644903 +0800
++++ gtk-d3d12-patched/gdk/win32/gdkmain-win32.c	2026-12-22 23:40:10.594004786 +0800
 @@ -191,6 +191,14 @@
    return FALSE;
  }
@@ -664,8 +664,8 @@ diff -ruN gtk-d3d12-orig/gdk/win32/gdkmain-win32.c gtk-d3d12-patched/gdk/win32/g
   * Like g_strdup_printf, but to a static buffer. Return value does not
   * have to be g_free()d. The buffer is of bounded size and reused
 diff -ruN gtk-d3d12-orig/gdk/win32/gdkprivate-win32.h gtk-d3d12-patched/gdk/win32/gdkprivate-win32.h
---- gtk-d3d12-orig/gdk/win32/gdkprivate-win32.h	2026-12-22 21:53:52.767974977 +0800
-+++ gtk-d3d12-patched/gdk/win32/gdkprivate-win32.h	2026-12-22 21:53:52.776734433 +0800
+--- gtk-d3d12-orig/gdk/win32/gdkprivate-win32.h	2026-12-22 23:40:10.585042265 +0800
++++ gtk-d3d12-patched/gdk/win32/gdkprivate-win32.h	2026-12-22 23:40:10.594085082 +0800
 @@ -122,6 +122,7 @@
      } \
  }G_STMT_END
@@ -675,8 +675,8 @@ diff -ruN gtk-d3d12-orig/gdk/win32/gdkprivate-win32.h gtk-d3d12-patched/gdk/win3
  
  char *_gdk_win32_surface_state_to_string (GdkToplevelState state);
 diff -ruN gtk-d3d12-orig/gdk/win32/meson.build gtk-d3d12-patched/gdk/win32/meson.build
---- gtk-d3d12-orig/gdk/win32/meson.build	2026-12-22 21:52:13.710950065 +0800
-+++ gtk-d3d12-patched/gdk/win32/meson.build	2026-12-22 21:53:52.776815526 +0800
+--- gtk-d3d12-orig/gdk/win32/meson.build	2026-12-22 23:38:43.598126788 +0800
++++ gtk-d3d12-patched/gdk/win32/meson.build	2026-12-22 23:40:10.594155521 +0800
 @@ -17,6 +17,7 @@
    'gdkcairocontext-win32.c',
    'gdkclipboard-win32.c',
@@ -694,8 +694,8 @@ diff -ruN gtk-d3d12-orig/gdk/win32/meson.build gtk-d3d12-patched/gdk/win32/meson
    cc.find_library('dxgi'),
    cc.find_library('dxguid'),
 diff -ruN gtk-d3d12-orig/gsk/gen-gsk-gresources-xml.py gtk-d3d12-patched/gsk/gen-gsk-gresources-xml.py
---- gtk-d3d12-orig/gsk/gen-gsk-gresources-xml.py	2026-12-22 21:52:16.568769120 +0800
-+++ gtk-d3d12-patched/gsk/gen-gsk-gresources-xml.py	2026-12-22 21:53:52.776869718 +0800
+--- gtk-d3d12-orig/gsk/gen-gsk-gresources-xml.py	2026-12-22 23:38:49.402609152 +0800
++++ gtk-d3d12-patched/gsk/gen-gsk-gresources-xml.py	2026-12-22 23:40:10.594210922 +0800
 @@ -22,12 +22,15 @@
  
  gl_source_shaders = []
@@ -726,8 +726,8 @@ diff -ruN gtk-d3d12-orig/gsk/gen-gsk-gresources-xml.py gtk-d3d12-patched/gsk/gen
  </gresources>'''
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c gtk-d3d12-patched/gsk/gpu/gskd3d12buffer.c
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12buffer.c	2026-12-22 21:53:52.776947304 +0800
-@@ -0,0 +1,208 @@
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12buffer.c	2026-12-22 23:41:58.873251708 +0800
+@@ -0,0 +1,218 @@
 +#include "config.h"
 +
 +#include "gskd3d12bufferprivate.h"
@@ -742,6 +742,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c gtk-d3d12-patched/gsk/gpu/gskd
 +
 +  ID3D12Resource *d3d12_resource;
 +  guchar *mapped_data;
++  guchar *cpu_shadow;
 +  gboolean is_readback;
 +};
 +
@@ -751,6 +752,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c gtk-d3d12-patched/gsk/gpu/gskd
 +gsk_d3d12_buffer_finalize (GObject *object)
 +{
 +  GskD3d12Buffer *self = GSK_D3D12_BUFFER (object);
++
++  g_clear_pointer (&self->cpu_shadow, g_free);
 +
 +  if (self->d3d12_resource != NULL && self->mapped_data != NULL)
 +    {
@@ -770,26 +773,35 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c gtk-d3d12-patched/gsk/gpu/gskd
 +  guchar *data = NULL;
 +  D3D12_RANGE range;
 +
-+  if (!self->is_readback && self->mapped_data != NULL)
-+    return self->mapped_data;
++  if (!self->is_readback)
++    {
++      if (self->mapped_data == NULL)
++        {
++          range.Begin = 0;
++          range.End = 0;
++          hr_warn (ID3D12Resource_Map (self->d3d12_resource,
++                                       0,
++                                       &range,
++                                       (void **) &data));
++          self->mapped_data = data;
++        }
 +
-+  if (self->is_readback)
-+    {
-+      range.Begin = 0;
-+      range.End = gsk_gpu_buffer_get_size (buffer);
++      if (self->cpu_shadow == NULL)
++        self->cpu_shadow = g_malloc (gsk_gpu_buffer_get_size (buffer));
++
++      /* Return L1/L2-cached CPU RAM so scattered scalar vertex/globals writes
++       * never stall on uncached Write-Combined D3D12_HEAP_TYPE_UPLOAD memory.
++       */
++      return self->cpu_shadow ? self->cpu_shadow : self->mapped_data;
 +    }
-+  else
-+    {
-+      range.Begin = 0;
-+      range.End = 0;
-+    }
++
++  range.Begin = 0;
++  range.End = gsk_gpu_buffer_get_size (buffer);
 +
 +  hr_warn (ID3D12Resource_Map (self->d3d12_resource,
 +                               0,
 +                               &range,
 +                               (void **) &data));
-+  if (!self->is_readback)
-+    self->mapped_data = data;
 +
 +  return data;
 +}
@@ -801,19 +813,17 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c gtk-d3d12-patched/gsk/gpu/gskd
 +  GskD3d12Buffer *self = GSK_D3D12_BUFFER (buffer);
 +  D3D12_RANGE range;
 +
-+  if (!self->is_readback && self->mapped_data != NULL)
-+    return;
++  if (!self->is_readback)
++    {
++      gsize copy_size = MIN (size, gsk_gpu_buffer_get_size (buffer));
 +
-+  if (self->is_readback)
-+    {
-+      range.Begin = 0;
-+      range.End = 0;
++      if (copy_size > 0 && self->mapped_data != NULL && self->cpu_shadow != NULL)
++        memcpy (self->mapped_data, self->cpu_shadow, copy_size);
++      return;
 +    }
-+  else
-+    {
-+      range.Begin = 0;
-+      range.End = size;
-+    }
++
++  range.Begin = 0;
++  range.End = 0;
 +
 +  ID3D12Resource_Unmap (self->d3d12_resource,
 +                        0,
@@ -938,7 +948,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c gtk-d3d12-patched/gsk/gpu/gskd
 +}
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12bufferprivate.h gtk-d3d12-patched/gsk/gpu/gskd3d12bufferprivate.h
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12bufferprivate.h	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12bufferprivate.h	2026-12-22 21:53:52.777007378 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12bufferprivate.h	2026-12-22 23:40:10.594337873 +0800
 @@ -0,0 +1,25 @@
 +#pragma once
 +
@@ -967,7 +977,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12bufferprivate.h gtk-d3d12-patched/gsk/g
 +G_END_DECLS
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd3d12device.c
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12device.c	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12device.c	2026-12-22 22:03:19.834943352 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12device.c	2026-12-22 23:41:58.900250991 +0800
 @@ -0,0 +1,1616 @@
 +#include "config.h"
 +
@@ -1723,7 +1733,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +  gsk_gpu_device_setup (GSK_GPU_DEVICE (self),
 +                        display,
 +                        D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION,
-+                        GSK_GPU_DEVICE_DEFAULT_TILE_SIZE,
++                        2048,
 +                        256);
 +}
 +
@@ -2070,7 +2080,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +  ID3D10Blob *shader = NULL, *error_msg = NULL;
 +  HRESULT hr = E_FAIL;
 +  UINT extra_compile_flags[] = {
-+    D3DCOMPILE_OPTIMIZATION_LEVEL1,
++    D3DCOMPILE_OPTIMIZATION_LEVEL3,
 +    D3DCOMPILE_SKIP_VALIDATION | D3DCOMPILE_OPTIMIZATION_LEVEL1,
 +    D3DCOMPILE_SKIP_VALIDATION | D3DCOMPILE_SKIP_OPTIMIZATION
 +  };
@@ -2587,7 +2597,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +}
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12deviceprivate.h gtk-d3d12-patched/gsk/gpu/gskd3d12deviceprivate.h
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12deviceprivate.h	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12deviceprivate.h	2026-12-22 21:53:52.777417751 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12deviceprivate.h	2026-12-22 23:40:10.594742950 +0800
 @@ -0,0 +1,84 @@
 +#pragma once
 +
@@ -2675,8 +2685,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12deviceprivate.h gtk-d3d12-patched/gsk/g
 +G_END_DECLS
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c gtk-d3d12-patched/gsk/gpu/gskd3d12frame.c
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12frame.c	2026-12-22 22:03:19.807943476 +0800
-@@ -0,0 +1,442 @@
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12frame.c	2026-12-22 23:41:58.922250407 +0800
+@@ -0,0 +1,444 @@
 +#include "config.h"
 +
 +#include "gskd3d12frameprivate.h"
@@ -2948,11 +2958,13 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c gtk-d3d12-patched/gsk/gpu/gskd3
 +
 +          if (fence != NULL)
 +            {
-+              ID3D12CommandQueue *queue = gdk_d3d12_context_get_command_queue (
-+                  GDK_D3D12_CONTEXT (gsk_gpu_frame_get_context (frame)));
-+              hr_warn (ID3D12CommandQueue_Wait (queue,
-+                                                fence,
-+                                                gdk_d3d12_texture_get_fence_wait (d3d12_tex)));
++              guint64 fence_wait = gdk_d3d12_texture_get_fence_wait (d3d12_tex);
++              if (ID3D12Fence_GetCompletedValue (fence) < fence_wait)
++                {
++                  ID3D12CommandQueue *queue = gdk_d3d12_context_get_command_queue (
++                      GDK_D3D12_CONTEXT (gsk_gpu_frame_get_context (frame)));
++                  hr_warn (ID3D12CommandQueue_Wait (queue, fence, fence_wait));
++                }
 +            }
 +
 +          image = gsk_d3d12_image_new_for_resource (device,
@@ -3121,7 +3133,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c gtk-d3d12-patched/gsk/gpu/gskd3
 +}
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frameprivate.h gtk-d3d12-patched/gsk/gpu/gskd3d12frameprivate.h
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12frameprivate.h	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12frameprivate.h	2026-12-22 21:53:52.777600956 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12frameprivate.h	2026-12-22 23:40:10.594908913 +0800
 @@ -0,0 +1,23 @@
 +#pragma once
 +
@@ -3148,8 +3160,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frameprivate.h gtk-d3d12-patched/gsk/gp
 +G_END_DECLS
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12image.c gtk-d3d12-patched/gsk/gpu/gskd3d12image.c
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12image.c	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12image.c	2026-12-22 22:03:19.822943407 +0800
-@@ -0,0 +1,606 @@
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12image.c	2026-12-22 23:41:58.943249849 +0800
+@@ -0,0 +1,611 @@
 +#include "config.h"
 +
 +#include "gskd3d12imageprivate.h"
@@ -3679,15 +3691,20 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12image.c gtk-d3d12-patched/gsk/gpu/gskd3
 +{
 +  if (self->srv_cpu[0].ptr == 0)
 +    {
-+      D3D12_RESOURCE_DESC desc;
 +      GdkMemoryFormat format;
 +      GdkShaderOp shader_op;
 +      gsize i, n_shaders;
++      UINT mip_levels = 1;
 +
-+      ID3D12Resource_GetDesc (self->resource, &desc);
 +      format = gsk_gpu_image_get_format (GSK_GPU_IMAGE (self));
 +      shader_op = gdk_memory_format_get_default_shader_op (format);
 +      n_shaders = gdk_shader_op_get_n_shaders (shader_op);
++      if (shader_op != GDK_SHADER_DEFAULT && shader_op != GDK_SHADER_STRAIGHT)
++        {
++          D3D12_RESOURCE_DESC desc;
++          ID3D12Resource_GetDesc (self->resource, &desc);
++          mip_levels = desc.MipLevels;
++        }
 +
 +      gsk_d3d12_device_alloc_srv (self->device, self->srv_cpu, self->srv_gpu);
 +
@@ -3701,7 +3718,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12image.c gtk-d3d12-patched/gsk/gpu/gskd3
 +
 +          if (shader_op == GDK_SHADER_DEFAULT || shader_op == GDK_SHADER_STRAIGHT)
 +            {
-+              dxgi_format = desc.Format;
++              dxgi_format = self->dxgi_format;
 +              swizzle = self->swizzle;
 +            }
 +          else
@@ -3717,7 +3734,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12image.c gtk-d3d12-patched/gsk/gpu/gskd3
 +                                                     .Shader4ComponentMapping = swizzle,
 +                                                     .Texture2D = {
 +                                                         .MostDetailedMip = 0,
-+                                                         .MipLevels = desc.MipLevels,
++                                                         .MipLevels = mip_levels,
 +                                                         .PlaneSlice = plane_slice,
 +                                                         .ResourceMinLODClamp = 0.0f
 +                                                     }
@@ -3758,7 +3775,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12image.c gtk-d3d12-patched/gsk/gpu/gskd3
 +}
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12imageprivate.h gtk-d3d12-patched/gsk/gpu/gskd3d12imageprivate.h
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12imageprivate.h	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12imageprivate.h	2026-12-22 22:03:19.814943444 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12imageprivate.h	2026-12-22 23:40:10.595105671 +0800
 @@ -0,0 +1,47 @@
 +#pragma once
 +
@@ -3809,7 +3826,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12imageprivate.h gtk-d3d12-patched/gsk/gp
 +G_END_DECLS
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12renderer.c gtk-d3d12-patched/gsk/gpu/gskd3d12renderer.c
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12renderer.c	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12renderer.c	2026-12-22 21:53:52.777886204 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12renderer.c	2026-12-22 23:40:10.595169227 +0800
 @@ -0,0 +1,198 @@
 +#include "config.h"
 +
@@ -4011,7 +4028,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12renderer.c gtk-d3d12-patched/gsk/gpu/gs
 +}
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12renderer.h gtk-d3d12-patched/gsk/gpu/gskd3d12renderer.h
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12renderer.h	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12renderer.h	2026-12-22 21:53:52.777946407 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12renderer.h	2026-12-22 23:40:10.595223265 +0800
 @@ -0,0 +1,46 @@
 +/*
 + * Copyright © 2025  Benjamin Otte
@@ -4060,8 +4077,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12renderer.h gtk-d3d12-patched/gsk/gpu/gs
 +
 +G_END_DECLS
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpublendop.c gtk-d3d12-patched/gsk/gpu/gskgpublendop.c
---- gtk-d3d12-orig/gsk/gpu/gskgpublendop.c	2026-12-22 21:52:16.752598933 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpublendop.c	2026-12-22 21:53:52.777994638 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpublendop.c	2026-12-22 23:39:00.339094817 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpublendop.c	2026-12-22 23:40:10.595274538 +0800
 @@ -132,6 +132,20 @@
    return op->next;
  }
@@ -4096,8 +4113,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpublendop.c gtk-d3d12-patched/gsk/gpu/gskgp
  
  void
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpublitop.c gtk-d3d12-patched/gsk/gpu/gskgpublitop.c
---- gtk-d3d12-orig/gsk/gpu/gskgpublitop.c	2026-12-22 21:52:16.695771299 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpublitop.c	2026-12-22 21:53:52.778061694 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpublitop.c	2026-12-22 23:39:03.925634439 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpublitop.c	2026-12-22 23:40:10.595340509 +0800
 @@ -8,6 +8,9 @@
  #ifdef GDK_RENDERING_VULKAN
  #include "gskvulkanimageprivate.h"
@@ -4170,8 +4187,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpublitop.c gtk-d3d12-patched/gsk/gpu/gskgpu
  
  void
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuclearop.c gtk-d3d12-patched/gsk/gpu/gskgpuclearop.c
---- gtk-d3d12-orig/gsk/gpu/gskgpuclearop.c	2026-12-22 21:52:16.816312028 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpuclearop.c	2026-12-22 21:53:52.778128931 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpuclearop.c	2026-12-22 23:39:08.978601858 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpuclearop.c	2026-12-22 23:40:10.595408783 +0800
 @@ -92,6 +92,29 @@
    return op->next;
  }
@@ -4214,9 +4231,25 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuclearop.c gtk-d3d12-patched/gsk/gpu/gskgp
  };
  
  void
+diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpudevice.c gtk-d3d12-patched/gsk/gpu/gskgpudevice.c
+--- gtk-d3d12-orig/gsk/gpu/gskgpudevice.c	2026-12-22 23:40:05.350089167 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpudevice.c	2026-12-22 23:41:58.966249238 +0800
+@@ -92,7 +92,11 @@
+   dead_textures = gsk_gpu_cache_get_dead_textures (priv->cache);
+   dead_texture_pixels = gsk_gpu_cache_get_dead_texture_pixels (priv->cache);
+ 
+-  if (priv->cache_timeout == 0 || dead_textures > 50 || dead_texture_pixels > 1000 * 1000)
++  /* On 4K video playback, a single dead 3840x2160 frame is 8.3M pixels, which
++   * would otherwise trigger a full glyph/texture cache GC walk on every video
++   * frame at the original 1M-pixel threshold.
++   */
++  if (priv->cache_timeout == 0 || dead_textures > 64 || dead_texture_pixels > 64 * 1024 * 1024)
+     {
+       GSK_DEBUG (CACHE, "Pre-frame %s GC (%" G_GSIZE_FORMAT " dead textures, %" G_GSIZE_FORMAT " dead pixels)",
+                  G_OBJECT_TYPE_NAME (self),
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpudownloadop.c gtk-d3d12-patched/gsk/gpu/gskgpudownloadop.c
---- gtk-d3d12-orig/gsk/gpu/gskgpudownloadop.c	2026-12-22 21:52:17.079766090 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpudownloadop.c	2026-12-22 21:53:52.778225573 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpudownloadop.c	2026-12-22 23:39:15.283668772 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpudownloadop.c	2026-12-22 23:40:10.595509737 +0800
 @@ -13,6 +13,15 @@
  #include "gskvulkanframeprivate.h"
  #include "gskvulkanimageprivate.h"
@@ -4429,8 +4462,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpudownloadop.c gtk-d3d12-patched/gsk/gpu/gs
  
  void
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuglobalsop.c gtk-d3d12-patched/gsk/gpu/gskgpuglobalsop.c
---- gtk-d3d12-orig/gsk/gpu/gskgpuglobalsop.c	2026-12-22 21:52:16.794135414 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpuglobalsop.c	2026-12-22 21:53:52.778318168 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpuglobalsop.c	2026-12-22 23:40:05.161167136 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpuglobalsop.c	2026-12-22 23:40:10.595639703 +0800
 @@ -11,6 +11,9 @@
  #include "gskvulkandeviceprivate.h"
  #include "gskvulkanframeprivate.h"
@@ -4480,8 +4513,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuglobalsop.c gtk-d3d12-patched/gsk/gpu/gsk
  
  void
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpumipmapop.c gtk-d3d12-patched/gsk/gpu/gskgpumipmapop.c
---- gtk-d3d12-orig/gsk/gpu/gskgpumipmapop.c	2026-12-22 21:52:16.549542872 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpumipmapop.c	2026-12-22 21:53:52.778376047 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpumipmapop.c	2026-12-22 23:39:15.387460313 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpumipmapop.c	2026-12-22 23:40:10.595700735 +0800
 @@ -167,6 +167,16 @@
    return op->next;
  }
@@ -4512,8 +4545,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpumipmapop.c gtk-d3d12-patched/gsk/gpu/gskg
  
  void
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpunodeprocessor.c gtk-d3d12-patched/gsk/gpu/gskgpunodeprocessor.c
---- gtk-d3d12-orig/gsk/gpu/gskgpunodeprocessor.c	2026-12-22 22:01:44.092328949 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpunodeprocessor.c	2026-12-22 22:03:19.798943517 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpunodeprocessor.c	2026-12-22 23:39:16.331582727 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpunodeprocessor.c	2026-12-22 23:40:10.595912300 +0800
 @@ -767,6 +767,11 @@
    g_object_unref (image);
  }
@@ -4608,8 +4641,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpunodeprocessor.c gtk-d3d12-patched/gsk/gpu
  gsk_gpu_node_processor_add_texture_node (GskGpuRenderPass *self,
                                           GskRenderNode       *node)
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuop.c gtk-d3d12-patched/gsk/gpu/gskgpuop.c
---- gtk-d3d12-orig/gsk/gpu/gskgpuop.c	2026-12-22 21:52:16.819086626 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpuop.c	2026-12-22 21:53:52.778429988 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpuop.c	2026-12-22 23:40:05.388127303 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpuop.c	2026-12-22 23:40:10.596122152 +0800
 @@ -37,3 +37,13 @@
    return op->op_class->gl_command (op, frame, state);
  }
@@ -4625,8 +4658,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuop.c gtk-d3d12-patched/gsk/gpu/gskgpuop.c
 +#endif
 +
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuopprivate.h gtk-d3d12-patched/gsk/gpu/gskgpuopprivate.h
---- gtk-d3d12-orig/gsk/gpu/gskgpuopprivate.h	2026-12-22 21:52:16.801700421 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpuopprivate.h	2026-12-22 21:53:52.778492176 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpuopprivate.h	2026-12-22 23:40:05.284153719 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpuopprivate.h	2026-12-22 23:40:10.596188222 +0800
 @@ -4,6 +4,10 @@
  
  #include "gskgputypesprivate.h"
@@ -4702,8 +4735,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuopprivate.h gtk-d3d12-patched/gsk/gpu/gsk
  G_END_DECLS
  
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderer.c gtk-d3d12-patched/gsk/gpu/gskgpurenderer.c
---- gtk-d3d12-orig/gsk/gpu/gskgpurenderer.c	2026-12-22 21:52:16.816312028 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpurenderer.c	2026-12-22 22:03:19.789943558 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpurenderer.c	2026-12-22 23:39:15.892618682 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpurenderer.c	2026-12-22 23:41:58.990248601 +0800
 @@ -13,7 +13,11 @@
  #include "gdk/gdkdebugprivate.h"
  #include "gdk/gdkdisplayprivate.h"
@@ -4750,7 +4783,57 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderer.c gtk-d3d12-patched/gsk/gpu/gskg
    g_object_unref (image);
  
    gsk_gpu_device_queue_gc (priv->device);
-@@ -473,7 +474,8 @@
+@@ -440,6 +441,22 @@
+   return texture;
+ }
+ 
++static gboolean
++gsk_gpu_perf_log_enabled (void)
++{
++  static gsize initialized = 0;
++  static gboolean enabled = FALSE;
++
++  if (g_once_init_enter (&initialized))
++    {
++      const char *env = g_getenv ("GDK_D3D12_PERF_LOG");
++      enabled = (env != NULL && env[0] != '\0' && g_strcmp0 (env, "0") != 0);
++      g_once_init_leave (&initialized, 1);
++    }
++
++  return enabled;
++}
++
+ static void
+ gsk_gpu_renderer_render (GskRenderer          *renderer,
+                          GskRenderNode        *root,
+@@ -452,6 +469,8 @@
+   cairo_region_t *render_region;
+   double scale;
+   gint64 timestamp;
++  gboolean perf_log = gsk_gpu_perf_log_enabled ();
++  gint64 t0 = 0, t_frame = 0, t_begin = 0, t_render = 0, t_end = 0;
+ 
+   if (cairo_region_is_empty (region))
+     {
+@@ -460,11 +479,17 @@
+     }
+ 
+   timestamp = g_get_monotonic_time ();
++  if (G_UNLIKELY (perf_log))
++    t0 = timestamp;
++
+   gsk_gpu_device_maybe_gc (priv->device, timestamp);
+ 
+   gsk_gpu_renderer_make_current (self);
+ 
+   frame = gsk_gpu_renderer_get_frame (self);
++  if (G_UNLIKELY (perf_log))
++    t_frame = g_get_monotonic_time ();
++
+   scale = gdk_surface_get_scale (gdk_draw_context_get_surface (priv->context));
+ 
+   gsk_gpu_frame_begin (frame, priv->context, root, region);
+@@ -473,7 +498,8 @@
  
    render_region = cairo_region_copy (gdk_draw_context_get_render_region (priv->context));
  
@@ -4760,7 +4843,63 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderer.c gtk-d3d12-patched/gsk/gpu/gskg
      {
        cairo_rectangle_int_t extents;
  
-@@ -547,3 +549,19 @@
+@@ -482,6 +508,9 @@
+       render_region = cairo_region_create_rectangle (&extents);
+     }
+ 
++  if (G_UNLIKELY (perf_log))
++    t_begin = g_get_monotonic_time ();
++
+   gsk_gpu_frame_render (frame,
+                         timestamp,
+                         backbuffer,
+@@ -495,8 +524,45 @@
+                         ),
+                         NULL);
+ 
++  if (G_UNLIKELY (perf_log))
++    t_render = g_get_monotonic_time ();
++
+   gsk_gpu_frame_end (frame, priv->context);
+ 
++  if (G_UNLIKELY (perf_log))
++    {
++      static gint64 win_start = 0;
++      static guint win_frames = 0;
++      static gint64 sum_wait = 0, sum_begin = 0, sum_render = 0, sum_end = 0;
++
++      t_end = g_get_monotonic_time ();
++      if (win_start == 0)
++        win_start = t0;
++      win_frames++;
++      sum_wait += (t_frame - t0);
++      sum_begin += (t_begin - t_frame);
++      sum_render += (t_render - t_begin);
++      sum_end += (t_end - t_render);
++
++      if (t_end - win_start >= G_USEC_PER_SEC)
++        {
++          double sec = (double) (t_end - win_start) / (double) G_USEC_PER_SEC;
++          double n = (double) win_frames;
++          g_printerr ("[gsk-gpu-perf] %s fps=%.1f frames=%u wait=%.2fms begin=%.2fms render=%.2fms present=%.2fms total=%.2fms\n",
++                      G_OBJECT_TYPE_NAME (self),
++                      n / sec,
++                      win_frames,
++                      (double) sum_wait / (n * 1000.0),
++                      (double) sum_begin / (n * 1000.0),
++                      (double) sum_render / (n * 1000.0),
++                      (double) sum_end / (n * 1000.0),
++                      (double) (sum_wait + sum_begin + sum_render + sum_end) / (n * 1000.0));
++          win_start = t_end;
++          win_frames = 0;
++          sum_wait = sum_begin = sum_render = sum_end = 0;
++        }
++    }
++
+   g_object_unref (backbuffer);
+ 
+   gsk_gpu_device_queue_gc (priv->device);
+@@ -547,3 +613,19 @@
  
    return priv->device;
  }
@@ -4781,8 +4920,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderer.c gtk-d3d12-patched/gsk/gpu/gskg
 +    }
 +}
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurendererprivate.h gtk-d3d12-patched/gsk/gpu/gskgpurendererprivate.h
---- gtk-d3d12-orig/gsk/gpu/gskgpurendererprivate.h	2026-12-22 21:52:16.087757408 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpurendererprivate.h	2026-12-22 21:53:52.778626920 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpurendererprivate.h	2026-12-22 23:39:17.175486402 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpurendererprivate.h	2026-12-22 23:40:10.596328808 +0800
 @@ -43,6 +43,7 @@
  
  GdkDrawContext *        gsk_gpu_renderer_get_context                    (GskGpuRenderer         *self);
@@ -4792,8 +4931,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurendererprivate.h gtk-d3d12-patched/gsk/g
  G_END_DECLS
  
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderpassop.c gtk-d3d12-patched/gsk/gpu/gskgpurenderpassop.c
---- gtk-d3d12-orig/gsk/gpu/gskgpurenderpassop.c	2026-12-22 21:52:16.982767390 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpurenderpassop.c	2026-12-22 21:53:52.778697012 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpurenderpassop.c	2026-12-22 23:39:19.050361790 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpurenderpassop.c	2026-12-22 23:40:10.596400038 +0800
 @@ -12,6 +12,9 @@
  #ifdef GDK_RENDERING_VULKAN
  #include "gskvulkanimageprivate.h"
@@ -4954,8 +5093,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderpassop.c gtk-d3d12-patched/gsk/gpu/
  
  void
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuscissorop.c gtk-d3d12-patched/gsk/gpu/gskgpuscissorop.c
---- gtk-d3d12-orig/gsk/gpu/gskgpuscissorop.c	2026-12-22 21:52:16.774827354 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpuscissorop.c	2026-12-22 21:53:52.778775960 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpuscissorop.c	2026-12-22 23:39:21.150263969 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpuscissorop.c	2026-12-22 23:40:10.596480224 +0800
 @@ -68,6 +68,27 @@
    return op->next;
  }
@@ -4997,8 +5136,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuscissorop.c gtk-d3d12-patched/gsk/gpu/gsk
  
  void
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpushaderop.c gtk-d3d12-patched/gsk/gpu/gskgpushaderop.c
---- gtk-d3d12-orig/gsk/gpu/gskgpushaderop.c	2026-12-22 21:52:17.081766063 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpushaderop.c	2026-12-22 21:53:52.778856212 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpushaderop.c	2026-12-22 23:39:21.841138566 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpushaderop.c	2026-12-22 23:40:10.596560470 +0800
 @@ -14,6 +14,10 @@
  #include "gskvulkanimageprivate.h"
  #include "gskvulkanpipelineprivate.h"
@@ -5168,8 +5307,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpushaderop.c gtk-d3d12-patched/gsk/gpu/gskg
  gsk_gpu_shader_op_alloc (GskGpuFrame               *frame,
                           const GskGpuShaderOpClass *op_class,
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpushaderopprivate.h gtk-d3d12-patched/gsk/gpu/gskgpushaderopprivate.h
---- gtk-d3d12-orig/gsk/gpu/gskgpushaderopprivate.h	2026-12-22 21:52:16.566551371 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpushaderopprivate.h	2026-12-22 21:53:52.778927376 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpushaderopprivate.h	2026-12-22 23:39:21.508148109 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpushaderopprivate.h	2026-12-22 23:40:10.596633914 +0800
 @@ -35,6 +35,9 @@
  #ifdef GDK_RENDERING_VULKAN
    const VkPipelineVertexInputStateCreateInfo *vertex_input_state;
@@ -5193,8 +5332,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpushaderopprivate.h gtk-d3d12-patched/gsk/g
  #define GSK_RGBA_TO_VEC4(_color) (float[4]) { (_color)->red, (_color)->green, (_color)->blue, (_color)->alpha }
  #define GSK_RGBA_TO_VEC4_ALPHA(_color, _alpha) (float[4]) { (_color)->red, (_color)->green, (_color)->blue, (_color)->alpha * (_alpha) }
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c gtk-d3d12-patched/gsk/gpu/gskgpuuploadop.c
---- gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c	2026-12-22 21:52:16.165778518 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpuuploadop.c	2026-12-22 21:53:52.779032564 +0800
+--- gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c	2026-12-22 23:39:19.250345706 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpuuploadop.c	2026-12-22 23:40:10.596748192 +0800
 @@ -12,6 +12,13 @@
  #include "gskvulkanbufferprivate.h"
  #include "gskvulkanimageprivate.h"
@@ -5522,8 +5661,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c gtk-d3d12-patched/gsk/gpu/gskg
  
  GskGpuImage *
 diff -ruN gtk-d3d12-orig/gsk/gpu/shaders/generate-glsl-interface.py gtk-d3d12-patched/gsk/gpu/shaders/generate-glsl-interface.py
---- gtk-d3d12-orig/gsk/gpu/shaders/generate-glsl-interface.py	2026-12-22 21:52:17.014766958 +0800
-+++ gtk-d3d12-patched/gsk/gpu/shaders/generate-glsl-interface.py	2026-12-22 21:53:52.779152229 +0800
+--- gtk-d3d12-orig/gsk/gpu/shaders/generate-glsl-interface.py	2026-12-22 23:39:22.410093510 +0800
++++ gtk-d3d12-patched/gsk/gpu/shaders/generate-glsl-interface.py	2026-12-22 23:40:10.596876335 +0800
 @@ -38,6 +38,7 @@
      glsl_name: str
      glsl_prefix: str
@@ -5626,8 +5765,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/shaders/generate-glsl-interface.py gtk-d3d12-pa
      print_c_invocation (file, n_attributes, attributes, False)
  
 diff -ruN gtk-d3d12-orig/gsk/gpu/shaders/meson.build gtk-d3d12-patched/gsk/gpu/shaders/meson.build
---- gtk-d3d12-orig/gsk/gpu/shaders/meson.build	2026-12-22 21:52:16.774961444 +0800
-+++ gtk-d3d12-patched/gsk/gpu/shaders/meson.build	2026-12-22 21:53:52.779248451 +0800
+--- gtk-d3d12-orig/gsk/gpu/shaders/meson.build	2026-12-22 23:40:05.209646248 +0800
++++ gtk-d3d12-patched/gsk/gpu/shaders/meson.build	2026-12-22 23:40:10.596969745 +0800
 @@ -40,6 +40,7 @@
  gsk_generated_gpu_shader_sources = []
  gsk_private_gpu_gl_shaders = []
@@ -5730,8 +5869,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/shaders/meson.build gtk-d3d12-patched/gsk/gpu/s
    endif
  endforeach
 diff -ruN gtk-d3d12-orig/gsk/gsk.h gtk-d3d12-patched/gsk/gsk.h
---- gtk-d3d12-orig/gsk/gsk.h	2026-12-22 21:52:16.582468264 +0800
-+++ gtk-d3d12-patched/gsk/gsk.h	2026-12-22 21:53:52.779312381 +0800
+--- gtk-d3d12-orig/gsk/gsk.h	2026-12-22 23:40:05.317556985 +0800
++++ gtk-d3d12-patched/gsk/gsk.h	2026-12-22 23:40:10.597036928 +0800
 @@ -70,6 +70,7 @@
  #include <gsk/gskglshader.h>
  
@@ -5741,8 +5880,8 @@ diff -ruN gtk-d3d12-orig/gsk/gsk.h gtk-d3d12-patched/gsk/gsk.h
  #include <gsk/gpu/gskglrenderer.h>
  
 diff -ruN gtk-d3d12-orig/gsk/gskrenderer.c gtk-d3d12-patched/gsk/gskrenderer.c
---- gtk-d3d12-orig/gsk/gskrenderer.c	2026-12-22 21:52:17.171764862 +0800
-+++ gtk-d3d12-patched/gsk/gskrenderer.c	2026-12-22 22:03:19.782943590 +0800
+--- gtk-d3d12-orig/gsk/gskrenderer.c	2026-12-22 23:40:05.239095967 +0800
++++ gtk-d3d12-patched/gsk/gskrenderer.c	2026-12-22 23:40:10.597112305 +0800
 @@ -41,8 +41,12 @@
  
  #include "gskenumtypes.h"
@@ -5834,8 +5973,8 @@ diff -ruN gtk-d3d12-orig/gsk/gskrenderer.c gtk-d3d12-patched/gsk/gskrenderer.c
    return G_TYPE_INVALID;
  }
 diff -ruN gtk-d3d12-orig/gsk/meson.build gtk-d3d12-patched/gsk/meson.build
---- gtk-d3d12-orig/gsk/meson.build	2026-12-22 21:52:16.154086745 +0800
-+++ gtk-d3d12-patched/gsk/meson.build	2026-12-22 21:53:52.779457294 +0800
+--- gtk-d3d12-orig/gsk/meson.build	2026-12-22 23:40:10.435169461 +0800
++++ gtk-d3d12-patched/gsk/meson.build	2026-12-22 23:40:10.597203220 +0800
 @@ -59,6 +59,7 @@
    'gsktransform.c',
    'gsktransformnode.c',
@@ -5885,8 +6024,8 @@ diff -ruN gtk-d3d12-orig/gsk/meson.build gtk-d3d12-patched/gsk/meson.build
    source_dir: [meson.current_build_dir(), meson.current_source_dir()],
    c_name: '_gsk',
 diff -ruN gtk-d3d12-orig/meson.build gtk-d3d12-patched/meson.build
---- gtk-d3d12-orig/meson.build	2026-12-22 21:52:17.193764568 +0800
-+++ gtk-d3d12-patched/meson.build	2026-12-22 21:53:52.779541473 +0800
+--- gtk-d3d12-orig/meson.build	2026-12-22 23:40:10.565774459 +0800
++++ gtk-d3d12-patched/meson.build	2026-12-22 23:40:10.597290059 +0800
 @@ -711,7 +711,8 @@
  vulkan_dep = dependency('vulkan',
                          version: vulkan_req,

@@ -41,6 +41,10 @@ pub(crate) fn configure_vo(mpv: &libmpv2::MpvInitializer) -> libmpv2::Result<()>
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn configure_vo(mpv: &libmpv2::MpvInitializer) -> libmpv2::Result<()> {
     mpv.set_option("vo", "libmpv")?;
+    // Fire libmpv render update callbacks right at frame display time instead of
+    // up to 50ms early so mpv_render_context_render() never sleeps on the GTK
+    // main thread waiting for video PTS (which would cap overlays/danmaku to video FPS).
+    mpv.set_option("video-timing-offset", 0.0)?;
     Ok(())
 }
 
