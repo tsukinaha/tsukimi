@@ -32,6 +32,7 @@ mod imp {
             RefCell,
         },
         ffi::c_void,
+        num::NonZeroU32,
         sync::{
             Arc,
             OnceLock,
@@ -74,6 +75,10 @@ mod imp {
         pub mpv_ctx: RefCell<Option<RenderContext<'static>>>,
         pub gl_ctx: OnceCell<glow::Context>,
         pub cleared: Cell<bool>,
+        pub mpv_dirty: Cell<bool>,
+        pub cached_fbo: Cell<Option<glow::Framebuffer>>,
+        pub cached_tex: Cell<Option<glow::Texture>>,
+        pub cached_size: Cell<(i32, i32)>,
     }
 
     #[glib::object_subclass]
@@ -93,10 +98,14 @@ mod imp {
         }
 
         fn dispose(&self) {
-            if self.mpv_ctx.borrow().is_some() {
+            if self.mpv_ctx.borrow().is_some()
+                || self.cached_fbo.get().is_some()
+                || self.cached_tex.get().is_some()
+            {
                 if self.obj().is_realized() {
                     self.obj().make_current();
                 }
+                self.cleanup_gl_cache();
                 self.mpv_ctx.borrow_mut().take();
             }
             self.mpv.shutdown();
@@ -150,6 +159,7 @@ mod imp {
                             });
                         if should_render {
                             imp.cleared.set(false);
+                            imp.mpv_dirty.set(true);
                             obj.queue_render();
                         }
                     }
@@ -158,8 +168,12 @@ mod imp {
         }
 
         fn unrealize(&self) {
-            if self.mpv_ctx.borrow().is_some() {
+            if self.mpv_ctx.borrow().is_some()
+                || self.cached_fbo.get().is_some()
+                || self.cached_tex.get().is_some()
+            {
                 self.obj().make_current();
+                self.cleanup_gl_cache();
                 self.mpv_ctx.borrow_mut().take();
             }
             self.parent_unrealize();
@@ -189,10 +203,48 @@ mod imp {
             let factor = self.obj().scale_factor();
             let width = self.obj().width() * factor;
             let height = self.obj().height() * factor;
+            if width <= 0 || height <= 0 {
+                return glib::Propagation::Stop;
+            }
 
             unsafe {
-                let fbo = gl.get_parameter_i32(glow::FRAMEBUFFER_BINDING);
-                ctx.render::<GLContext>(fbo, width, height, true).ok();
+                let target_fbo_id = gl.get_parameter_i32(glow::FRAMEBUFFER_BINDING);
+                let target_fbo = NonZeroU32::new(target_fbo_id as u32).map(glow::NativeFramebuffer);
+
+                if let Some((cache_fbo, resized)) = self.ensure_cached_fbo(gl, width, height) {
+                    if self.mpv_dirty.replace(false) || resized {
+                        ctx.render::<GLContext>(cache_fbo.0.get() as i32, width, height, true)
+                            .ok();
+                    }
+
+                    let scissor_enabled = gl.is_enabled(glow::SCISSOR_TEST);
+                    if scissor_enabled {
+                        gl.disable(glow::SCISSOR_TEST);
+                    }
+                    gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(cache_fbo));
+                    gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, target_fbo);
+                    gl.blit_framebuffer(
+                        0,
+                        0,
+                        width,
+                        height,
+                        0,
+                        0,
+                        width,
+                        height,
+                        glow::COLOR_BUFFER_BIT,
+                        glow::NEAREST,
+                    );
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, target_fbo);
+                    if scissor_enabled {
+                        gl.enable(glow::SCISSOR_TEST);
+                    }
+                } else {
+                    self.mpv_dirty.set(false);
+                    gl.bind_framebuffer(glow::FRAMEBUFFER, target_fbo);
+                    ctx.render::<GLContext>(target_fbo_id, width, height, true)
+                        .ok();
+                }
             }
             glib::Propagation::Stop
         }
@@ -251,9 +303,108 @@ mod imp {
                         std::mem::transmute::<RenderContext<'_>, RenderContext<'static>>(ctx)
                     };
                     imp.mpv_ctx.replace(Some(ctx));
+                    imp.mpv_dirty.set(true);
                     obj.queue_render();
                 }
             ));
+        }
+
+        unsafe fn ensure_cached_fbo(
+            &self, gl: &glow::Context, width: i32, height: i32,
+        ) -> Option<(glow::Framebuffer, bool)> {
+            if self.cached_size.get() == (width, height)
+                && let Some(fbo) = self.cached_fbo.get()
+            {
+                return Some((fbo, false));
+            }
+
+            let tex = match self.cached_tex.get() {
+                Some(tex) => tex,
+                None => {
+                    let tex = unsafe { gl.create_texture().ok()? };
+                    self.cached_tex.set(Some(tex));
+                    tex
+                }
+            };
+
+            let fbo = match self.cached_fbo.get() {
+                Some(fbo) => fbo,
+                None => {
+                    let fbo = unsafe { gl.create_framebuffer().ok()? };
+                    self.cached_fbo.set(Some(fbo));
+                    fbo
+                }
+            };
+
+            unsafe {
+                gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+                gl.tex_parameter_i32(
+                    glow::TEXTURE_2D,
+                    glow::TEXTURE_MIN_FILTER,
+                    glow::NEAREST as i32,
+                );
+                gl.tex_parameter_i32(
+                    glow::TEXTURE_2D,
+                    glow::TEXTURE_MAG_FILTER,
+                    glow::NEAREST as i32,
+                );
+                gl.tex_parameter_i32(
+                    glow::TEXTURE_2D,
+                    glow::TEXTURE_WRAP_S,
+                    glow::CLAMP_TO_EDGE as i32,
+                );
+                gl.tex_parameter_i32(
+                    glow::TEXTURE_2D,
+                    glow::TEXTURE_WRAP_T,
+                    glow::CLAMP_TO_EDGE as i32,
+                );
+                gl.tex_image_2d(
+                    glow::TEXTURE_2D,
+                    0,
+                    glow::RGBA8 as i32,
+                    width,
+                    height,
+                    0,
+                    glow::RGBA,
+                    glow::UNSIGNED_BYTE,
+                    glow::PixelUnpackData::Slice(None),
+                );
+                gl.bind_texture(glow::TEXTURE_2D, None);
+
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+                gl.framebuffer_texture_2d(
+                    glow::FRAMEBUFFER,
+                    glow::COLOR_ATTACHMENT0,
+                    glow::TEXTURE_2D,
+                    Some(tex),
+                    0,
+                );
+                let status = gl.check_framebuffer_status(glow::FRAMEBUFFER);
+                if status != glow::FRAMEBUFFER_COMPLETE {
+                    self.cleanup_gl_cache();
+                    return None;
+                }
+            }
+
+            self.cached_size.set((width, height));
+            Some((fbo, true))
+        }
+
+        fn cleanup_gl_cache(&self) {
+            if let Some(gl) = self.gl_ctx.get() {
+                unsafe {
+                    if let Some(fbo) = self.cached_fbo.take() {
+                        gl.delete_framebuffer(fbo);
+                    }
+                    if let Some(tex) = self.cached_tex.take() {
+                        gl.delete_texture(tex);
+                    }
+                }
+            } else {
+                self.cached_fbo.set(None);
+                self.cached_tex.set(None);
+            }
+            self.cached_size.set((0, 0));
         }
 
         fn glow_cxt(&self) -> &glow::Context {

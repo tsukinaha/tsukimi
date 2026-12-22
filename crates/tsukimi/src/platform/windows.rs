@@ -38,6 +38,20 @@ pub fn parse_args() -> crate::Args {
     crate::Args::parse()
 }
 
+#[link(name = "winmm")]
+unsafe extern "system" {
+    fn timeBeginPeriod(uPeriod: u32) -> u32;
+}
+
+fn enable_high_res_timer() {
+    // Windows defaults to a 15.625ms (64Hz) timer tick, which caps GLib's
+    // Win32 poll / GdkFrameClockIdle timeouts far below 120-240Hz displays.
+    let res = unsafe { timeBeginPeriod(1) };
+    if res != 0 {
+        warn!("Windows: timeBeginPeriod(1) failed with code {res}");
+    }
+}
+
 fn env_has_flag(var: &str, flag: &str) -> bool {
     std::env::var(var).is_ok_and(|value| {
         value
@@ -65,6 +79,7 @@ fn enable_dcomp_if_needed() {
 }
 
 pub fn init_env(xdg_cache_home: Option<&str>) {
+    enable_high_res_timer();
     enable_dcomp_if_needed();
 
     if let Some(xdg_cache_home) = xdg_cache_home {

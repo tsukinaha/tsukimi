@@ -15,7 +15,12 @@ pub(crate) fn default_hwdec() -> &'static str {
     "auto-safe"
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+pub(crate) fn default_hwdec() -> &'static str {
+    "auto-safe,auto-copy-safe"
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub(crate) fn default_hwdec() -> &'static str {
     "auto-copy-safe"
 }

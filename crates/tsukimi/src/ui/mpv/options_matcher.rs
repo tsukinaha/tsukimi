@@ -39,7 +39,16 @@ pub fn match_hwdec_interop<'a>(matcher: i32) -> &'a str {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "windows")]
+pub fn match_hwdec_interop<'a>(matcher: i32) -> &'a str {
+    match matcher {
+        0 => "no",
+        1 | 2 => "auto-safe,auto-copy-safe",
+        _ => "auto-safe,auto-copy-safe",
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub fn match_hwdec_interop<'a>(matcher: i32) -> &'a str {
     match matcher {
         0 => "no",

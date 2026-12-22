@@ -13,4 +13,5 @@
 !/android/subprojects/gstreamer-full.wrap
 !/android/subprojects/packagefiles
 !/android/subprojects/packagefiles/**
+/windows/.gtk4-cache
 __pycache__/
