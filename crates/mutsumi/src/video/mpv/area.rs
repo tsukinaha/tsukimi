@@ -227,14 +227,10 @@ mod imp {
             }
 
             if let Some(texture) = self.current_texture.borrow().as_ref() {
-                // mpv renders into an OpenGL FBO with bottom-left origin; flip vertically
-                // into GSK's top-left coordinate space while keeping the cached texture
-                // untouched across 240Hz overlay/danmaku redraws.
-                snapshot.save();
-                snapshot.translate(&graphene::Point::new(0.0, height as f32));
-                snapshot.scale(1.0, -1.0);
+                // mpv renders top-down (flip_y = false) into an opaque R8G8B8X8 texture,
+                // so GSK can composite it directly without a flip transform node and
+                // enable full-screen opaque occlusion culling (no clear, no alpha blend).
                 snapshot.append_texture(texture, &rect);
-                snapshot.restore();
             } else {
                 snapshot.append_color(&RGBA::BLACK, &rect);
             }
@@ -277,7 +273,7 @@ mod imp {
                             slot.fbo.0.get() as i32,
                             width,
                             height,
-                            true,
+                            false,
                         );
                         let fence = gl.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0).ok();
                         gl.flush();
@@ -295,7 +291,7 @@ mod imp {
                 gdk::GLTextureBuilder::new()
                     .set_context(Some(gdk_gl_ctx))
                     .set_id(tex_id)
-                    .set_format(MemoryFormat::R8g8b8a8Premultiplied)
+                    .set_format(MemoryFormat::R8g8b8x8)
                     .set_width(width)
                     .set_height(height)
                     .set_sync(fence.map(|f| f.0 as *const libc::c_void))
