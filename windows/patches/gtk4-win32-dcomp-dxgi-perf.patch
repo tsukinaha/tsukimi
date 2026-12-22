@@ -1,6 +1,6 @@
 diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
---- gtk-orig/gdk/gdkframeclockidle.c	2026-12-22 14:19:33.587183423 +0800
-+++ gtk-patched/gdk/gdkframeclockidle.c	2026-12-22 14:46:21.283754119 +0800
+--- gtk-orig/gdk/gdkframeclockidle.c	2026-12-22 15:44:28.402031820 +0800
++++ gtk-patched/gdk/gdkframeclockidle.c	2026-12-22 15:44:35.722219434 +0800
 @@ -193,7 +193,18 @@
          {
            uint64_t now = g_get_monotonic_time_ns ();
@@ -22,8 +22,8 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
  
  G_GNUC_BEGIN_IGNORE_DEPRECATIONS
 diff -ruN gtk-orig/gdk/gdkglcontextprivate.h gtk-patched/gdk/gdkglcontextprivate.h
---- gtk-orig/gdk/gdkglcontextprivate.h	2026-12-22 14:43:26.156415673 +0800
-+++ gtk-patched/gdk/gdkglcontextprivate.h	2026-12-22 14:46:21.256754769 +0800
+--- gtk-orig/gdk/gdkglcontextprivate.h	2026-12-22 15:44:27.610027206 +0800
++++ gtk-patched/gdk/gdkglcontextprivate.h	2026-12-22 15:44:35.722430182 +0800
 @@ -92,6 +92,7 @@
                                                                   GdkGLContext          *other);
  
@@ -33,8 +33,8 @@ diff -ruN gtk-orig/gdk/gdkglcontextprivate.h gtk-patched/gdk/gdkglcontextprivate
  
  typedef struct {
 diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay-win32.c
---- gtk-orig/gdk/win32/gdkdisplay-win32.c	2026-12-22 14:45:24.075081261 +0800
-+++ gtk-patched/gdk/win32/gdkdisplay-win32.c	2026-12-22 14:46:21.318460459 +0800
+--- gtk-orig/gdk/win32/gdkdisplay-win32.c	2026-12-22 15:44:30.333042914 +0800
++++ gtk-patched/gdk/win32/gdkdisplay-win32.c	2026-12-22 15:44:35.722658362 +0800
 @@ -514,11 +514,7 @@
    const GUID my_IID_IDCompositionDevice = { 0xC37EA93A,0xE7AA,0x450D, { 0xB1,0x6F,0x97,0x46,0xCB,0x04,0x07,0xF3 } };
    IDXGIDevice *dxgi_device;
@@ -49,8 +49,8 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
    
    hr_warn (ID3D11Device_QueryInterface (self->d3d11_device, &IID_IDXGIDevice, (void **) &dxgi_device));
 diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.h gtk-patched/gdk/win32/gdkdisplay-win32.h
---- gtk-orig/gdk/win32/gdkdisplay-win32.h	2026-12-22 14:42:59.113852198 +0800
-+++ gtk-patched/gdk/win32/gdkdisplay-win32.h	2026-12-22 14:46:21.298328448 +0800
+--- gtk-orig/gdk/win32/gdkdisplay-win32.h	2026-12-22 15:44:29.248298523 +0800
++++ gtk-patched/gdk/win32/gdkdisplay-win32.h	2026-12-22 15:44:35.722858038 +0800
 @@ -177,6 +177,8 @@
    guint hasWglARBCreateContext : 1;
    guint hasWglARBPixelFormat : 1;
@@ -61,8 +61,8 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.h gtk-patched/gdk/win32/gdkdisplay
    struct {
      guint disallow_swap_exchange : 1;
 diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkglcontext-win32-wgl.c
---- gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c	2026-12-22 14:19:31.168841021 +0800
-+++ gtk-patched/gdk/win32/gdkglcontext-win32-wgl.c	2026-12-22 14:48:23.512629549 +0800
+--- gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c	2026-12-22 15:44:33.899062848 +0800
++++ gtk-patched/gdk/win32/gdkglcontext-win32-wgl.c	2026-12-22 15:45:35.926347264 +0800
 @@ -41,7 +41,18 @@
  #include <epoxy/wgl.h>
  
@@ -93,7 +93,7 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
  
    enum {
      SWAP_METHOD_UNDEFINED = 0,
-@@ -57,6 +71,22 @@
+@@ -57,6 +71,24 @@
    } swap_method;
  
    glAddSwapHintRectWIN_t ptr_glAddSwapHintRectWIN;
@@ -113,10 +113,12 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
 +  GLuint interop_gl_tex;
 +  guint interop_width;
 +  guint interop_height;
++  guint swapchain_width;
++  guint swapchain_height;
  };
  
  typedef struct _GdkWin32GLContextClass    GdkWin32GLContextWGLClass;
-@@ -69,6 +99,206 @@
+@@ -69,6 +101,218 @@
    return GetDC (display_win32->hwnd);
  }
  
@@ -195,6 +197,8 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
 +    }
 +
 +  gdk_win32_com_clear (&self->swap_chain);
++  self->swapchain_width = 0;
++  self->swapchain_height = 0;
 +  self->use_dxgi_interop = FALSE;
 +  self->dxgi_first_present = FALSE;
 +}
@@ -206,7 +210,6 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
 +{
 +  GdkWin32Display *display = GDK_WIN32_DISPLAY (gdk_draw_context_get_display (GDK_DRAW_CONTEXT (self)));
 +  ID3D11Device *d3d11_device = gdk_win32_display_get_d3d11_device (display);
-+  gboolean need_resize;
 +  GLenum status;
 +
 +  width = MAX (width, 1);
@@ -215,7 +218,9 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
 +  if (self->interop_fbo != 0 &&
 +      self->dx_object_handle != NULL &&
 +      self->interop_width == width &&
-+      self->interop_height == height)
++      self->interop_height == height &&
++      self->swapchain_width == width &&
++      self->swapchain_height == height)
 +    return TRUE;
 +
 +  if (!d3d11_device || !self->swap_chain || !gdk_win32_gl_context_wgl_load_dx_interop_procs (self))
@@ -231,12 +236,13 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
 +        }
 +    }
 +
-+  need_resize = (self->interop_width != 0 || self->interop_height != 0);
 +  gdk_win32_gl_context_wgl_destroy_dxgi_buffers (self, TRUE);
 +
-+  if (need_resize)
++  if (self->swapchain_width != width || self->swapchain_height != height)
 +    {
 +      ID3D11DeviceContext *d3d11_ctx = NULL;
++      HRESULT hr;
++
 +      ID3D11Device_GetImmediateContext (d3d11_device, &d3d11_ctx);
 +      if (d3d11_ctx)
 +        {
@@ -245,12 +251,20 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
 +          gdk_win32_com_clear (&d3d11_ctx);
 +        }
 +
-+      hr_warn (IDXGISwapChain3_ResizeBuffers (self->swap_chain,
-+                                              3,
-+                                              width,
-+                                              height,
-+                                              DXGI_FORMAT_B8G8R8A8_UNORM,
-+                                              0));
++      hr = IDXGISwapChain3_ResizeBuffers (self->swap_chain,
++                                          0,
++                                          width,
++                                          height,
++                                          DXGI_FORMAT_UNKNOWN,
++                                          0);
++      if (FAILED (hr))
++        {
++          hr_warn (hr);
++          return FALSE;
++        }
++
++      self->swapchain_width = width;
++      self->swapchain_height = height;
 +      self->dxgi_first_present = TRUE;
 +    }
 +
@@ -323,7 +337,7 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
  static void
  gdk_win32_gl_context_wgl_dispose (GObject *gobject)
  {
-@@ -76,6 +306,17 @@
+@@ -76,6 +320,17 @@
  
    if (context_wgl->wgl_context != NULL)
      {
@@ -341,7 +355,7 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
        if (gdk_win32_private_wglGetCurrentContext () == context_wgl->wgl_context)
          gdk_win32_private_wglMakeCurrent (NULL, NULL);
  
-@@ -83,11 +324,57 @@
+@@ -83,11 +338,57 @@
  
        g_clear_pointer (&context_wgl->wgl_context, gdk_win32_private_wglDeleteContext);
      }
@@ -399,7 +413,7 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
  gdk_win32_gl_context_wgl_end_frame (GdkDrawContext *draw_context,
                                      gpointer        context_data,
                                      cairo_region_t *painted)
-@@ -101,6 +388,93 @@
+@@ -101,6 +402,44 @@
  
    gdk_profiler_add_mark (GDK_PROFILER_CURRENT_TIME, 0, "win32", "swap buffers");
  
@@ -421,68 +435,19 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
 +      ID3D11Device_GetImmediateContext (d3d11_device, &d3d11_ctx);
 +      if (d3d11_ctx &&
 +          SUCCEEDED (IDXGISwapChain3_GetBuffer (context_wgl->swap_chain,
-+                                                IDXGISwapChain3_GetCurrentBackBufferIndex (context_wgl->swap_chain),
++                                                0,
 +                                                &IID_ID3D11Texture2D,
 +                                                (void **) &backbuffer)))
 +        {
++          DXGI_PRESENT_PARAMETERS params = { 0 };
++
 +          ID3D11DeviceContext_CopyResource (d3d11_ctx,
 +                                            (ID3D11Resource *) backbuffer,
 +                                            (ID3D11Resource *) context_wgl->interop_texture);
++          gdk_win32_com_clear (&backbuffer);
 +
-+          if (!context_wgl->dxgi_first_present && painted != NULL)
-+            {
-+              int n_rects = cairo_region_num_rectangles (painted);
-+              if (n_rects > 0 && n_rects <= 32)
-+                {
-+                  RECT rects[32];
-+                  int n_valid = 0;
-+                  int w = (int) context_wgl->interop_width;
-+                  int h = (int) context_wgl->interop_height;
-+
-+                  for (int i = 0; i < n_rects; i++)
-+                    {
-+                      cairo_rectangle_int_t crect;
-+                      cairo_region_get_rectangle (painted, i, &crect);
-+                      LONG left = CLAMP (crect.x, 0, w);
-+                      LONG top = CLAMP (crect.y, 0, h);
-+                      LONG right = CLAMP (crect.x + crect.width, 0, w);
-+                      LONG bottom = CLAMP (crect.y + crect.height, 0, h);
-+                      if (right > left && bottom > top)
-+                        {
-+                          rects[n_valid].left = left;
-+                          rects[n_valid].top = top;
-+                          rects[n_valid].right = right;
-+                          rects[n_valid].bottom = bottom;
-+                          n_valid++;
-+                        }
-+                    }
-+
-+                  if (n_valid > 0)
-+                    {
-+                      DXGI_PRESENT_PARAMETERS params = {
-+                        .DirtyRectsCount = (UINT) n_valid,
-+                        .pDirtyRects = rects,
-+                      };
-+                      hr_warn (IDXGISwapChain3_Present1 (context_wgl->swap_chain, 0, 0, &params));
-+                    }
-+                  else
-+                    {
-+                      DXGI_PRESENT_PARAMETERS params = { 0 };
-+                      hr_warn (IDXGISwapChain3_Present1 (context_wgl->swap_chain, 0, 0, &params));
-+                    }
-+                }
-+              else
-+                {
-+                  DXGI_PRESENT_PARAMETERS params = { 0 };
-+                  hr_warn (IDXGISwapChain3_Present1 (context_wgl->swap_chain, 0, 0, &params));
-+                }
-+            }
-+          else
-+            {
-+              DXGI_PRESENT_PARAMETERS params = { 0 };
-+              hr_warn (IDXGISwapChain3_Present1 (context_wgl->swap_chain, 0, 0, &params));
-+              context_wgl->dxgi_first_present = FALSE;
-+            }
++          hr_warn (IDXGISwapChain3_Present1 (context_wgl->swap_chain, 0, 0, &params));
++          context_wgl->dxgi_first_present = FALSE;
 +        }
 +
 +      gdk_win32_com_clear (&backbuffer);
@@ -493,7 +458,7 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
    /* context->old_updated_area[0] contains this frame's updated region
     * (what actually changed since the previous frame) */
    if (context_wgl->ptr_glAddSwapHintRectWIN &&
-@@ -137,6 +511,14 @@
+@@ -137,6 +476,14 @@
  {
    GdkWin32GLContextWGL *self = GDK_WIN32_GL_CONTEXT_WGL (gl_context);
  
@@ -508,7 +473,7 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
    if (!self->double_buffered ||
        self->swap_method == SWAP_METHOD_COPY)
      {
-@@ -327,7 +709,8 @@
+@@ -327,7 +674,8 @@
  
    attribs_commit (&attribs);
  
@@ -518,7 +483,7 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
  
    attribs_add_static_array (&attribs, attribs_ancillary_buffers);
  
-@@ -558,6 +941,29 @@
+@@ -558,6 +906,29 @@
          epoxy_has_wgl_extension (hdc, "WGL_ARB_pixel_format");
        display_win32->hasGlWINSwapHint =
          epoxy_has_gl_extension ("GL_WIN_swap_hint");
@@ -548,7 +513,7 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
  
        display_win32->wgl_quirks.disallow_swap_exchange = check_vendor_is_nvidia ();
        
-@@ -977,6 +1383,14 @@
+@@ -977,6 +1348,14 @@
            context_wgl->ptr_glAddSwapHintRectWIN = (glAddSwapHintRectWIN_t)
              wglGetProcAddress ("glAddSwapHintRectWIN");
          }
@@ -563,7 +528,7 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
      }
  
    if (context_wgl->swap_method == SWAP_METHOD_UNDEFINED)
-@@ -1035,11 +1449,59 @@
+@@ -1035,11 +1414,59 @@
    gdk_win32_gl_context_wgl_make_current (GDK_GL_CONTEXT (self), FALSE);
  }
  
@@ -623,7 +588,7 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
    GDK_DRAW_CONTEXT_CLASS (gdk_win32_gl_context_wgl_parent_class)->surface_detach (context);
      
    gdk_win32_gl_context_wgl_maybe_remake_current (self);
-@@ -1052,6 +1514,59 @@
+@@ -1052,6 +1479,61 @@
    GdkWin32GLContextWGL *self = GDK_WIN32_GL_CONTEXT_WGL (context);
    GdkWin32GLContext *win32_context = GDK_WIN32_GL_CONTEXT (context);
    GdkWin32Display *win32_display = GDK_WIN32_DISPLAY (gdk_draw_context_get_display (context));
@@ -660,7 +625,7 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
 +                                                            .BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
 +                                                            .BufferCount = 3,
 +                                                            .Scaling = DXGI_SCALING_STRETCH,
-+                                                            .SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
++                                                            .SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD,
 +                                                            .AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED,
 +                                                            .Flags = 0,
 +                                                        }),
@@ -673,6 +638,8 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
 +          if (SUCCEEDED (hr) && self->swap_chain != NULL)
 +            {
 +              gdk_win32_surface_set_dcomp_content (GDK_WIN32_SURFACE (surface), (IUnknown *) self->swap_chain);
++              self->swapchain_width = width;
++              self->swapchain_height = height;
 +              self->use_dxgi_interop = TRUE;
 +              self->dxgi_first_present = TRUE;
 +              return TRUE;
@@ -683,7 +650,7 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
  
    if (!GDK_DRAW_CONTEXT_CLASS (gdk_win32_gl_context_wgl_parent_class)->surface_attach (context, error))
      return FALSE;
-@@ -1085,10 +1600,14 @@
+@@ -1085,10 +1567,14 @@
    context_class->clear_current = gdk_win32_gl_context_wgl_clear_current;
    context_class->is_current = gdk_win32_gl_context_wgl_is_current;
    context_class->get_damage = gdk_win32_gl_context_wgl_get_damage;
@@ -699,8 +666,8 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkg
    gobject_class->dispose = gdk_win32_gl_context_wgl_dispose;
  }
 diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32.c gtk-patched/gdk/win32/gdkglcontext-win32.c
---- gtk-orig/gdk/win32/gdkglcontext-win32.c	2026-12-22 14:19:29.174942301 +0800
-+++ gtk-patched/gdk/win32/gdkglcontext-win32.c	2026-12-22 14:46:42.799229752 +0800
+--- gtk-orig/gdk/win32/gdkglcontext-win32.c	2026-12-22 15:44:33.042058122 +0800
++++ gtk-patched/gdk/win32/gdkglcontext-win32.c	2026-12-22 15:44:35.723368290 +0800
 @@ -104,6 +104,7 @@
      }
    
@@ -726,8 +693,8 @@ diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32.c gtk-patched/gdk/win32/gdkglcon
  }
  
 diff -ruN gtk-orig/gdk/win32/gdkprivate-win32.h gtk-patched/gdk/win32/gdkprivate-win32.h
---- gtk-orig/gdk/win32/gdkprivate-win32.h	2026-12-22 14:45:24.869063580 +0800
-+++ gtk-patched/gdk/win32/gdkprivate-win32.h	2026-12-22 14:46:21.331752963 +0800
+--- gtk-orig/gdk/win32/gdkprivate-win32.h	2026-12-22 15:44:31.123047392 +0800
++++ gtk-patched/gdk/win32/gdkprivate-win32.h	2026-12-22 15:44:35.723502794 +0800
 @@ -74,6 +74,7 @@
  BOOL _gdk_win32_get_cursor_pos (GdkDisplay *display,
                                  LPPOINT     lpPoint);
@@ -737,8 +704,8 @@ diff -ruN gtk-orig/gdk/win32/gdkprivate-win32.h gtk-patched/gdk/win32/gdkprivate
  
  void _gdk_win32_dnd_exit (void);
 diff -ruN gtk-orig/gdk/win32/gdksurface-win32.c gtk-patched/gdk/win32/gdksurface-win32.c
---- gtk-orig/gdk/win32/gdksurface-win32.c	2026-12-22 14:19:32.836077124 +0800
-+++ gtk-patched/gdk/win32/gdksurface-win32.c	2026-12-22 14:46:42.782230171 +0800
+--- gtk-orig/gdk/win32/gdksurface-win32.c	2026-12-22 15:44:32.095052852 +0800
++++ gtk-patched/gdk/win32/gdksurface-win32.c	2026-12-22 15:44:35.723804703 +0800
 @@ -66,7 +66,7 @@
  static void gdk_win32_push_modal_surface        (GdkSurface *surface);
  static void gdk_win32_remove_modal_surface      (GdkSurface *surface);
@@ -877,8 +844,8 @@ diff -ruN gtk-orig/gdk/win32/gdksurface-win32.c gtk-patched/gdk/win32/gdksurface
    else if (G_OBJECT_TYPE (impl) == GDK_TYPE_WIN32_POPUP)
      {
 diff -ruN gtk-orig/gdk/win32/gdkvulkancontext-win32.c gtk-patched/gdk/win32/gdkvulkancontext-win32.c
---- gtk-orig/gdk/win32/gdkvulkancontext-win32.c	2026-12-22 14:19:31.903901675 +0800
-+++ gtk-patched/gdk/win32/gdkvulkancontext-win32.c	2026-12-22 14:46:42.813229407 +0800
+--- gtk-orig/gdk/win32/gdkvulkancontext-win32.c	2026-12-22 15:44:34.988205581 +0800
++++ gtk-patched/gdk/win32/gdkvulkancontext-win32.c	2026-12-22 15:44:35.724110981 +0800
 @@ -126,6 +126,7 @@
      }
    
@@ -888,8 +855,8 @@ diff -ruN gtk-orig/gdk/win32/gdkvulkancontext-win32.c gtk-patched/gdk/win32/gdkv
    if (!GDK_DRAW_CONTEXT_CLASS (gdk_win32_vulkan_context_parent_class)->surface_attach (context, error))
      {
 diff -ruN gtk-orig/gsk/gpu/gskglimage.c gtk-patched/gsk/gpu/gskglimage.c
---- gtk-orig/gsk/gpu/gskglimage.c	2026-12-22 14:26:07.502454332 +0800
-+++ gtk-patched/gsk/gpu/gskglimage.c	2026-12-22 14:46:21.270754432 +0800
+--- gtk-orig/gsk/gpu/gskglimage.c	2026-12-22 15:44:35.710072713 +0800
++++ gtk-patched/gsk/gpu/gskglimage.c	2026-12-22 15:44:35.724221890 +0800
 @@ -21,6 +21,7 @@
    GLenum gl_type[3];
  
