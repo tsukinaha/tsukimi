@@ -74,9 +74,9 @@ MSYS2_ARG_CONV_EXCL="--prefix=" meson setup "$BUILD_DIR" "$SRC_DIR" \
 
 echo "build-patched-gtk4: compiling libgtk-4-1.dll"
 BUILD_LOG="${WORK_DIR}/ninja.log"
-if ! ninja -C "$BUILD_DIR" gtk/libgtk-4-1.dll >"$BUILD_LOG" 2>&1; then
-    tail -n 120 "$BUILD_LOG"
-    ERR_LINE="$(grep -E 'error:|FAILED:' "$BUILD_LOG" | head -n 6 | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
+if ! ninja -k 20 -C "$BUILD_DIR" gtk/libgtk-4-1.dll >"$BUILD_LOG" 2>&1; then
+    tail -n 160 "$BUILD_LOG"
+    ERR_LINE="$(grep -E 'error:|FAILED:' "$BUILD_LOG" | head -n 12 | tr '\n' ' ' | sed 's/%/%25/g; s/\r/%0D/g')"
     echo "::error title=gtk4-compile::${ERR_LINE:-ninja failed}"
     exit 1
 fi

@@ -183,8 +183,8 @@ diff -ruN gtk-d3d12-orig/gdk/meson.build gtk-d3d12-patched/gdk/meson.build
    'gdkdevicetool.c',
 diff -ruN gtk-d3d12-orig/gdk/win32/gdkd3d12context.c gtk-d3d12-patched/gdk/win32/gdkd3d12context.c
 --- gtk-d3d12-orig/gdk/win32/gdkd3d12context.c	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gdk/win32/gdkd3d12context.c	2026-12-22 17:42:55.931444912 +0800
-@@ -0,0 +1,412 @@
++++ gtk-d3d12-patched/gdk/win32/gdkd3d12context.c	2026-12-22 18:05:49.510414246 +0800
+@@ -0,0 +1,420 @@
 +/* GDK - The GIMP Drawing Kit
 + *
 + * Copyright © 2025  Benjamin Otte
@@ -263,14 +263,18 @@ diff -ruN gtk-d3d12-orig/gdk/win32/gdkd3d12context.c gtk-d3d12-patched/gdk/win32
 +  if (self->swap_chain &&
 +      (self->swapchain_width != width || self->swapchain_height != height))
 +    {
++      HRESULT hr;
++
 +      gdk_damage_tracker_reset (&self->damage_tracker);
 +      g_signal_emit (self, signals[RELEASE_BUFFERS], 0);
-+      if (SUCCEEDED (hr_warn (IDXGISwapChain3_ResizeBuffers (self->swap_chain,
-+                                                             SWAP_CHAIN_BUFFER_COUNT,
-+                                                             width,
-+                                                             height,
-+                                                             DXGI_FORMAT_R8G8B8A8_UNORM,
-+                                                             0))))
++      hr = IDXGISwapChain3_ResizeBuffers (self->swap_chain,
++                                          SWAP_CHAIN_BUFFER_COUNT,
++                                          width,
++                                          height,
++                                          DXGI_FORMAT_R8G8B8A8_UNORM,
++                                          0);
++      hr_warn (hr);
++      if (SUCCEEDED (hr))
 +        {
 +          self->swapchain_width = width;
 +          self->swapchain_height = height;
@@ -496,17 +500,21 @@ diff -ruN gtk-d3d12-orig/gdk/win32/gdkd3d12context.c gtk-d3d12-patched/gdk/win32
 +  width = MAX (width, 1);
 +  height = MAX (height, 1);
 +
-+  if (SUCCEEDED (hr_warn (IDXGISwapChain3_ResizeBuffers (self->swap_chain,
-+                                                         SWAP_CHAIN_BUFFER_COUNT,
-+                                                         width,
-+                                                         height,
-+                                                         DXGI_FORMAT_R8G8B8A8_UNORM,
-+                                                         0))))
-+    {
-+      self->swapchain_width = width;
-+      self->swapchain_height = height;
-+      self->first_present = TRUE;
-+    }
++  {
++    HRESULT hr = IDXGISwapChain3_ResizeBuffers (self->swap_chain,
++                                                SWAP_CHAIN_BUFFER_COUNT,
++                                                width,
++                                                height,
++                                                DXGI_FORMAT_R8G8B8A8_UNORM,
++                                                0);
++    hr_warn (hr);
++    if (SUCCEEDED (hr))
++      {
++        self->swapchain_width = width;
++        self->swapchain_height = height;
++        self->first_present = TRUE;
++      }
++  }
 +}
 +
 +static void
