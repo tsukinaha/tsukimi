@@ -316,15 +316,10 @@ impl Danmakw {
         };
 
         let mut renderer = imp.renderer.borrow_mut();
-        let had_visible = renderer.has_visible_danmaku();
         self.sync_gpu(&mut renderer);
         renderer.update(&self.pango_context(), width, time);
-        let has_visible = renderer.has_visible_danmaku();
-        drop(renderer);
 
-        if had_visible || has_visible {
-            self.queue_draw();
-        }
+        self.queue_draw();
         glib::ControlFlow::Continue
     }
 }

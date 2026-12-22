@@ -756,8 +756,8 @@ diff -ruN gtk-d3d12-orig/gsk/gen-gsk-gresources-xml.py gtk-d3d12-patched/gsk/gen
  </gresources>'''
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c gtk-d3d12-patched/gsk/gpu/gskd3d12buffer.c
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12buffer.c	2026-12-22 19:39:15.557655775 +0800
-@@ -0,0 +1,192 @@
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12buffer.c	2026-12-22 19:58:27.606434852 +0800
+@@ -0,0 +1,208 @@
 +#include "config.h"
 +
 +#include "gskd3d12bufferprivate.h"
@@ -771,6 +771,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c gtk-d3d12-patched/gsk/gpu/gskd
 +  GskGpuBuffer parent_instance;
 +
 +  ID3D12Resource *d3d12_resource;
++  guchar *mapped_data;
 +  gboolean is_readback;
 +};
 +
@@ -780,6 +781,12 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c gtk-d3d12-patched/gsk/gpu/gskd
 +gsk_d3d12_buffer_finalize (GObject *object)
 +{
 +  GskD3d12Buffer *self = GSK_D3D12_BUFFER (object);
++
++  if (self->d3d12_resource != NULL && self->mapped_data != NULL)
++    {
++      ID3D12Resource_Unmap (self->d3d12_resource, 0, NULL);
++      self->mapped_data = NULL;
++    }
 +
 +  gdk_win32_com_clear (&self->d3d12_resource);
 +
@@ -792,6 +799,9 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c gtk-d3d12-patched/gsk/gpu/gskd
 +  GskD3d12Buffer *self = GSK_D3D12_BUFFER (buffer);
 +  guchar *data = NULL;
 +  D3D12_RANGE range;
++
++  if (!self->is_readback && self->mapped_data != NULL)
++    return self->mapped_data;
 +
 +  if (self->is_readback)
 +    {
@@ -808,6 +818,9 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c gtk-d3d12-patched/gsk/gpu/gskd
 +                               0,
 +                               &range,
 +                               (void **) &data));
++  if (!self->is_readback)
++    self->mapped_data = data;
++
 +  return data;
 +}
 +
@@ -817,6 +830,9 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c gtk-d3d12-patched/gsk/gpu/gskd
 +{
 +  GskD3d12Buffer *self = GSK_D3D12_BUFFER (buffer);
 +  D3D12_RANGE range;
++
++  if (!self->is_readback && self->mapped_data != NULL)
++    return;
 +
 +  if (self->is_readback)
 +    {
@@ -886,7 +902,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12buffer.c gtk-d3d12-patched/gsk/gpu/gskd
 +                                                     .CreationNodeMask = 1,
 +                                                     .VisibleNodeMask = 1,
 +                                                 }),
-+                                                 D3D12_HEAP_FLAG_NONE,
++                                                 gsk_d3d12_device_get_default_heap_flags (device),
 +                                                 (&(D3D12_RESOURCE_DESC) {
 +                                                     .Dimension = D3D12_RESOURCE_DIMENSION_BUFFER,
 +                                                     .Width = size,
@@ -981,8 +997,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12bufferprivate.h gtk-d3d12-patched/gsk/g
 +G_END_DECLS
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd3d12device.c
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12device.c	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12device.c	2026-12-22 19:40:25.686477211 +0800
-@@ -0,0 +1,1477 @@
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12device.c	2026-12-22 19:59:36.138696784 +0800
+@@ -0,0 +1,1619 @@
 +#include "config.h"
 +
 +#include "gskd3d12deviceprivate.h"
@@ -1004,9 +1020,10 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +#include <epoxy/gl.h>
 +#include <epoxy/wgl.h>
 +
-+#define GSK_D3D12_SRV_WORDS 64
-+#define GSK_D3D12_SRV_SLOTS (GSK_D3D12_SRV_WORDS * 64) /* 4096 3-plane slots = 12288 descriptors */
++#define GSK_D3D12_SRV_WORDS 128
++#define GSK_D3D12_SRV_SLOTS (GSK_D3D12_SRV_WORDS * 64) /* 8192 3-plane slots = 24576 descriptors */
 +#define GSK_D3D12_GL_INTEROP_SLOTS 4
++#define GSK_D3D12_OFFSCREEN_POOL_MAX 32
 +
 +typedef HANDLE (WINAPI *gsk_wglDXOpenDeviceNV_t) (void *);
 +typedef BOOL   (WINAPI *gsk_wglDXCloseDeviceNV_t) (HANDLE);
@@ -1029,6 +1046,20 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +  ID3D12Resource *d3d12_res;
 +  HANDLE dx_obj_handle;
 +  GLuint gl_tex;
++};
++
++typedef struct _GskD3d12OffscreenEntry GskD3d12OffscreenEntry;
++struct _GskD3d12OffscreenEntry
++{
++  gsize width;
++  gsize height;
++  DXGI_FORMAT dxgi_format;
++  guint swizzle;
++  ID3D12Resource *resource;
++  D3D12_RESOURCE_STATES state;
++  D3D12_CPU_DESCRIPTOR_HANDLE rtv;
++  D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu[3];
++  D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu[3];
 +};
 +
 +typedef struct _DescriptorHeap DescriptorHeap;
@@ -1056,12 +1087,23 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +
 +  ID3D12RootSignature *root_signature;
 +  ID3D12DescriptorHeap *sampler_heap;
++  D3D12_GPU_DESCRIPTOR_HANDLE sampler_gpu_start;
++  SIZE_T sampler_increment;
 +
 +  ID3D12DescriptorHeap *srv_heap;
++  D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu_start;
++  D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu_start;
++  SIZE_T srv_increment;
 +  guint64 srv_free_mask[GSK_D3D12_SRV_WORDS];
++  gsize srv_alloc_hint;
 +
 +  GHashTable *pipeline_cache;
 +  DescriptorHeaps rtv_heaps;
++  SIZE_T rtv_increment;
++  D3D12_HEAP_FLAGS default_heap_flags;
++
++  GskD3d12OffscreenEntry offscreen_pool[GSK_D3D12_OFFSCREEN_POOL_MAX];
++  gsize offscreen_pool_len;
 +
 +  /* Zero-copy WGL_NV_DX_interop2 -> D3D11 -> D3D12 bridge for GtkGLArea / GdkGLTexture */
 +  gsk_wglDXOpenDeviceNV_t ptr_wglDXOpenDeviceNV;
@@ -1455,15 +1497,11 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +{
 +  GskD3d12Device *self = GSK_D3D12_DEVICE (device);
 +
-+  return gsk_d3d12_image_new (self,
-+                              format,
-+                              FALSE,
-+                              is_srgb ? GSK_GPU_CONVERSION_SRGB : GSK_GPU_CONVERSION_NONE,
-+                              width,
-+                              height,
-+                              D3D12_RESOURCE_STATE_RENDER_TARGET,
-+                              0,
-+                              D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
++  return gsk_d3d12_image_new_offscreen (self,
++                                        format,
++                                        is_srgb ? GSK_GPU_CONVERSION_SRGB : GSK_GPU_CONVERSION_NONE,
++                                        width,
++                                        height);
 +}
 +
 +static GskGpuImage *
@@ -1480,7 +1518,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +                              width,
 +                              height,
 +                              D3D12_RESOURCE_STATE_RENDER_TARGET,
-+                              0,
++                              self->default_heap_flags,
 +                              D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
 +}
 +
@@ -1504,7 +1542,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +                              width,
 +                              height,
 +                              D3D12_RESOURCE_STATE_COPY_DEST,
-+                              0,
++                              self->default_heap_flags,
 +                              0);
 +}
 +
@@ -1523,8 +1561,106 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +                              width,
 +                              height,
 +                              D3D12_RESOURCE_STATE_RENDER_TARGET,
-+                              D3D12_HEAP_FLAG_NONE,
++                              self->default_heap_flags,
 +                              D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
++}
++
++static void
++gsk_d3d12_offscreen_entry_clear (GskD3d12Device         *self,
++                                 GskD3d12OffscreenEntry *entry)
++{
++  if (entry->rtv.ptr != 0)
++    gsk_d3d12_device_free_rtv (self, &entry->rtv);
++  if (entry->srv_cpu[0].ptr != 0)
++    gsk_d3d12_device_free_srv (self, entry->srv_cpu);
++  gdk_win32_com_clear (&entry->resource);
++  memset (entry, 0, sizeof (*entry));
++}
++
++gboolean
++gsk_d3d12_device_take_offscreen (GskD3d12Device              *self,
++                                 gsize                        width,
++                                 gsize                        height,
++                                 DXGI_FORMAT                  dxgi_format,
++                                 guint                        swizzle,
++                                 ID3D12Resource             **out_resource,
++                                 D3D12_RESOURCE_STATES       *out_state,
++                                 D3D12_CPU_DESCRIPTOR_HANDLE *out_rtv,
++                                 D3D12_CPU_DESCRIPTOR_HANDLE  out_srv_cpu[3],
++                                 D3D12_GPU_DESCRIPTOR_HANDLE  out_srv_gpu[3])
++{
++  gsize i;
++
++  for (i = self->offscreen_pool_len; i > 0; i--)
++    {
++      GskD3d12OffscreenEntry *entry = &self->offscreen_pool[i - 1];
++      if (entry->width == width &&
++          entry->height == height &&
++          entry->dxgi_format == dxgi_format &&
++          entry->swizzle == swizzle &&
++          entry->resource != NULL)
++        {
++          *out_resource = entry->resource;
++          *out_state = entry->state;
++          *out_rtv = entry->rtv;
++          memcpy (out_srv_cpu, entry->srv_cpu, sizeof (entry->srv_cpu));
++          memcpy (out_srv_gpu, entry->srv_gpu, sizeof (entry->srv_gpu));
++
++          if (i < self->offscreen_pool_len)
++            {
++              memmove (entry,
++                       entry + 1,
++                       (self->offscreen_pool_len - i) * sizeof (*entry));
++            }
++          self->offscreen_pool_len--;
++          return TRUE;
++        }
++    }
++
++  return FALSE;
++}
++
++gboolean
++gsk_d3d12_device_recycle_offscreen (GskD3d12Device                    *self,
++                                    gsize                              width,
++                                    gsize                              height,
++                                    DXGI_FORMAT                        dxgi_format,
++                                    guint                              swizzle,
++                                    ID3D12Resource                    *resource,
++                                    D3D12_RESOURCE_STATES              state,
++                                    D3D12_CPU_DESCRIPTOR_HANDLE        rtv,
++                                    const D3D12_CPU_DESCRIPTOR_HANDLE  srv_cpu[3],
++                                    const D3D12_GPU_DESCRIPTOR_HANDLE  srv_gpu[3])
++{
++  GskD3d12OffscreenEntry *entry;
++
++  if (resource == NULL || self->device == NULL)
++    return FALSE;
++
++  /* Avoid hoarding gigantic transient textures in the pool */
++  if (width * height > 2048 * 2048)
++    return FALSE;
++
++  if (self->offscreen_pool_len >= GSK_D3D12_OFFSCREEN_POOL_MAX)
++    {
++      gsk_d3d12_offscreen_entry_clear (self, &self->offscreen_pool[0]);
++      memmove (&self->offscreen_pool[0],
++               &self->offscreen_pool[1],
++               (GSK_D3D12_OFFSCREEN_POOL_MAX - 1) * sizeof (GskD3d12OffscreenEntry));
++      self->offscreen_pool_len = GSK_D3D12_OFFSCREEN_POOL_MAX - 1;
++    }
++
++  entry = &self->offscreen_pool[self->offscreen_pool_len++];
++  entry->width = width;
++  entry->height = height;
++  entry->dxgi_format = dxgi_format;
++  entry->swizzle = swizzle;
++  entry->resource = resource;
++  entry->state = state;
++  entry->rtv = rtv;
++  memcpy (entry->srv_cpu, srv_cpu, sizeof (entry->srv_cpu));
++  memcpy (entry->srv_gpu, srv_gpu, sizeof (entry->srv_gpu));
++  return TRUE;
 +}
 +
 +static void
@@ -1541,6 +1677,10 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +  gsize i;
 +
 +  gsk_d3d12_gl_interop_cleanup (self);
++
++  for (i = 0; i < self->offscreen_pool_len; i++)
++    gsk_d3d12_offscreen_entry_clear (self, &self->offscreen_pool[i]);
++  self->offscreen_pool_len = 0;
 +
 +  display = gsk_gpu_device_get_display (device);
 +  g_object_steal_data (G_OBJECT (display), "-gsk-d3d12-device");
@@ -1596,8 +1736,22 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +gsk_d3d12_device_setup (GskD3d12Device *self,
 +                        GdkDisplay     *display)
 +{
++  D3D12_FEATURE_DATA_D3D12_OPTIONS7 options7;
++
 +  self->device = gdk_win32_display_get_d3d12_device (GDK_WIN32_DISPLAY (display));
 +  ID3D12Device_AddRef (self->device);
++
++  self->rtv_increment = ID3D12Device_GetDescriptorHandleIncrementSize (self->device, D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
++  self->srv_increment = ID3D12Device_GetDescriptorHandleIncrementSize (self->device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
++  self->sampler_increment = ID3D12Device_GetDescriptorHandleIncrementSize (self->device, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
++
++  if (SUCCEEDED (ID3D12Device_CheckFeatureSupport (self->device,
++                                                   D3D12_FEATURE_D3D12_OPTIONS7,
++                                                   &options7,
++                                                   sizeof (options7))))
++    self->default_heap_flags = D3D12_HEAP_FLAG_CREATE_NOT_ZEROED;
++  else
++    self->default_heap_flags = D3D12_HEAP_FLAG_NONE;
 +
 +  gsk_gpu_device_setup (GSK_GPU_DEVICE (self),
 +                        display,
@@ -1698,7 +1852,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +                                              (void **) &self->sampler_heap));
 +
 +  ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart (self->sampler_heap, &descriptor);
-+  size = ID3D12Device_GetDescriptorHandleIncrementSize (self->device, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
++  ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart (self->sampler_heap, &self->sampler_gpu_start);
++  size = self->sampler_increment;
 +
 +  for (i = 0; i < GSK_GPU_SAMPLER_N_SAMPLERS; i++)
 +    {
@@ -1724,6 +1879,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +                                              }),
 +                                              &IID_ID3D12DescriptorHeap,
 +                                              (void **) &self->srv_heap));
++  ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart (self->srv_heap, &self->srv_cpu_start);
++  ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart (self->srv_heap, &self->srv_gpu_start);
 +}
 +
 +static void
@@ -1889,6 +2046,12 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +  g_object_set_data (G_OBJECT (display), "-gsk-d3d12-device", self);
 +
 +  return GSK_GPU_DEVICE (self);
++}
++
++D3D12_HEAP_FLAGS
++gsk_d3d12_device_get_default_heap_flags (GskD3d12Device *self)
++{
++  return self->default_heap_flags;
 +}
 +
 +ID3D12Device *
@@ -2304,9 +2467,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +                              GskGpuSampler                sampler,
 +                              D3D12_GPU_DESCRIPTOR_HANDLE *out_gpu_handle)
 +{
-+  ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart (self->sampler_heap, out_gpu_handle);
-+
-+  out_gpu_handle->ptr += 3 * sampler * ID3D12Device_GetDescriptorHandleIncrementSize (self->device, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
++  out_gpu_handle->ptr = self->sampler_gpu_start.ptr + 3 * sampler * self->sampler_increment;
 +}
 +
 +static inline int
@@ -2361,7 +2522,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +  heap->free_mask &= ~(((guint64) 1U) << pos);
 +
 +  ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart (heap->heap, out_descriptor);
-+  out_descriptor->ptr += pos * ID3D12Device_GetDescriptorHandleIncrementSize (self->device, D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
++  out_descriptor->ptr += pos * self->rtv_increment;
 +}
 +
 +void
@@ -2371,7 +2532,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +  DescriptorHeap *heap;
 +  gsize i, size;
 +
-+  size = ID3D12Device_GetDescriptorHandleIncrementSize (self->device, D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
++  size = self->rtv_increment;
 +
 +  for (i = 0; i < descriptor_heaps_get_size (&self->rtv_heaps); i++)
 +    {
@@ -2407,18 +2568,18 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +                            D3D12_CPU_DESCRIPTOR_HANDLE  out_cpu[3],
 +                            D3D12_GPU_DESCRIPTOR_HANDLE  out_gpu[3])
 +{
-+  D3D12_CPU_DESCRIPTOR_HANDLE cpu_start;
-+  D3D12_GPU_DESCRIPTOR_HANDLE gpu_start;
-+  SIZE_T size;
-+  gsize word, slot;
++  SIZE_T size = self->srv_increment;
++  gsize i, word = GSK_D3D12_SRV_WORDS, slot;
 +  int bit;
 +
-+  size = ID3D12Device_GetDescriptorHandleIncrementSize (self->device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-+
-+  for (word = 0; word < GSK_D3D12_SRV_WORDS; word++)
++  for (i = 0; i < GSK_D3D12_SRV_WORDS; i++)
 +    {
-+      if (self->srv_free_mask[word] != 0)
-+        break;
++      gsize w = (self->srv_alloc_hint + i) % GSK_D3D12_SRV_WORDS;
++      if (self->srv_free_mask[w] != 0)
++        {
++          word = w;
++          break;
++        }
 +    }
 +
 +  g_assert (word < GSK_D3D12_SRV_WORDS);
@@ -2426,44 +2587,41 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12device.c gtk-d3d12-patched/gsk/gpu/gskd
 +  bit = my_bit_nth_lsf (self->srv_free_mask[word], -1);
 +  g_assert (bit >= 0);
 +  self->srv_free_mask[word] &= ~(((guint64) 1U) << bit);
++  self->srv_alloc_hint = word;
 +  slot = word * 64 + (gsize) bit;
 +
-+  ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart (self->srv_heap, &cpu_start);
-+  ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart (self->srv_heap, &gpu_start);
++  out_cpu[0].ptr = self->srv_cpu_start.ptr + (3 * slot + 0) * size;
++  out_cpu[1].ptr = self->srv_cpu_start.ptr + (3 * slot + 1) * size;
++  out_cpu[2].ptr = self->srv_cpu_start.ptr + (3 * slot + 2) * size;
 +
-+  out_cpu[0].ptr = cpu_start.ptr + (3 * slot + 0) * size;
-+  out_cpu[1].ptr = cpu_start.ptr + (3 * slot + 1) * size;
-+  out_cpu[2].ptr = cpu_start.ptr + (3 * slot + 2) * size;
-+
-+  out_gpu[0].ptr = gpu_start.ptr + (3 * slot + 0) * size;
-+  out_gpu[1].ptr = gpu_start.ptr + (3 * slot + 1) * size;
-+  out_gpu[2].ptr = gpu_start.ptr + (3 * slot + 2) * size;
++  out_gpu[0].ptr = self->srv_gpu_start.ptr + (3 * slot + 0) * size;
++  out_gpu[1].ptr = self->srv_gpu_start.ptr + (3 * slot + 1) * size;
++  out_gpu[2].ptr = self->srv_gpu_start.ptr + (3 * slot + 2) * size;
 +}
 +
 +void
 +gsk_d3d12_device_free_srv (GskD3d12Device              *self,
 +                           D3D12_CPU_DESCRIPTOR_HANDLE  descriptor[3])
 +{
-+  D3D12_CPU_DESCRIPTOR_HANDLE start;
-+  SIZE_T size, slot;
++  SIZE_T size = self->srv_increment;
++  SIZE_T slot;
 +  gsize word, bit;
 +
-+  size = ID3D12Device_GetDescriptorHandleIncrementSize (self->device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-+  ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart (self->srv_heap, &start);
-+
-+  g_assert (descriptor[0].ptr >= start.ptr);
-+  slot = (descriptor[0].ptr - start.ptr) / (3 * size);
++  g_assert (descriptor[0].ptr >= self->srv_cpu_start.ptr);
++  slot = (descriptor[0].ptr - self->srv_cpu_start.ptr) / (3 * size);
 +  g_assert (slot < GSK_D3D12_SRV_SLOTS);
 +
 +  word = slot / 64;
 +  bit = slot % 64;
 +  g_assert (!(self->srv_free_mask[word] & (((guint64) 1U) << bit)));
 +  self->srv_free_mask[word] |= ((guint64) 1U) << bit;
++  if (word < self->srv_alloc_hint)
++    self->srv_alloc_hint = word;
 +}
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12deviceprivate.h gtk-d3d12-patched/gsk/gpu/gskd3d12deviceprivate.h
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12deviceprivate.h	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12deviceprivate.h	2026-12-22 19:39:15.558071003 +0800
-@@ -0,0 +1,62 @@
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12deviceprivate.h	2026-12-22 19:59:36.121696727 +0800
+@@ -0,0 +1,84 @@
 +#pragma once
 +
 +#include "gskgpudeviceprivate.h"
@@ -2499,6 +2657,28 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12deviceprivate.h gtk-d3d12-patched/gsk/g
 +ID3D12RootSignature *   gsk_d3d12_device_get_d3d12_root_signature       (GskD3d12Device                 *self);
 +ID3D12DescriptorHeap *  gsk_d3d12_device_get_d3d12_sampler_heap         (GskD3d12Device                 *self);
 +ID3D12DescriptorHeap *  gsk_d3d12_device_get_d3d12_srv_heap             (GskD3d12Device                 *self);
++D3D12_HEAP_FLAGS        gsk_d3d12_device_get_default_heap_flags         (GskD3d12Device                 *self);
++
++gboolean                gsk_d3d12_device_take_offscreen                 (GskD3d12Device                 *self,
++                                                                         gsize                           width,
++                                                                         gsize                           height,
++                                                                         DXGI_FORMAT                     dxgi_format,
++                                                                         guint                           swizzle,
++                                                                         ID3D12Resource                **out_resource,
++                                                                         D3D12_RESOURCE_STATES          *out_state,
++                                                                         D3D12_CPU_DESCRIPTOR_HANDLE    *out_rtv,
++                                                                         D3D12_CPU_DESCRIPTOR_HANDLE     out_srv_cpu[3],
++                                                                         D3D12_GPU_DESCRIPTOR_HANDLE     out_srv_gpu[3]);
++gboolean                gsk_d3d12_device_recycle_offscreen              (GskD3d12Device                 *self,
++                                                                         gsize                           width,
++                                                                         gsize                           height,
++                                                                         DXGI_FORMAT                     dxgi_format,
++                                                                         guint                           swizzle,
++                                                                         ID3D12Resource                 *resource,
++                                                                         D3D12_RESOURCE_STATES           state,
++                                                                         D3D12_CPU_DESCRIPTOR_HANDLE     rtv,
++                                                                         const D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu[3],
++                                                                         const D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu[3]);
 +
 +ID3D12PipelineState *   gsk_d3d12_device_get_d3d12_pipeline_state       (GskD3d12Device                 *self,
 +                                                                         const GskGpuShaderOpClass      *op_class,
@@ -2528,8 +2708,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12deviceprivate.h gtk-d3d12-patched/gsk/g
 +G_END_DECLS
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c gtk-d3d12-patched/gsk/gpu/gskd3d12frame.c
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12frame.c	2026-12-22 19:40:12.645555901 +0800
-@@ -0,0 +1,389 @@
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12frame.c	2026-12-22 19:58:27.598434818 +0800
+@@ -0,0 +1,440 @@
 +#include "config.h"
 +
 +#include "gskd3d12frameprivate.h"
@@ -2559,11 +2739,15 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c gtk-d3d12-patched/gsk/gpu/gskd3
 +
 +  ID3D12Fence *fence;
 +  guint64 fence_wait;
++  HANDLE fence_event;
 +
 +  ID3D12Resource *upload_buffer;
 +  guchar *upload_data;
 +  gsize upload_size;
 +  gsize upload_offset;
++
++  guchar *cairo_scratch;
++  gsize cairo_scratch_size;
 +};
 +
 +struct _GskD3d12FrameClass
@@ -2603,14 +2787,15 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c gtk-d3d12-patched/gsk/gpu/gskd3
 +      void *mapped = NULL;
 +      HRESULT hr;
 +
-+      d3d12_device = gsk_d3d12_device_get_d3d12_device (GSK_D3D12_DEVICE (gsk_gpu_frame_get_device (GSK_GPU_FRAME (self))));
++      GskD3d12Device *device = GSK_D3D12_DEVICE (gsk_gpu_frame_get_device (GSK_GPU_FRAME (self)));
++      d3d12_device = gsk_d3d12_device_get_d3d12_device (device);
 +      hr = ID3D12Device_CreateCommittedResource (d3d12_device,
 +                                                 (&(D3D12_HEAP_PROPERTIES) {
 +                                                     .Type = D3D12_HEAP_TYPE_UPLOAD,
 +                                                     .CreationNodeMask = 1,
 +                                                     .VisibleNodeMask = 1,
 +                                                 }),
-+                                                 D3D12_HEAP_FLAG_NONE,
++                                                 gsk_d3d12_device_get_default_heap_flags (device),
 +                                                 (&(D3D12_RESOURCE_DESC) {
 +                                                     .Dimension = D3D12_RESOURCE_DIMENSION_BUFFER,
 +                                                     .Width = GSK_D3D12_UPLOAD_STAGING_SIZE,
@@ -2654,6 +2839,43 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c gtk-d3d12-patched/gsk/gpu/gskd3
 +  return self->upload_buffer;
 +}
 +
++guchar *
++gsk_d3d12_frame_get_cairo_scratch (GskD3d12Frame *self,
++                                   gsize          size)
++{
++  if (size == 0)
++    return NULL;
++
++  if (self->cairo_scratch_size < size)
++    {
++      gsize new_size = MAX (size, 64 * 1024);
++
++      if (self->cairo_scratch_size > 0 && new_size < self->cairo_scratch_size * 2)
++        new_size = self->cairo_scratch_size * 2;
++      self->cairo_scratch = g_realloc (self->cairo_scratch, new_size);
++      self->cairo_scratch_size = new_size;
++    }
++
++  return self->cairo_scratch;
++}
++
++static void
++gsk_d3d12_frame_wait_fence (GskD3d12Frame *self)
++{
++  if (ID3D12Fence_GetCompletedValue (self->fence) >= self->fence_wait)
++    return;
++
++  if (self->fence_event != NULL)
++    {
++      hr_warn (ID3D12Fence_SetEventOnCompletion (self->fence, self->fence_wait, self->fence_event));
++      WaitForSingleObject (self->fence_event, INFINITE);
++    }
++  else
++    {
++      gdk_d3d12_fence_wait_sync (self->fence, self->fence_wait);
++    }
++}
++
 +static gboolean
 +gsk_d3d12_frame_is_busy (GskGpuFrame *frame)
 +{
@@ -2670,7 +2892,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c gtk-d3d12-patched/gsk/gpu/gskd3
 +{
 +  GskD3d12Frame *self = GSK_D3D12_FRAME (frame);
 +
-+  gdk_d3d12_fence_wait_sync (self->fence, self->fence_wait);
++  gsk_d3d12_frame_wait_fence (self);
 +}
 +
 +static void
@@ -2699,6 +2921,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c gtk-d3d12-patched/gsk/gpu/gskd3
 +                                     D3D12_FENCE_FLAG_NONE,
 +                                     &IID_ID3D12Fence,
 +                                     (void **) &self->fence));
++  self->fence_event = CreateEvent (NULL, FALSE, FALSE, NULL);
 +}
 +
 +static void
@@ -2706,8 +2929,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c gtk-d3d12-patched/gsk/gpu/gskd3
 +{
 +  GskD3d12Frame *self = GSK_D3D12_FRAME (frame);
 +
-+  if (ID3D12Fence_GetCompletedValue (self->fence) < self->fence_wait)
-+    gdk_d3d12_fence_wait_sync (self->fence, self->fence_wait);
++  gsk_d3d12_frame_wait_fence (self);
 +
 +  self->upload_offset = 0;
 +
@@ -2886,6 +3108,15 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c gtk-d3d12-patched/gsk/gpu/gskd3
 +      gdk_win32_com_clear (&self->upload_buffer);
 +    }
 +
++  g_clear_pointer (&self->cairo_scratch, g_free);
++  self->cairo_scratch_size = 0;
++
++  if (self->fence_event != NULL)
++    {
++      CloseHandle (self->fence_event);
++      self->fence_event = NULL;
++    }
++
 +  gdk_win32_com_clear (&self->fence);
 +  gdk_win32_com_clear (&self->command_list);
 +  gdk_win32_com_clear (&self->command_allocator);
@@ -2921,8 +3152,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frame.c gtk-d3d12-patched/gsk/gpu/gskd3
 +}
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frameprivate.h gtk-d3d12-patched/gsk/gpu/gskd3d12frameprivate.h
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12frameprivate.h	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12frameprivate.h	2026-12-22 19:40:12.621556045 +0800
-@@ -0,0 +1,21 @@
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12frameprivate.h	2026-12-22 19:58:27.590434784 +0800
+@@ -0,0 +1,23 @@
 +#pragma once
 +
 +#include "gskgpuframeprivate.h"
@@ -2942,12 +3173,14 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12frameprivate.h gtk-d3d12-patched/gsk/gp
 +                                                                         gsize                   alignment,
 +                                                                         UINT64                 *out_offset,
 +                                                                         guchar                **out_data);
++guchar *                gsk_d3d12_frame_get_cairo_scratch               (GskD3d12Frame          *self,
++                                                                         gsize                   size);
 +
 +G_END_DECLS
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12image.c gtk-d3d12-patched/gsk/gpu/gskd3d12image.c
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12image.c	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12image.c	2026-12-22 19:40:12.706555533 +0800
-@@ -0,0 +1,468 @@
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12image.c	2026-12-22 20:00:13.815814708 +0800
+@@ -0,0 +1,582 @@
 +#include "config.h"
 +
 +#include "gskd3d12imageprivate.h"
@@ -2965,8 +3198,10 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12image.c gtk-d3d12-patched/gsk/gpu/gskd3
 +  GskD3d12Device *device;
 +
 +  ID3D12Resource *resource;
++  DXGI_FORMAT dxgi_format;
 +  guint swizzle; /* aka shader4ComponentMapping */
 +  D3D12_RESOURCE_STATES state;
++  guint poolable : 1;
 +
 +  D3D12_CPU_DESCRIPTOR_HANDLE rtv;
 +  D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu[3];
@@ -3161,6 +3396,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12image.c gtk-d3d12-patched/gsk/gpu/gskd3
 +
 +  ID3D12Resource_AddRef (resource);
 +  self->resource = resource;
++  self->dxgi_format = desc.Format;
 +  self->swizzle = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 +
 +  gsk_gpu_image_setup (GSK_GPU_IMAGE (self),
@@ -3249,6 +3485,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12image.c gtk-d3d12-patched/gsk/gpu/gskd3
 +  self->device = g_object_ref (device);
 +  self->state = initial_state;
 +  self->resource = resource;
++  self->dxgi_format = dxgi_format;
 +  self->swizzle = swizzle;
 +
 +  gsk_gpu_image_setup (GSK_GPU_IMAGE (self),
@@ -3260,6 +3497,90 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12image.c gtk-d3d12-patched/gsk/gpu/gskd3
 +                       height);
 +
 +  return GSK_GPU_IMAGE (self);
++}
++
++GskGpuImage *
++gsk_d3d12_image_new_offscreen (GskD3d12Device   *device,
++                               GdkMemoryFormat   format,
++                               GskGpuConversion  conv,
++                               gsize             width,
++                               gsize             height)
++{
++  GskD3d12Image *self;
++  ID3D12Resource *resource = NULL;
++  D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_RENDER_TARGET;
++  D3D12_CPU_DESCRIPTOR_HANDLE rtv = { 0 };
++  D3D12_CPU_DESCRIPTOR_HANDLE srv_cpu[3] = { { 0 }, { 0 }, { 0 } };
++  D3D12_GPU_DESCRIPTOR_HANDLE srv_gpu[3] = { { 0 }, { 0 }, { 0 } };
++  DXGI_FORMAT dxgi_format;
++  guint swizzle;
++  GskGpuImageFlags flags;
++  GskGpuConversion actual_conv;
++
++  if (width > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION ||
++      height > D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION)
++    return NULL;
++
++  gsk_d3d12_device_find_format (device,
++                                format,
++                                conv == GSK_GPU_CONVERSION_SRGB,
++                                GSK_GPU_IMAGE_RENDERABLE,
++                                &format,
++                                &dxgi_format,
++                                &flags,
++                                &actual_conv,
++                                &swizzle);
++
++  flags &= ~(GSK_GPU_IMAGE_CAN_MIPMAP | GSK_GPU_IMAGE_BLIT);
++
++  if (gsk_d3d12_device_take_offscreen (device,
++                                       width,
++                                       height,
++                                       dxgi_format,
++                                       swizzle,
++                                       &resource,
++                                       &state,
++                                       &rtv,
++                                       srv_cpu,
++                                       srv_gpu))
++    {
++      self = g_object_new (GSK_TYPE_D3D12_IMAGE, NULL);
++      self->device = g_object_ref (device);
++      self->resource = resource;
++      self->dxgi_format = dxgi_format;
++      self->swizzle = swizzle;
++      self->state = state;
++      self->poolable = TRUE;
++      self->rtv = rtv;
++      memcpy (self->srv_cpu, srv_cpu, sizeof (srv_cpu));
++      memcpy (self->srv_gpu, srv_gpu, sizeof (srv_gpu));
++
++      gsk_gpu_image_setup (GSK_GPU_IMAGE (self),
++                           flags,
++                           actual_conv,
++                           gdk_memory_format_get_default_shader_op (format),
++                           format,
++                           width,
++                           height);
++
++      return GSK_GPU_IMAGE (self);
++    }
++
++  {
++    GskGpuImage *created = gsk_d3d12_image_new (device,
++                                                format,
++                                                FALSE,
++                                                conv,
++                                                width,
++                                                height,
++                                                D3D12_RESOURCE_STATE_RENDER_TARGET,
++                                                gsk_d3d12_device_get_default_heap_flags (device),
++                                                D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
++    if (created != NULL)
++      GSK_D3D12_IMAGE (created)->poolable = TRUE;
++
++    return created;
++  }
 +}
 +
 +static void
@@ -3286,12 +3607,32 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12image.c gtk-d3d12-patched/gsk/gpu/gskd3
 +{
 +  GskD3d12Image *self = GSK_D3D12_IMAGE (object);
 +
-+  if (self->rtv.ptr)
-+    gsk_d3d12_device_free_rtv (self->device, &self->rtv);
-+  if (self->srv_cpu[0].ptr)
-+    gsk_d3d12_device_free_srv (self->device, self->srv_cpu);
++  if (self->poolable &&
++      self->resource != NULL &&
++      gsk_d3d12_device_recycle_offscreen (self->device,
++                                          gsk_gpu_image_get_width (GSK_GPU_IMAGE (self)),
++                                          gsk_gpu_image_get_height (GSK_GPU_IMAGE (self)),
++                                          self->dxgi_format,
++                                          self->swizzle,
++                                          self->resource,
++                                          self->state,
++                                          self->rtv,
++                                          self->srv_cpu,
++                                          self->srv_gpu))
++    {
++      self->resource = NULL;
++      self->rtv.ptr = 0;
++      self->srv_cpu[0].ptr = 0;
++    }
++  else
++    {
++      if (self->rtv.ptr)
++        gsk_d3d12_device_free_rtv (self->device, &self->rtv);
++      if (self->srv_cpu[0].ptr)
++        gsk_d3d12_device_free_srv (self->device, self->srv_cpu);
 +
-+  gdk_win32_com_clear (&self->resource);
++      gdk_win32_com_clear (&self->resource);
++    }
 +
 +  g_object_unref (self->device);
 +
@@ -3318,6 +3659,12 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12image.c gtk-d3d12-patched/gsk/gpu/gskd3
 +gsk_d3d12_image_get_resource (GskD3d12Image *self)
 +{
 +  return self->resource;
++}
++
++DXGI_FORMAT
++gsk_d3d12_image_get_dxgi_format (GskD3d12Image *self)
++{
++  return self->dxgi_format;
 +}
 +
 +const D3D12_CPU_DESCRIPTOR_HANDLE *
@@ -3418,8 +3765,8 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12image.c gtk-d3d12-patched/gsk/gpu/gskd3
 +}
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12imageprivate.h gtk-d3d12-patched/gsk/gpu/gskd3d12imageprivate.h
 --- gtk-d3d12-orig/gsk/gpu/gskd3d12imageprivate.h	1970-01-01 08:00:00.000000000 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskd3d12imageprivate.h	2026-12-22 19:39:15.558369292 +0800
-@@ -0,0 +1,37 @@
++++ gtk-d3d12-patched/gsk/gpu/gskd3d12imageprivate.h	2026-12-22 19:59:36.128696751 +0800
+@@ -0,0 +1,43 @@
 +#pragma once
 +
 +#include "gskgpuimageprivate.h"
@@ -3441,12 +3788,18 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskd3d12imageprivate.h gtk-d3d12-patched/gsk/gp
 +                                                                         D3D12_RESOURCE_STATES           initial_state,
 +                                                                         D3D12_HEAP_FLAGS                heap_flags,
 +                                                                         D3D12_RESOURCE_FLAGS            resource_flags);
++GskGpuImage *           gsk_d3d12_image_new_offscreen                   (GskD3d12Device                 *device,
++                                                                         GdkMemoryFormat                 format,
++                                                                         GskGpuConversion                conv,
++                                                                         gsize                           width,
++                                                                         gsize                           height);
 +GskGpuImage *           gsk_d3d12_image_new_for_resource                (GskD3d12Device                 *device,
 +                                                                         ID3D12Resource                 *resource,
 +                                                                         D3D12_RESOURCE_STATES           initial_state,
 +                                                                         gboolean                        premultiplied);
 +
 +ID3D12Resource *        gsk_d3d12_image_get_resource                    (GskD3d12Image                  *self);
++DXGI_FORMAT             gsk_d3d12_image_get_dxgi_format                 (GskD3d12Image                  *self);
 +const D3D12_CPU_DESCRIPTOR_HANDLE *
 +                        gsk_d3d12_image_get_rtv                         (GskD3d12Image                  *self);
 +const D3D12_GPU_DESCRIPTOR_HANDLE *
@@ -3866,12 +4219,13 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuclearop.c gtk-d3d12-patched/gsk/gpu/gskgp
  void
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpudownloadop.c gtk-d3d12-patched/gsk/gpu/gskgpudownloadop.c
 --- gtk-d3d12-orig/gsk/gpu/gskgpudownloadop.c	2026-12-22 19:39:03.895965697 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpudownloadop.c	2026-12-22 19:39:15.558724328 +0800
-@@ -13,6 +13,14 @@
++++ gtk-d3d12-patched/gsk/gpu/gskgpudownloadop.c	2026-12-22 19:58:27.580434740 +0800
+@@ -13,6 +13,15 @@
  #include "gskvulkanframeprivate.h"
  #include "gskvulkanimageprivate.h"
  #endif
 +#ifdef GDK_WINDOWING_WIN32
++#include "gskgpucacheprivate.h"
 +#include "gskd3d12bufferprivate.h"
 +#include "gskd3d12deviceprivate.h"
 +#include "gskd3d12frameprivate.h"
@@ -3882,7 +4236,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpudownloadop.c gtk-d3d12-patched/gsk/gpu/gs
  
  #include <glib/gstdio.h>
  
-@@ -381,6 +389,116 @@
+@@ -381,6 +390,124 @@
    return op->next;
  }
  
@@ -3990,6 +4344,14 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpudownloadop.c gtk-d3d12-patched/gsk/gpu/gs
 +                                                    resource,
 +                                                    NULL);
 +
++  if (*self->texture)
++    {
++      GskGpuDevice *device = gsk_gpu_frame_get_device (frame);
++      GskGpuCache *cache = gsk_gpu_device_get_cache (device);
++
++      gsk_gpu_cache_cache_texture_image (cache, *self->texture, self->image, NULL);
++    }
++
 +  g_object_unref (builder);
 +
 +  return op->next;
@@ -3999,7 +4361,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpudownloadop.c gtk-d3d12-patched/gsk/gpu/gs
  static const GskGpuOpClass GSK_GPU_DOWNLOAD_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuDownloadOp),
    GSK_GPU_STAGE_COMMAND,
-@@ -389,7 +507,10 @@
+@@ -389,7 +516,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_download_op_vk_command,
  #endif
@@ -4011,7 +4373,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpudownloadop.c gtk-d3d12-patched/gsk/gpu/gs
  };
  
  void
-@@ -516,6 +637,45 @@
+@@ -516,6 +646,45 @@
    return op->next;
  }
  
@@ -4057,7 +4419,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpudownloadop.c gtk-d3d12-patched/gsk/gpu/gs
  static const GskGpuOpClass GSK_GPU_DOWNLOAD_INTO_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuDownloadIntoOp),
    GSK_GPU_STAGE_COMMAND,
-@@ -524,7 +684,10 @@
+@@ -524,7 +693,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_download_into_op_vk_command,
  #endif
@@ -4171,7 +4533,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuop.c gtk-d3d12-patched/gsk/gpu/gskgpuop.c
 +
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuopprivate.h gtk-d3d12-patched/gsk/gpu/gskgpuopprivate.h
 --- gtk-d3d12-orig/gsk/gpu/gskgpuopprivate.h	2026-12-22 19:39:10.082403302 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpuopprivate.h	2026-12-22 19:39:15.558965520 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpuopprivate.h	2026-12-22 20:00:13.823814731 +0800
 @@ -4,6 +4,10 @@
  
  #include "gskgputypesprivate.h"
@@ -4191,7 +4553,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuopprivate.h gtk-d3d12-patched/gsk/gpu/gsk
  
  struct _GskGLCommandState
  {
-@@ -52,6 +57,22 @@
+@@ -52,6 +57,30 @@
  };
  #endif
  
@@ -4205,6 +4567,14 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuopprivate.h gtk-d3d12-patched/gsk/gpu/gsk
 +  DXGI_FORMAT rtv_format;
 +  GskGpuBlend blend;
 +  ID3D12PipelineState *current_pipeline;
++  struct {
++    const GskGpuOpClass *op_class;
++    GskGpuShaderFlags flags;
++    GskGpuColorStates color_states;
++    guint32 variation;
++    GskGpuBlend blend;
++    DXGI_FORMAT rtv_format;
++  } current_pipeline_key;
 +  GskGpuImage *current_images[2];
 +  GskGpuSampler current_samplers[2];
 +  GskGpuImage *clip_mask;
@@ -4214,7 +4584,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuopprivate.h gtk-d3d12-patched/gsk/gpu/gsk
  struct _GskGpuOp
  {
    const GskGpuOpClass *op_class;
-@@ -80,6 +101,11 @@
+@@ -80,6 +109,11 @@
    GskGpuOp *            (* gl_command)                                  (GskGpuOp               *op,
                                                                           GskGpuFrame            *frame,
                                                                           GskGLCommandState      *state);
@@ -4226,7 +4596,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuopprivate.h gtk-d3d12-patched/gsk/gpu/gsk
  };
  
  /* ensures alignment of ops to multiples of 16 bytes - and that makes graphene happy */
-@@ -100,6 +126,11 @@
+@@ -100,6 +134,11 @@
  GskGpuOp *              gsk_gpu_op_gl_command                           (GskGpuOp               *op,
                                                                           GskGpuFrame            *frame,
                                                                           GskGLCommandState      *state);
@@ -4239,9 +4609,21 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuopprivate.h gtk-d3d12-patched/gsk/gpu/gsk
  G_END_DECLS
  
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderer.c gtk-d3d12-patched/gsk/gpu/gskgpurenderer.c
---- gtk-d3d12-orig/gsk/gpu/gskgpurenderer.c	2026-12-22 19:39:10.079929257 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpurenderer.c	2026-12-22 19:39:15.559036353 +0800
-@@ -232,18 +232,10 @@
+--- gtk-d3d12-orig/gsk/gpu/gskgpurenderer.c	2026-12-22 19:57:57.095476522 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpurenderer.c	2026-12-22 20:01:03.119943777 +0800
+@@ -13,7 +13,11 @@
+ #include "gdk/gdkdebugprivate.h"
+ #include "gdk/gdkdisplayprivate.h"
+ #include "gdk/gdkdmabuftextureprivate.h"
++#include "gdk/gdkgltexture.h"
+ #include "gdk/gdkmemorytextureprivate.h"
++#ifdef GDK_WINDOWING_WIN32
++#include "gdk/win32/gdkd3d12texture.h"
++#endif
+ #include "gdk/gdkdrawcontextprivate.h"
+ #include "gdk/gdkprofilerprivate.h"
+ #include "gdk/gdktextureprivate.h"
+@@ -232,18 +236,10 @@
  {
    GskGpuRenderer *self = GSK_GPU_RENDERER (renderer);
    GskGpuRendererPrivate *priv = gsk_gpu_renderer_get_instance_private (self);
@@ -4261,7 +4643,21 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderer.c gtk-d3d12-patched/gsk/gpu/gskg
  
    gdk_draw_context_detach (priv->context);
  
-@@ -547,3 +539,19 @@
+@@ -429,7 +425,12 @@
+                         &texture);
+   gsk_gpu_frame_sync (frame);
+ 
+-  gsk_gpu_frame_wait (frame);
++  if (texture == NULL
++#ifdef GDK_WINDOWING_WIN32
++      || (!GDK_IS_D3D12_TEXTURE (texture) && !GDK_IS_GL_TEXTURE (texture))
++#endif
++      )
++    gsk_gpu_frame_wait (frame);
+   g_object_unref (image);
+ 
+   gsk_gpu_device_queue_gc (priv->device);
+@@ -547,3 +548,19 @@
  
    return priv->device;
  }
@@ -4294,7 +4690,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurendererprivate.h gtk-d3d12-patched/gsk/g
  
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderpassop.c gtk-d3d12-patched/gsk/gpu/gskgpurenderpassop.c
 --- gtk-d3d12-orig/gsk/gpu/gskgpurenderpassop.c	2026-12-22 19:39:10.351927652 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpurenderpassop.c	2026-12-22 19:39:15.559171596 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpurenderpassop.c	2026-12-22 20:00:13.839814778 +0800
 @@ -12,6 +12,9 @@
  #ifdef GDK_RENDERING_VULKAN
  #include "gskvulkanimageprivate.h"
@@ -4305,7 +4701,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderpassop.c gtk-d3d12-patched/gsk/gpu/
  
  typedef struct _GskGpuRenderPassOp GskGpuRenderPassOp;
  
-@@ -233,6 +236,101 @@
+@@ -233,6 +236,99 @@
    return op->next;
  }
  
@@ -4332,7 +4728,6 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderpassop.c gtk-d3d12-patched/gsk/gpu/
 +                                      GskD3d12CommandState *state)
 +{
 +  GskGpuRenderPassOp *self = (GskGpuRenderPassOp *) op;
-+  D3D12_RESOURCE_DESC rtv_desc;
 +  GskD3d12Image *target;
 +
 +  /* nesting frame passes not allowed */
@@ -4345,8 +4740,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderpassop.c gtk-d3d12-patched/gsk/gpu/
 +                              D3D12_RESOURCE_STATE_RENDER_TARGET);
 +
 +  state->rtv = *gsk_d3d12_image_get_rtv (target);
-+  ID3D12Resource_GetDesc (gsk_d3d12_image_get_resource (target), &rtv_desc);
-+  state->rtv_format = rtv_desc.Format;
++  state->rtv_format = gsk_d3d12_image_get_dxgi_format (target);
 +
 +  ID3D12GraphicsCommandList_OMSetRenderTargets (state->command_list,
 +                                                1,
@@ -4407,7 +4801,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderpassop.c gtk-d3d12-patched/gsk/gpu/
  static const GskGpuOpClass GSK_GPU_RENDER_PASS_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuRenderPassOp),
    GSK_GPU_STAGE_BEGIN_PASS,
-@@ -241,7 +339,10 @@
+@@ -241,7 +337,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_render_pass_op_vk_command,
  #endif
@@ -4419,7 +4813,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderpassop.c gtk-d3d12-patched/gsk/gpu/
  };
  
  typedef struct _GskGpuFramePassEndOp GskGpuFramePassEndOp;
-@@ -336,6 +437,23 @@
+@@ -336,6 +435,24 @@
    return op->next;
  }
  
@@ -4432,6 +4826,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderpassop.c gtk-d3d12-patched/gsk/gpu/
 +  state->rtv.ptr = 0;
 +  state->rtv_format = DXGI_FORMAT_UNKNOWN;
 +  state->current_pipeline = NULL;
++  state->current_pipeline_key.op_class = NULL;
 +  state->current_images[0] = NULL;
 +  state->current_images[1] = NULL;
 +  state->clip_mask = NULL;
@@ -4443,7 +4838,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpurenderpassop.c gtk-d3d12-patched/gsk/gpu/
  static const GskGpuOpClass GSK_GPU_RENDER_PASS_END_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuFramePassEndOp),
    GSK_GPU_STAGE_END_PASS,
-@@ -344,7 +462,10 @@
+@@ -344,7 +461,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_render_pass_end_op_vk_command,
  #endif
@@ -4500,7 +4895,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuscissorop.c gtk-d3d12-patched/gsk/gpu/gsk
  void
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpushaderop.c gtk-d3d12-patched/gsk/gpu/gskgpushaderop.c
 --- gtk-d3d12-orig/gsk/gpu/gskgpushaderop.c	2026-12-22 19:39:10.367927558 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpushaderop.c	2026-12-22 19:39:15.559326707 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpushaderop.c	2026-12-22 20:00:13.831814755 +0800
 @@ -14,6 +14,10 @@
  #include "gskvulkanimageprivate.h"
  #include "gskvulkanpipelineprivate.h"
@@ -4512,7 +4907,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpushaderop.c gtk-d3d12-patched/gsk/gpu/gskg
  
  #include "gdkglcontextprivate.h"
  
-@@ -265,6 +269,137 @@
+@@ -265,6 +269,156 @@
    return next;
  }
  
@@ -4553,15 +4948,40 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpushaderop.c gtk-d3d12-patched/gsk/gpu/gskg
 +      n_ops += next_shader->n_ops;
 +    }
 +
-+  pipeline = gsk_d3d12_device_get_d3d12_pipeline_state (device,
-+                                                        shader_op_class,
-+                                                        self->flags,
-+                                                        self->color_states,
-+                                                        self->variation,
-+                                                        state->blend,
-+                                                        state->rtv_format);
-+  if (pipeline == NULL)
-+    return next;
++  if (state->current_pipeline != NULL &&
++      state->current_pipeline_key.op_class == op->op_class &&
++      state->current_pipeline_key.flags == self->flags &&
++      state->current_pipeline_key.color_states == self->color_states &&
++      state->current_pipeline_key.variation == self->variation &&
++      state->current_pipeline_key.blend == state->blend &&
++      state->current_pipeline_key.rtv_format == state->rtv_format)
++    {
++      pipeline = state->current_pipeline;
++    }
++  else
++    {
++      pipeline = gsk_d3d12_device_get_d3d12_pipeline_state (device,
++                                                            shader_op_class,
++                                                            self->flags,
++                                                            self->color_states,
++                                                            self->variation,
++                                                            state->blend,
++                                                            state->rtv_format);
++      if (pipeline == NULL)
++        return next;
++
++      if (state->current_pipeline != pipeline)
++        {
++          ID3D12GraphicsCommandList_SetPipelineState (state->command_list, pipeline);
++          state->current_pipeline = pipeline;
++        }
++      state->current_pipeline_key.op_class = op->op_class;
++      state->current_pipeline_key.flags = self->flags;
++      state->current_pipeline_key.color_states = self->color_states;
++      state->current_pipeline_key.variation = self->variation;
++      state->current_pipeline_key.blend = state->blend;
++      state->current_pipeline_key.rtv_format = state->rtv_format;
++    }
 +
 +  if (state->vertex_buffer_view.StrideInBytes != shader_op_class->vertex_size)
 +    {
@@ -4570,12 +4990,6 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpushaderop.c gtk-d3d12-patched/gsk/gpu/gskg
 +                                                    0,
 +                                                    1,
 +                                                    &state->vertex_buffer_view);
-+    }
-+
-+  if (state->current_pipeline != pipeline)
-+    {
-+      ID3D12GraphicsCommandList_SetPipelineState (state->command_list, pipeline);
-+      state->current_pipeline = pipeline;
 +    }
 +
 +  for (i = 0; i < shader_op_class->n_textures; i++)
@@ -4677,7 +5091,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpushaderopprivate.h gtk-d3d12-patched/gsk/g
  #define GSK_RGBA_TO_VEC4_ALPHA(_color, _alpha) (float[4]) { (_color)->red, (_color)->green, (_color)->blue, (_color)->alpha * (_alpha) }
 diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c gtk-d3d12-patched/gsk/gpu/gskgpuuploadop.c
 --- gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c	2026-12-22 19:39:09.754931175 +0800
-+++ gtk-d3d12-patched/gsk/gpu/gskgpuuploadop.c	2026-12-22 19:40:12.663555792 +0800
++++ gtk-d3d12-patched/gsk/gpu/gskgpuuploadop.c	2026-12-22 20:00:24.073843846 +0800
 @@ -12,6 +12,13 @@
  #include "gskvulkanbufferprivate.h"
  #include "gskvulkanimageprivate.h"
@@ -4692,7 +5106,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c gtk-d3d12-patched/gsk/gpu/gskg
  
  #include "gdk/gdkcolorstateprivate.h"
  #include "gdk/gdkdmabuftextureprivate.h"
-@@ -256,6 +263,171 @@
+@@ -256,6 +263,237 @@
  }
  #endif
  
@@ -4704,11 +5118,12 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c gtk-d3d12-patched/gsk/gpu/gskg
 +                                           GskD3d12Image               *image,
 +                                           const cairo_rectangle_int_t *area,
 +                                           void           (* draw_func) (GskGpuOp *, guchar *, const GdkMemoryLayout *),
-+                                           GskGpuBuffer               **buffer)
++                                           GskGpuBuffer               **buffer,
++                                           gboolean                     use_cached_staging)
 +{
 +  GskD3d12Device *device;
 +  ID3D12Resource *resource, *buffer_resource = NULL;
-+  D3D12_RESOURCE_DESC resource_desc;
++  DXGI_FORMAT dxgi_format;
 +  GdkMemoryLayout layout;
 +  D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprints[GDK_MEMORY_MAX_PLANES];
 +  gsize p, n_planes;
@@ -4719,29 +5134,57 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c gtk-d3d12-patched/gsk/gpu/gskg
 +
 +  device = GSK_D3D12_DEVICE (gsk_gpu_frame_get_device (frame));
 +  resource = gsk_d3d12_image_get_resource (image);
++  dxgi_format = gsk_d3d12_image_get_dxgi_format (image);
 +  layout.format = gsk_gpu_image_get_format (GSK_GPU_IMAGE (image));
 +  n_planes = gdk_memory_format_get_n_planes (layout.format);
-+  ID3D12Resource_GetDesc (resource, &resource_desc);
 +
-+  ID3D12Device_GetCopyableFootprints (gsk_d3d12_device_get_d3d12_device (device),
-+                                      (&(D3D12_RESOURCE_DESC) {
-+                                          .Dimension = resource_desc.Dimension,
-+                                          .Alignment = resource_desc.Alignment,
-+                                          .Width = area->width,
-+                                          .Height = area->height,
-+                                          .DepthOrArraySize = 1,
-+                                          .MipLevels = 1,
-+                                          .Format = resource_desc.Format,
-+                                          .SampleDesc = resource_desc.SampleDesc,
-+                                          .Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN,
-+                                          .Flags = 0
-+                                      }),
-+                                      0, n_planes,
-+                                      0,
-+                                      footprints,
-+                                      NULL,
-+                                      NULL,
-+                                      &buffer_size);
++  if (n_planes == 1 &&
++      (dxgi_format == DXGI_FORMAT_R8G8B8A8_UNORM ||
++       dxgi_format == DXGI_FORMAT_B8G8R8A8_UNORM ||
++       dxgi_format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ||
++       dxgi_format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB))
++    {
++      UINT row_pitch = ((UINT) area->width * 4u + (D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1u)) &
++                       ~(D3D12_TEXTURE_DATA_PITCH_ALIGNMENT - 1u);
++
++      footprints[0].Offset = 0;
++      footprints[0].Footprint.Format = dxgi_format;
++      footprints[0].Footprint.Width = (UINT) area->width;
++      footprints[0].Footprint.Height = (UINT) area->height;
++      footprints[0].Footprint.Depth = 1;
++      footprints[0].Footprint.RowPitch = row_pitch;
++      buffer_size = area->height > 0
++        ? (UINT64) row_pitch * (UINT64) (area->height - 1) + (UINT64) area->width * 4u
++        : 0;
++    }
++  else
++    {
++      D3D12_RESOURCE_DESC resource_desc;
++
++      ID3D12Resource_GetDesc (resource, &resource_desc);
++      ID3D12Device_GetCopyableFootprints (gsk_d3d12_device_get_d3d12_device (device),
++                                          (&(D3D12_RESOURCE_DESC) {
++                                              .Dimension = resource_desc.Dimension,
++                                              .Alignment = resource_desc.Alignment,
++                                              .Width = area->width,
++                                              .Height = area->height,
++                                              .DepthOrArraySize = 1,
++                                              .MipLevels = 1,
++                                              .Format = resource_desc.Format,
++                                              .SampleDesc = resource_desc.SampleDesc,
++                                              .Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN,
++                                              .Flags = 0
++                                          }),
++                                          0, n_planes,
++                                          0,
++                                          footprints,
++                                          NULL,
++                                          NULL,
++                                          &buffer_size);
++    }
++
++  if (buffer_size == 0)
++    return op->next;
 +
 +  layout.width = area->width;
 +  layout.height = area->height;
@@ -4759,7 +5202,25 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c gtk-d3d12-patched/gsk/gpu/gskg
 +                                                  &staging_data);
 +  if (buffer_resource != NULL)
 +    {
-+      draw_func (op, staging_data, &layout);
++      if (use_cached_staging)
++        {
++          /* Cairo/Pixman alpha-blending reads back destination pixels; NEVER run
++           * it directly on uncached write-combined D3D12_HEAP_TYPE_UPLOAD memory. */
++          guchar *scratch = gsk_d3d12_frame_get_cairo_scratch (GSK_D3D12_FRAME (frame), buffer_size);
++          if (scratch != NULL)
++            {
++              draw_func (op, scratch, &layout);
++              memcpy (staging_data, scratch, buffer_size);
++            }
++          else
++            {
++              draw_func (op, staging_data, &layout);
++            }
++        }
++      else
++        {
++          draw_func (op, staging_data, &layout);
++        }
 +      for (p = 0; p < n_planes; p++)
 +        footprints[p].Offset += staging_offset;
 +    }
@@ -4773,7 +5234,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c gtk-d3d12-patched/gsk/gpu/gskg
 +                                                         .CreationNodeMask = 1,
 +                                                         .VisibleNodeMask = 1,
 +                                                     }),
-+                                                     D3D12_HEAP_FLAG_NONE,
++                                                     gsk_d3d12_device_get_default_heap_flags (device),
 +                                                     (&(D3D12_RESOURCE_DESC) {
 +                                                         .Dimension = D3D12_RESOURCE_DIMENSION_BUFFER,
 +                                                         .Width = buffer_size,
@@ -4798,7 +5259,25 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c gtk-d3d12-patched/gsk/gpu/gskg
 +      hr_warn (ID3D12Resource_Map (buffer_resource, 0, (&(D3D12_RANGE) { 0, 0 }), &data));
 +
 +      if (data != NULL)
-+        draw_func (op, data, &layout);
++        {
++          if (use_cached_staging)
++            {
++              guchar *scratch = gsk_d3d12_frame_get_cairo_scratch (GSK_D3D12_FRAME (frame), buffer_size);
++              if (scratch != NULL)
++                {
++                  draw_func (op, scratch, &layout);
++                  memcpy (data, scratch, buffer_size);
++                }
++              else
++                {
++                  draw_func (op, data, &layout);
++                }
++            }
++          else
++            {
++              draw_func (op, data, &layout);
++            }
++        }
 +
 +      ID3D12Resource_Unmap (buffer_resource, 0, (&(D3D12_RANGE) { 0, buffer_size }));
 +    }
@@ -4857,14 +5336,15 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c gtk-d3d12-patched/gsk/gpu/gskg
 +                                                        gsk_gpu_image_get_height (GSK_GPU_IMAGE (image)),
 +                                                    },
 +                                                    draw_func,
-+                                                    buffer);
++                                                    buffer,
++                                                    FALSE);
 +}
 +#endif
 +
  typedef struct _GskGpuUploadTextureOp GskGpuUploadTextureOp;
  
  struct _GskGpuUploadTextureOp
-@@ -353,6 +525,23 @@
+@@ -353,6 +591,23 @@
                                         gsk_gpu_upload_texture_op_draw);
  }
  
@@ -4888,7 +5368,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c gtk-d3d12-patched/gsk/gpu/gskg
  static const GskGpuOpClass GSK_GPU_UPLOAD_TEXTURE_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuUploadTextureOp),
    GSK_GPU_STAGE_UPLOAD,
-@@ -361,7 +550,10 @@
+@@ -361,7 +616,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_upload_texture_op_vk_command,
  #endif
@@ -4900,7 +5380,7 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c gtk-d3d12-patched/gsk/gpu/gskg
  };
  
  GskGpuImage *
-@@ -549,6 +741,24 @@
+@@ -549,6 +807,25 @@
                                                   gsk_gpu_upload_cairo_op_draw);
  }
  
@@ -4918,14 +5398,15 @@ diff -ruN gtk-d3d12-orig/gsk/gpu/gskgpuuploadop.c gtk-d3d12-patched/gsk/gpu/gskg
 +                                                    GSK_D3D12_IMAGE (self->image),
 +                                                    &self->area,
 +                                                    gsk_gpu_upload_cairo_op_draw,
-+                                                    &self->buffer);
++                                                    &self->buffer,
++                                                    TRUE);
 +}
 +#endif
 +
  static const GskGpuOpClass GSK_GPU_UPLOAD_CAIRO_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuUploadCairoOp),
    GSK_GPU_STAGE_UPLOAD,
-@@ -557,7 +767,10 @@
+@@ -557,7 +834,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_upload_cairo_op_vk_command,
  #endif

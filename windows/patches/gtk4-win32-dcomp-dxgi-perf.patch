@@ -1,26 +1,213 @@
-diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
---- gtk-orig/gdk/gdkframeclockidle.c	2026-12-22 15:44:28.402031820 +0800
-+++ gtk-patched/gdk/gdkframeclockidle.c	2026-12-22 15:44:35.722219434 +0800
-@@ -193,7 +193,18 @@
-         {
-           uint64_t now = g_get_monotonic_time_ns ();
-           if (now < priv->min_next_frame_time)
--            interval = priv->min_next_frame_time - now;
-+            {
-+              interval = priv->min_next_frame_time - now;
+--- gtk-orig/gdk/gdkframeclockidle.c	2026-12-22 19:57:00.948120020 +0800
++++ gtk-patched/gdk/gdkframeclockidle.c	2026-12-22 19:57:00.948171827 +0800
+@@ -32,6 +32,80 @@
+ #include "gdkprivate.h"
+ #include "gdkprofilerprivate.h"
+ 
 +#ifdef G_OS_WIN32
-+              /* GLib's Win32 poll rounds millisecond timeouts upward; trim half a
-+               * millisecond so high-refresh displays (e.g. 240Hz / 4.17ms) do not
-+               * consistently overshoot by an extra tick. */
-+              if (interval > 1000000)
-+                interval -= 1000000;
-+              else
-+                interval = 0;
++#include <windows.h>
++#ifndef CREATE_WAITABLE_TIMER_MANUAL_RESET
++#define CREATE_WAITABLE_TIMER_MANUAL_RESET 0x00000001
 +#endif
-+            }
++#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
++#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
++#endif
++
++typedef struct _GdkWin32TimerSource GdkWin32TimerSource;
++struct _GdkWin32TimerSource
++{
++  GSource source;
++  GPollFD poll_fd;
++  uint64_t target_time;
++};
++
++static gboolean
++gdk_win32_timer_source_prepare (GSource *source,
++                                gint    *timeout)
++{
++  GdkWin32TimerSource *self = (GdkWin32TimerSource *) source;
++
++  *timeout = -1;
++  return g_get_monotonic_time_ns () >= self->target_time;
++}
++
++static gboolean
++gdk_win32_timer_source_check (GSource *source)
++{
++  GdkWin32TimerSource *self = (GdkWin32TimerSource *) source;
++
++  return (self->poll_fd.revents & G_IO_IN) != 0 ||
++         g_get_monotonic_time_ns () >= self->target_time;
++}
++
++static gboolean
++gdk_win32_timer_source_dispatch (GSource     *source,
++                                 GSourceFunc  callback,
++                                 gpointer     user_data)
++{
++  GdkWin32TimerSource *self = (GdkWin32TimerSource *) source;
++
++  self->poll_fd.revents = 0;
++  if (!callback)
++    return G_SOURCE_REMOVE;
++
++  return callback (user_data);
++}
++
++static GSourceFuncs gdk_win32_timer_source_funcs = {
++  gdk_win32_timer_source_prepare,
++  gdk_win32_timer_source_check,
++  gdk_win32_timer_source_dispatch,
++  NULL,
++};
++
++static GSource *
++gdk_win32_timer_source_new (HANDLE   timer,
++                            uint64_t target_time)
++{
++  GSource *source = g_source_new (&gdk_win32_timer_source_funcs, sizeof (GdkWin32TimerSource));
++  GdkWin32TimerSource *self = (GdkWin32TimerSource *) source;
++
++  self->target_time = target_time;
++  self->poll_fd.fd = (gintptr) timer;
++  self->poll_fd.events = G_IO_IN;
++  self->poll_fd.revents = 0;
++  g_source_add_poll (source, &self->poll_fd);
++
++  return source;
++}
++#endif
++
+ #define FRAME_INTERVAL ((G_NSEC_PER_SEC + 30) / 60) /* nanoseconds */
+ 
+ typedef enum {
+@@ -56,6 +130,10 @@
+   gint64 freeze_time; /* in nanoseconds */
+ 
+   GSource *source;
++#ifdef G_OS_WIN32
++  HANDLE hr_timer;
++  guint hr_timer_unavailable : 1;
++#endif
+ 
+   guint paint_is_thaw : 1;
+ };
+@@ -77,10 +155,31 @@
+   GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
+ 
+   g_clear_pointer (&priv->source, g_source_destroy);
++#ifdef G_OS_WIN32
++  if (priv->hr_timer != NULL)
++    CancelWaitableTimer (priv->hr_timer);
++#endif
+ 
+   G_OBJECT_CLASS (gdk_frame_clock_idle_parent_class)->dispose (object);
+ }
+ 
++#ifdef G_OS_WIN32
++static void
++gdk_frame_clock_idle_finalize (GObject *object)
++{
++  GdkFrameClockIdle *self = GDK_FRAME_CLOCK_IDLE (object);
++  GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
++
++  if (priv->hr_timer != NULL)
++    {
++      CloseHandle (priv->hr_timer);
++      priv->hr_timer = NULL;
++    }
++
++  G_OBJECT_CLASS (gdk_frame_clock_idle_parent_class)->finalize (object);
++}
++#endif
++
+ /* Note: This is never called on first frame, so
+  * smoothed_frame_time_base != 0 and we have a valid frame_interval. */
+ static uint64_t
+@@ -187,18 +286,57 @@
+   if (should_run_source (self) && priv->source == NULL)
+     {
+       uint64_t interval = 0;
++      uint64_t now = 0;
+ 
+       if (priv->min_next_frame_time != 0 &&
+           !GDK_DEBUG_CHECK (NO_VSYNC))
+         {
+-          uint64_t now = g_get_monotonic_time_ns ();
++          now = g_get_monotonic_time_ns ();
+           if (now < priv->min_next_frame_time)
+             interval = priv->min_next_frame_time - now;
          }
  
++#ifdef G_OS_WIN32
++      if (interval > 200000)
++        interval -= 200000;
++      else
++        interval = 0;
++
++      if (interval > 0 && priv->hr_timer == NULL && !priv->hr_timer_unavailable)
++        {
++          priv->hr_timer = CreateWaitableTimerExW (NULL,
++                                                   NULL,
++                                                   CREATE_WAITABLE_TIMER_MANUAL_RESET |
++                                                   CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
++                                                   TIMER_ALL_ACCESS);
++          if (priv->hr_timer == NULL)
++            priv->hr_timer_unavailable = TRUE;
++        }
++
++      if (interval > 0 && priv->hr_timer != NULL)
++        {
++          LARGE_INTEGER due_time;
++          LONGLONG ticks_100ns = (LONGLONG) (interval / 100);
++
++          if (ticks_100ns < 1)
++            ticks_100ns = 1;
++          due_time.QuadPart = -ticks_100ns;
++
++          if (SetWaitableTimer (priv->hr_timer, &due_time, 0, NULL, NULL, FALSE))
++            priv->source = gdk_win32_timer_source_new (priv->hr_timer, now + interval);
++        }
++
++      if (priv->source == NULL)
++        {
++G_GNUC_BEGIN_IGNORE_DEPRECATIONS
++          priv->source = g_timeout_source_new_ns (interval);
++G_GNUC_END_IGNORE_DEPRECATIONS
++        }
++#else
  G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+       priv->source = g_timeout_source_new_ns (interval);
+ G_GNUC_END_IGNORE_DEPRECATIONS
++#endif
+       g_source_set_static_name (priv->source, "[gtk] gdk_frame_clock_frame");
+       g_source_set_callback (priv->source,
+                              gdk_frame_clock_source_cb, 
+@@ -218,7 +356,13 @@
+   GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
+ 
+   if (!should_run_source (self))
+-    g_clear_pointer (&priv->source, g_source_destroy);
++    {
++      g_clear_pointer (&priv->source, g_source_destroy);
++#ifdef G_OS_WIN32
++      if (priv->hr_timer != NULL)
++        CancelWaitableTimer (priv->hr_timer);
++#endif
++    }
+ }
+ 
+ static uint64_t
+@@ -463,6 +607,9 @@
+   GdkFrameClockClass *frame_clock_class = (GdkFrameClockClass *)klass;
+ 
+   gobject_class->dispose = gdk_frame_clock_idle_dispose;
++#ifdef G_OS_WIN32
++  gobject_class->finalize = gdk_frame_clock_idle_finalize;
++#endif
+ 
+   frame_clock_class->compute_frame_time = gdk_frame_clock_idle_compute_frame_time;
+   frame_clock_class->request_phase = gdk_frame_clock_idle_request_phase;
 diff -ruN gtk-orig/gdk/gdkglcontextprivate.h gtk-patched/gdk/gdkglcontextprivate.h
 --- gtk-orig/gdk/gdkglcontextprivate.h	2026-12-22 15:44:27.610027206 +0800
 +++ gtk-patched/gdk/gdkglcontextprivate.h	2026-12-22 15:44:35.722430182 +0800
