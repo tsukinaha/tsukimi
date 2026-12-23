@@ -2,8 +2,13 @@
 <interface>
   <template class="AlbumPage" parent="AdwNavigationPage">
     <property name="title">Tsukimi</property>
-    <child>
-      <object class="GtkScrolledWindow">
+    <property name="child">
+      <object class="AdwToolbarView">
+        <child type="top">
+          <object class="AdwHeaderBar"/>
+        </child>
+        <property name="content">
+          <object class="GtkScrolledWindow">
         <property name="hscrollbar-policy">never</property>
         <child>
           <object class="GtkBox">
@@ -134,6 +139,8 @@
           </object>
         </child>
       </object>
-    </child>
+        </property>
+      </object>
+    </property>
   </template>
 </interface>

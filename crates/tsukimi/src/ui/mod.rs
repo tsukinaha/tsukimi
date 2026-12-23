@@ -34,6 +34,11 @@ pub fn init() {
     widgets::item_carousel::ItemCarousel::ensure_type();
     widgets::star_toggle::StarToggle::ensure_type();
     widgets::horbu_scrolled::HorbuScrolled::ensure_type();
+    widgets::episode_panel::EpisodeRangeSlider::ensure_type();
+    widgets::episode_panel::EpisodeWedgeCard::ensure_type();
+    widgets::episode_panel::EpisodeWedgeView::ensure_type();
+    widgets::episode_panel::SeasonPopoverItem::ensure_type();
+    widgets::episode_panel::EpisodePanel::ensure_type();
     widgets::episode_switcher::EpisodeSwitcher::ensure_type();
     widgets::smooth_scale::SmoothScale::ensure_type();
     widgets::tuview_scrolled::TuViewScrolled::ensure_type();

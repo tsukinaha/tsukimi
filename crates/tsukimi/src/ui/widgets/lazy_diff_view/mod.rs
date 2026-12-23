@@ -236,6 +236,9 @@ mod imp {
         }
 
         fn measure(&self, orientation: Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            if !self.obj().is_visible() {
+                return (0, 0, -1, -1);
+            }
             self.scroll
                 .borrow()
                 .as_ref()
@@ -505,6 +508,7 @@ impl LazyDiffView {
         let reorder_offsets = self.reorder_offsets(&old_indices, &new_indices);
         let old_items = imp.items.replace(new_items);
         self.reset_item_extent();
+        self.update_min_content_height();
         self.resize_viewport();
 
         let inserted_keys = if old_items.is_empty() {
@@ -583,6 +587,7 @@ impl LazyDiffView {
             row.reset_animation_state();
         }
 
+        self.update_min_content_height();
         self.sync_visible_rows(HashMap::new(), HashSet::new());
     }
 
@@ -731,10 +736,24 @@ impl LazyDiffView {
             Orientation::Horizontal => gtk::PolicyType::Never,
             _ => gtk::PolicyType::Automatic,
         });
-        scroll.set_min_content_height(match orientation {
-            Orientation::Horizontal => HORIZONTAL_MIN_CONTENT_HEIGHT,
-            _ => VERTICAL_MIN_CONTENT_HEIGHT,
-        });
+        self.update_min_content_height();
+    }
+
+    fn has_content(&self) -> bool {
+        let imp = self.imp();
+        !imp.items.borrow().is_empty() || !imp.removing_rows.borrow().is_empty()
+    }
+
+    fn update_min_content_height(&self) {
+        let min_height = if !self.has_content() {
+            0
+        } else {
+            match self.orientation() {
+                Orientation::Horizontal => HORIZONTAL_MIN_CONTENT_HEIGHT,
+                _ => VERTICAL_MIN_CONTENT_HEIGHT,
+            }
+        };
+        self.scroll().set_min_content_height(min_height);
     }
 
     fn resize_viewport(&self) {
@@ -860,6 +879,9 @@ impl LazyDiffView {
     }
 
     fn cross_content_extent(&self) -> i32 {
+        if !self.has_content() {
+            return 0;
+        }
         match self.orientation() {
             Orientation::Horizontal => self
                 .imp()

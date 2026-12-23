@@ -3,7 +3,12 @@
   <template parent="AdwNavigationPage" class="SingleGrid">
     <property name="title">Tsukimi</property>
     <property name="child">
-      <object class="GtkBox">
+      <object class="AdwToolbarView">
+        <child type="top">
+          <object class="AdwHeaderBar" id="header_bar"/>
+        </child>
+        <property name="content">
+          <object class="GtkBox">
         <property name="margin-top">10</property>
         <property name="orientation">vertical</property>
         <property name="spacing">6</property>
@@ -170,6 +175,8 @@
             </child>
           </object>
         </child>
+      </object>
+        </property>
       </object>
     </property>
   </template>

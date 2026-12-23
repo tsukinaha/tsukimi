@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <template parent="AdwBin" class="SeasonPopoverItem">
+    <property name="overflow">visible</property>
+    <child>
+      <object class="GtkGestureClick">
+        <property name="button">1</property>
+        <signal name="released" handler="on_item_clicked" swapped="yes"/>
+      </object>
+    </child>
+    <property name="child">
+      <object class="GtkBox" id="root">
+        <property name="orientation">vertical</property>
+        <property name="spacing">6</property>
+        <style>
+          <class name="season-popover-item"/>
+        </style>
+        <child>
+          <object class="HoverScale">
+            <property name="valign">center</property>
+            <property name="halign">center</property>
+            <property name="max-scale">1.03</property>
+            <child>
+              <object class="FixedBin">
+                <property name="fixed-width">174</property>
+                <property name="fixed-height">261</property>
+                <property name="hexpand">False</property>
+                <property name="vexpand">False</property>
+                <property name="child">
+                  <object class="GtkOverlay">
+                    <property name="overflow">hidden</property>
+                    <style>
+                      <class name="season-item-cover"/>
+                    </style>
+                    <child>
+                      <object class="AdwBin" id="cover_bin">
+                        <property name="hexpand">True</property>
+                        <property name="vexpand">True</property>
+                      </object>
+                    </child>
+                    <child type="overlay">
+                      <object class="GtkButton" id="more_btn">
+                        <property name="icon-name">view-more-horizontal-symbolic</property>
+                        <property name="halign">end</property>
+                        <property name="valign">start</property>
+                        <property name="margin-top">6</property>
+                        <property name="margin-end">6</property>
+                        <property name="tooltip-text" translatable="yes">View this season</property>
+                        <signal name="clicked" handler="on_more_clicked" swapped="yes"/>
+                        <style>
+                          <class name="osd"/>
+                          <class name="circular"/>
+                          <class name="season-item-more-btn"/>
+                        </style>
+                      </object>
+                    </child>
+                  </object>
+                </property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel" id="title_label">
+            <property name="halign">center</property>
+            <property name="justify">center</property>
+            <property name="ellipsize">end</property>
+            <property name="single-line-mode">True</property>
+            <property name="max-width-chars">18</property>
+            <attributes>
+              <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+            </attributes>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel" id="year_label">
+            <property name="halign">center</property>
+            <property name="visible">False</property>
+            <style>
+              <class name="caption"/>
+              <class name="numeric"/>
+              <class name="dimmed"/>
+            </style>
+          </object>
+        </child>
+      </object>
+    </property>
+  </template>
+</interface>

@@ -68,8 +68,6 @@ mod imp {
         #[template_child]
         pub backgroundstack: TemplateChild<gtk::Stack>,
         #[template_child]
-        pub popbutton: TemplateChild<gtk::Button>,
-        #[template_child]
         pub split_view: TemplateChild<adw::OverlaySplitView>,
         #[template_child]
         pub navipage: TemplateChild<adw::NavigationPage>,
@@ -359,10 +357,12 @@ impl Window {
         if imp.homepage.child().is_none() {
             imp.homepage.set_child(Some(&HomePage::new()));
         }
-        imp.navipage.set_title(&gettext("Home"));
+        let title = gettext("Home");
+        imp.navipage.set_title(&title);
+        imp.mainpage.set_title(&title);
         imp.mainview.pop_to_tag("mainpage");
         imp.insidestack.set_visible_child_name("homepage");
-        imp.popbutton.set_visible(false);
+        imp.selectlist.set_selected(0);
         imp.last_content_list_selection.replace(Some(0));
     }
 
@@ -371,10 +371,12 @@ impl Window {
         if imp.likedpage.child().is_none() {
             imp.likedpage.set_child(Some(&LikedPage::new()));
         }
-        imp.navipage.set_title(&gettext("Liked"));
+        let title = gettext("Liked");
+        imp.navipage.set_title(&title);
+        imp.mainpage.set_title(&title);
         imp.mainview.pop_to_tag("mainpage");
         imp.insidestack.set_visible_child_name("likedpage");
-        imp.popbutton.set_visible(false);
+        imp.selectlist.set_selected(1);
         imp.last_content_list_selection.replace(Some(1));
     }
 
@@ -383,30 +385,17 @@ impl Window {
         if imp.searchpage.child().is_none() {
             imp.searchpage.set_child(Some(&SearchPage::new()));
         }
-        imp.navipage.set_title(&gettext("Search"));
+        let title = gettext("Search");
+        imp.navipage.set_title(&title);
+        imp.mainpage.set_title(&title);
         imp.mainview.pop_to_tag("mainpage");
         imp.insidestack.set_visible_child_name("searchpage");
-        imp.popbutton.set_visible(false);
+        imp.selectlist.set_selected(2);
         imp.last_content_list_selection.replace(Some(2));
     }
 
     #[template_callback]
-    pub fn on_pop(&self) {
-        let imp = self.imp();
-        imp.mainview.pop();
-        let Some(now_page) = imp.mainview.visible_page() else {
-            return;
-        };
-        let Some(tag) = now_page.tag() else {
-            return;
-        };
-        if tag != "mainpage" {
-            imp.navipage.set_title(&now_page.title());
-            return;
-        }
-
-        imp.popbutton.set_visible(false);
-        imp.navipage.set_title("");
+    fn on_mainview_popped(&self, _page: &adw::NavigationPage) {
         self.refresh_homepage_if_needed();
     }
 
@@ -612,15 +601,6 @@ impl Window {
         ac.present();
     }
 
-    pub fn change_pop_visibility(&self) {
-        let imp = self.imp();
-        imp.popbutton.set_visible(!imp.popbutton.is_visible());
-    }
-
-    pub fn set_pop_visibility(&self, visible: bool) {
-        self.imp().popbutton.set_visible(visible);
-    }
-
     pub fn save_window_state(&self) -> Result<(), glib::BoolError> {
         let (width, height) = self.default_size();
         SETTINGS.set_window_dismension(width, height)?;
@@ -652,6 +632,7 @@ impl Window {
 
     pub fn set_title(&self, title: &str) {
         self.imp().navipage.set_title(title);
+        self.imp().mainpage.set_title(title);
     }
 
     pub fn mainpage(&self) {
@@ -859,14 +840,12 @@ impl Window {
     {
         let imp = self.imp();
         page.set_title(name);
-        imp.navipage.set_title(name);
         if imp.mainview.find_page(tag).is_some() {
             imp.mainview.pop_to_tag(tag);
             return;
         }
         page.set_tag(Some(tag));
         imp.mainview.push(page);
-        imp.popbutton.set_visible(true);
     }
 
     #[template_callback]

@@ -171,6 +171,22 @@ mod imp {
                 },
             );
 
+            let sync_visibility = glib::clone!(
+                #[weak]
+                obj,
+                move |revealer: &gtk::Revealer| {
+                    obj.set_visible(revealer.reveals_child() || revealer.is_child_revealed());
+                }
+            );
+            self.revealer.connect_reveal_child_notify(glib::clone!(
+                #[strong]
+                sync_visibility,
+                move |revealer| sync_visibility(revealer)
+            ));
+            self.revealer
+                .connect_child_revealed_notify(move |revealer| sync_visibility(revealer));
+            obj.set_visible(self.revealer.reveals_child() || self.revealer.is_child_revealed());
+
             self.obj().connect_scroll_controls();
         }
     }

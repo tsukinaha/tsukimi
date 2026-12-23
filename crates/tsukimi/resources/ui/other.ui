@@ -16,6 +16,9 @@
         </child>
         <child>
           <object class="AdwToolbarView">
+            <child type="top">
+              <object class="AdwHeaderBar"/>
+            </child>
             <child>
               <object class="AdwToastOverlay" id="toast">
                 <child>

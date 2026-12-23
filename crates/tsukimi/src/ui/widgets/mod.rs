@@ -5,6 +5,7 @@ pub mod check_row;
 pub mod circular_progress_bin;
 pub mod content_viewer;
 pub mod disc_box;
+pub mod episode_panel;
 pub mod episode_switcher;
 pub mod eu_item;
 pub mod filter_panel;
@@ -53,5 +54,5 @@ pub mod tuview_scrolled;
 pub mod utils;
 pub mod window;
 
-pub use episode_switcher::EpisodeSwitcher;
+pub use episode_panel::EpisodePanel;
 pub use utils::GlobalToast;
