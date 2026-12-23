@@ -153,13 +153,13 @@ mod imp {
     #[derive(Default)]
     pub struct MPVWin32Area {
         pub mpv: ContextedMPV,
-        pub swapchain: RefCell<Option<ComSwapChain>>,
-        pub attached_surface: glib::WeakRef<gdk::Surface>,
-        pub underlay_attached: Cell<bool>,
-        pub cleared: Cell<bool>,
-        pub last_dcomp_state: Cell<(usize, i32, i32, i32, i32)>,
-        pub last_mpv_size: Cell<(i32, i32)>,
-        pub loop_started: Cell<bool>,
+        pub(super) swapchain: RefCell<Option<ComSwapChain>>,
+        attached_surface: glib::WeakRef<gdk::Surface>,
+        underlay_attached: Cell<bool>,
+        pub(super) cleared: Cell<bool>,
+        last_dcomp_state: Cell<(usize, i32, i32, i32, i32)>,
+        last_mpv_size: Cell<(i32, i32)>,
+        loop_started: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -386,10 +386,29 @@ mod imp {
             };
 
             if ok {
+                let first_attach = !self.underlay_attached.get();
                 self.attached_surface.set(Some(&surface));
                 self.underlay_attached.set(true);
                 self.last_dcomp_state.set(next_state);
+                if first_attach {
+                    tracing::info!(
+                        target: "mutsumi::mpv",
+                        phys_x,
+                        phys_y,
+                        phys_w,
+                        phys_h,
+                        "Windows DComp: underlay active"
+                    );
+                }
             } else {
+                tracing::warn!(
+                    target: "mutsumi::mpv",
+                    phys_x,
+                    phys_y,
+                    phys_w,
+                    phys_h,
+                    "Windows DComp: gdk_win32_surface_set_dcomp_underlay returned FALSE"
+                );
                 self.underlay_attached.set(false);
                 self.last_dcomp_state.set((0, 0, 0, 0, 0));
             }

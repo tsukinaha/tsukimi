@@ -6465,3 +6465,166 @@
    GdkW32DragMoveResizeContext drag_move_resize_context;
  
    /* Enable all decorations? */
+--- a/gdk/win32/dcomp.h	2026-12-23 14:08:45.188302309 +0800
++++ b/gdk/win32/dcomp.h	2026-12-23 14:08:45.221663657 +0800
+@@ -2582,24 +2582,24 @@
+ MIDL_INTERFACE("4d93059d-097b-4651-9a60-f0f25116e2f3")
+ IDCompositionVisual : public IUnknown
+ {
++    virtual HRESULT STDMETHODCALLTYPE SetOffsetXAnimation(
++        IDCompositionAnimation *animation) = 0;
++
+     virtual HRESULT STDMETHODCALLTYPE SetOffsetX(
+         float offset_x) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetOffsetXAnimation(
++    virtual HRESULT STDMETHODCALLTYPE SetOffsetYAnimation(
+         IDCompositionAnimation *animation) = 0;
+ 
+     virtual HRESULT STDMETHODCALLTYPE SetOffsetY(
+         float offset_y) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetOffsetYAnimation(
+-        IDCompositionAnimation *animation) = 0;
++    virtual HRESULT STDMETHODCALLTYPE SetTransformObject(
++        IDCompositionTransform *transform) = 0;
+ 
+     virtual HRESULT STDMETHODCALLTYPE SetTransform(
+         const D2D_MATRIX_3X2_F *matrix) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetTransformObject(
+-        IDCompositionTransform *transform) = 0;
+-
+     virtual HRESULT STDMETHODCALLTYPE SetTransformParent(
+         IDCompositionVisual *visual) = 0;
+ 
+@@ -2612,12 +2612,12 @@
+     virtual HRESULT STDMETHODCALLTYPE SetBorderMode(
+         enum DCOMPOSITION_BORDER_MODE border_mode) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetClip(
+-        const D2D_RECT_F *rect) = 0;
+-
+     virtual HRESULT STDMETHODCALLTYPE SetClipObject(
+         IDCompositionClip *clip) = 0;
+ 
++    virtual HRESULT STDMETHODCALLTYPE SetClip(
++        const D2D_RECT_F *rect) = 0;
++
+     virtual HRESULT STDMETHODCALLTYPE SetContent(
+         IUnknown *content) = 0;
+ 
+@@ -2656,11 +2656,15 @@
+         IDCompositionVisual *This);
+ 
+     /*** IDCompositionVisual methods ***/
++    HRESULT (STDMETHODCALLTYPE *SetOffsetXAnimation)(
++        IDCompositionVisual *This,
++        IDCompositionAnimation *animation);
++
+     HRESULT (STDMETHODCALLTYPE *SetOffsetX)(
+         IDCompositionVisual *This,
+         float offset_x);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetOffsetXAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetOffsetYAnimation)(
+         IDCompositionVisual *This,
+         IDCompositionAnimation *animation);
+ 
+@@ -2668,18 +2672,14 @@
+         IDCompositionVisual *This,
+         float offset_y);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetOffsetYAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetTransformObject)(
+         IDCompositionVisual *This,
+-        IDCompositionAnimation *animation);
++        IDCompositionTransform *transform);
+ 
+     HRESULT (STDMETHODCALLTYPE *SetTransform)(
+         IDCompositionVisual *This,
+         const D2D_MATRIX_3X2_F *matrix);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetTransformObject)(
+-        IDCompositionVisual *This,
+-        IDCompositionTransform *transform);
+-
+     HRESULT (STDMETHODCALLTYPE *SetTransformParent)(
+         IDCompositionVisual *This,
+         IDCompositionVisual *visual);
+@@ -2696,14 +2696,14 @@
+         IDCompositionVisual *This,
+         enum DCOMPOSITION_BORDER_MODE border_mode);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetClip)(
+-        IDCompositionVisual *This,
+-        const D2D_RECT_F *rect);
+-
+     HRESULT (STDMETHODCALLTYPE *SetClipObject)(
+         IDCompositionVisual *This,
+         IDCompositionClip *clip);
+ 
++    HRESULT (STDMETHODCALLTYPE *SetClip)(
++        IDCompositionVisual *This,
++        const D2D_RECT_F *rect);
++
+     HRESULT (STDMETHODCALLTYPE *SetContent)(
+         IDCompositionVisual *This,
+         IUnknown *content);
+@@ -2865,11 +2865,15 @@
+         IDCompositionVisual2 *This);
+ 
+     /*** IDCompositionVisual methods ***/
++    HRESULT (STDMETHODCALLTYPE *SetOffsetXAnimation)(
++        IDCompositionVisual2 *This,
++        IDCompositionAnimation *animation);
++
+     HRESULT (STDMETHODCALLTYPE *SetOffsetX)(
+         IDCompositionVisual2 *This,
+         float offset_x);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetOffsetXAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetOffsetYAnimation)(
+         IDCompositionVisual2 *This,
+         IDCompositionAnimation *animation);
+ 
+@@ -2877,18 +2881,14 @@
+         IDCompositionVisual2 *This,
+         float offset_y);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetOffsetYAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetTransformObject)(
+         IDCompositionVisual2 *This,
+-        IDCompositionAnimation *animation);
++        IDCompositionTransform *transform);
+ 
+     HRESULT (STDMETHODCALLTYPE *SetTransform)(
+         IDCompositionVisual2 *This,
+         const D2D_MATRIX_3X2_F *matrix);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetTransformObject)(
+-        IDCompositionVisual2 *This,
+-        IDCompositionTransform *transform);
+-
+     HRESULT (STDMETHODCALLTYPE *SetTransformParent)(
+         IDCompositionVisual2 *This,
+         IDCompositionVisual *visual);
+@@ -2905,14 +2905,14 @@
+         IDCompositionVisual2 *This,
+         enum DCOMPOSITION_BORDER_MODE border_mode);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetClip)(
+-        IDCompositionVisual2 *This,
+-        const D2D_RECT_F *rect);
+-
+     HRESULT (STDMETHODCALLTYPE *SetClipObject)(
+         IDCompositionVisual2 *This,
+         IDCompositionClip *clip);
+ 
++    HRESULT (STDMETHODCALLTYPE *SetClip)(
++        IDCompositionVisual2 *This,
++        const D2D_RECT_F *rect);
++
+     HRESULT (STDMETHODCALLTYPE *SetContent)(
+         IDCompositionVisual2 *This,
+         IUnknown *content);
