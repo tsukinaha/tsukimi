@@ -23,7 +23,7 @@
             <property name="spacing">0</property>
             <property name="margin-start">12</property>
             <property name="margin-end">12</property>
-            <property name="margin-top">10</property>
+            <property name="margin-top">48</property>
             <property name="margin-bottom">10</property>
             <child>
               <object class="EpisodeRangeSlider" id="range_slider"/>

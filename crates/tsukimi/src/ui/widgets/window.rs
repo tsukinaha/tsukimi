@@ -37,6 +37,7 @@ mod imp {
                 tu_object::TuObject,
             },
             widgets::{
+                hero_transition::HeroStage,
                 media_viewer::MediaViewer,
                 player_toolbar::PlayerToolbarBox,
                 reorder_box::ReorderBox,
@@ -99,6 +100,8 @@ mod imp {
         #[template_child]
         pub main_toolbar_view: TemplateChild<adw::ToolbarView>,
         #[template_child]
+        pub hero_stage: TemplateChild<HeroStage>,
+        #[template_child]
         pub mainpage: TemplateChild<adw::NavigationPage>,
         #[template_child]
         pub mainview: TemplateChild<adw::NavigationView>,
@@ -144,6 +147,7 @@ mod imp {
         type ParentType = adw::ApplicationWindow;
 
         fn class_init(klass: &mut Self::Class) {
+            HeroStage::ensure_type();
             ReorderBox::ensure_type();
             klass.bind_template();
             klass.bind_template_instance_callbacks();
@@ -193,6 +197,7 @@ mod imp {
                 .set_player(Some(&self.mpvnav.imp().video.get()));
 
             let obj = self.obj();
+            self.hero_stage.bind_navigation_view(&self.mainview);
 
             let player_content_inset_provider = gtk::CssProvider::new();
             gtk::style_context_add_provider_for_display(
@@ -846,6 +851,22 @@ impl Window {
         }
         page.set_tag(Some(tag));
         imp.mainview.push(page);
+    }
+
+    pub fn push_page_with_hero(
+        &self, page: &ItemPage, tag: &str, name: &str,
+        source: crate::ui::widgets::hero_transition::HeroSource,
+    ) {
+        let imp = self.imp();
+        NavigationPageExt::set_title(page, name);
+        if imp.mainview.find_page(tag).is_some() {
+            imp.mainview.pop_to_tag(tag);
+            return;
+        }
+        NavigationPageExt::set_tag(page, Some(tag));
+        let target = page.poster_hero_target();
+        imp.hero_stage
+            .push_with_hero(&imp.mainview, source, page, &target);
     }
 
     #[template_callback]

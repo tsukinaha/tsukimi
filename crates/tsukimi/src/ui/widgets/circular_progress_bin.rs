@@ -54,6 +54,17 @@ mod imp {
             default = 1.5
         )]
         pub ring_gap: Cell<f64>,
+        #[property(
+            get,
+            set = Self::set_inset,
+            explicit_notify,
+            minimum = 0.0,
+            maximum = 12.0,
+            default = 0.0
+        )]
+        pub inset: Cell<f64>,
+        #[property(get, set = Self::set_show_track, explicit_notify, default = false)]
+        pub show_track: Cell<bool>,
 
         pub(super) animation: RefCell<Option<adw::TimedAnimation>>,
         pub(super) map_handler: RefCell<Option<glib::SignalHandlerId>>,
@@ -65,6 +76,8 @@ mod imp {
                 fraction: Cell::new(0.0),
                 line_width: Cell::new(3.0),
                 ring_gap: Cell::new(1.5),
+                inset: Cell::new(0.0),
+                show_track: Cell::new(false),
                 animation: RefCell::new(None),
                 map_handler: RefCell::new(None),
             }
@@ -117,7 +130,8 @@ mod imp {
             self.parent_snapshot(snapshot);
 
             let fraction = self.fraction.get().clamp(0.0, 1.0) as f32;
-            if fraction <= 0.001 {
+            let show_track = self.show_track.get();
+            if fraction <= 0.001 && !show_track {
                 return;
             }
 
@@ -125,7 +139,8 @@ mod imp {
             let width = obj.width() as f32;
             let height = obj.height() as f32;
             let line_width = self.line_width.get() as f32;
-            let radius = width.min(height) * 0.5 - line_width * 0.5;
+            let inset = self.inset.get() as f32;
+            let radius = width.min(height) * 0.5 - inset - line_width * 0.5;
             if radius <= 1.0 {
                 return;
             }
@@ -133,6 +148,21 @@ mod imp {
             let cx = width * 0.5;
             let cy = height * 0.5;
             let center = graphene::Point::new(cx, cy);
+            let accent = obj.color();
+
+            if show_track {
+                let track_builder = gsk::PathBuilder::new();
+                track_builder.add_circle(&center, radius);
+                let track_path = track_builder.to_path();
+                let track_stroke = gsk::Stroke::new(line_width);
+                let track_color =
+                    gtk::gdk::RGBA::new(accent.red(), accent.green(), accent.blue(), 0.22);
+                snapshot.append_stroke(&track_path, &track_stroke, &track_color);
+            }
+
+            if fraction <= 0.001 {
+                return;
+            }
 
             // Active clockwise progress arc starting from 12 o'clock (-PI/2).
             let arc_builder = gsk::PathBuilder::new();
@@ -151,7 +181,6 @@ mod imp {
             let arc_stroke = gsk::Stroke::new(line_width);
             arc_stroke.set_line_cap(gsk::LineCap::Round);
 
-            let accent = obj.color();
             snapshot.append_stroke(&arc_path, &arc_stroke, &accent);
         }
     }
@@ -194,6 +223,25 @@ mod imp {
             let obj = self.obj();
             obj.notify_ring_gap();
             obj.queue_resize();
+        }
+
+        fn set_inset(&self, inset: f64) {
+            let inset = inset.clamp(0.0, 12.0);
+            if (self.inset.get() - inset).abs() <= f64::EPSILON {
+                return;
+            }
+            self.inset.set(inset);
+            let obj = self.obj();
+            obj.notify_inset();
+            obj.queue_draw();
+        }
+
+        fn set_show_track(&self, show_track: bool) {
+            if self.show_track.replace(show_track) != show_track {
+                let obj = self.obj();
+                obj.notify_show_track();
+                obj.queue_draw();
+            }
         }
     }
 }

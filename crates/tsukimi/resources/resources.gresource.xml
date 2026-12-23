@@ -53,6 +53,7 @@
     <file compressed="true" preprocess="xml-stripblanks">ui/window.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/search.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/item.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">ui/item_playback_selectors.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/liked.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/episoderow.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/home.ui</file>

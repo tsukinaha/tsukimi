@@ -490,14 +490,25 @@ row.sidebar-server-row image.icon {
     -gtk-icon-size: 24px;
 }
 
-.item-hero-scrim {
-    background: linear-gradient(
-        180deg,
-        rgba(0, 0, 0, 0.12) 0%,
-        rgba(0, 0, 0, 0.04) 40%,
-        rgba(0, 0, 0, 0.50) 78%,
-        rgba(0, 0, 0, 0.78) 100%
-    );
+toolbarview.item-toolbar-view > .top-bar,
+headerbar.item-floating-header {
+    background: none;
+    box-shadow: none;
+}
+
+.item-poster {
+    border-radius: 12px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.34);
+}
+
+.item-poster .picture-loader {
+    border-radius: 12px;
+}
+
+.item-rating-badge {
+    padding: 1px 7px;
+    border-radius: 6px;
+    background-color: color-mix(in srgb, currentColor 10%, transparent);
 }
 
 .item-hero-split > .sidebar-pane {
@@ -506,7 +517,7 @@ row.sidebar-server-row image.icon {
 }
 
 .episode-panel {
-    background-color: color-mix(in srgb, @window_bg_color 84%, transparent);
+    background-color: @sidebar_bg_color;
     box-shadow: inset 1px 0 0 @borders;
 }
 
@@ -554,30 +565,22 @@ row.sidebar-server-row image.icon {
 }
 
 .episode-card {
-    background-color: transparent;
+    background-color: @card_bg_color;
     box-shadow: none;
-    border-radius: 12px;
-    transition: background-color 160ms ease, box-shadow 160ms ease;
+    border-radius: 10px;
 }
 
-.episode-card.is-hovered {
-    background-color: color-mix(in srgb, currentColor 6%, transparent);
-}
-
-.episode-card.is-selected {
-    background-color: color-mix(in srgb, @accent_bg_color 18%, transparent);
-}
-
-.episode-card-thumb {
-    border-radius: 8px;
-}
-
-.episode-card-thumb .picture-loader {
-    border-radius: 8px;
+.episode-card-accent-probe {
+    color: @accent_bg_color;
 }
 
 .episode-card-watched {
     padding: 3px;
     border-radius: 999px;
     -gtk-icon-size: 12px;
+}
+
+.episode-card-progress {
+    border-radius: 999px;
+    color: @accent_bg_color;
 }

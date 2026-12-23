@@ -1,0 +1,249 @@
+use std::cell::{
+    Cell,
+    RefCell,
+};
+
+use adw::{
+    prelude::*,
+    subclass::prelude::*,
+};
+use glib::subclass::InitializingObject;
+use gtk::{
+    CompositeTemplate,
+    gio,
+    glib,
+    template_callbacks,
+};
+
+use super::SelectedVideoSubInfo;
+use crate::{
+    client::structs::Media,
+    ui::{
+        provider::dropdown_factory::{
+            DropdownList,
+            DropdownListBuilder,
+            factory,
+        },
+        widgets::item_utils::{
+            make_subtitle_version_choice,
+            make_video_version_choice_from_filter,
+            make_video_version_choice_from_matcher,
+        },
+    },
+};
+
+mod imp {
+    use super::*;
+
+    #[derive(CompositeTemplate, Default)]
+    #[template(resource = "/moe/tsuna/tsukimi/ui/item_playback_selectors.ui")]
+    pub struct ItemPlaybackSelectors {
+        #[template_child]
+        pub namedropdown: TemplateChild<gtk::DropDown>,
+        #[template_child]
+        pub subdropdown: TemplateChild<gtk::DropDown>,
+
+        pub videoselection: gtk::SingleSelection,
+        pub subselection: gtk::SingleSelection,
+        pub media_sources: RefCell<Vec<crate::client::structs::MediaSource>>,
+        pub video_version_matcher: RefCell<Option<String>>,
+        pub syncing_dropdowns: Cell<bool>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for ItemPlaybackSelectors {
+        const NAME: &'static str = "ItemPlaybackSelectors";
+        type Type = super::ItemPlaybackSelectors;
+        type ParentType = adw::Bin;
+
+        fn class_init(klass: &mut Self::Class) {
+            klass.bind_template();
+            klass.bind_template_instance_callbacks();
+        }
+
+        fn instance_init(obj: &InitializingObject<Self>) {
+            obj.init_template();
+        }
+    }
+
+    impl ObjectImpl for ItemPlaybackSelectors {
+        fn constructed(&self) {
+            self.parent_constructed();
+
+            let namedropdown = self.namedropdown.get();
+            let subdropdown = self.subdropdown.get();
+            namedropdown.set_factory(Some(&factory::<true>()));
+            namedropdown.set_list_factory(Some(&factory::<false>()));
+            subdropdown.set_factory(Some(&factory::<true>()));
+            subdropdown.set_list_factory(Some(&factory::<false>()));
+            namedropdown.set_model(Some(&self.videoselection));
+            subdropdown.set_model(Some(&self.subselection));
+        }
+    }
+
+    impl WidgetImpl for ItemPlaybackSelectors {}
+    impl BinImpl for ItemPlaybackSelectors {}
+}
+
+glib::wrapper! {
+    pub struct ItemPlaybackSelectors(ObjectSubclass<imp::ItemPlaybackSelectors>)
+        @extends gtk::Widget, adw::Bin,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl Default for ItemPlaybackSelectors {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[template_callbacks]
+impl ItemPlaybackSelectors {
+    pub fn new() -> Self {
+        glib::Object::new()
+    }
+
+    pub fn set_playback_info(&self, playbackinfo: &Media) {
+        let imp = self.imp();
+        let namedropdown = imp.namedropdown.get();
+        let matcher = imp.video_version_matcher.borrow().to_owned();
+
+        imp.media_sources
+            .replace(playbackinfo.media_sources.to_owned());
+
+        let vstore = gio::ListStore::new::<glib::BoxedAnyObject>();
+        let mut v_dl = Vec::new();
+        let mut objects = Vec::new();
+
+        for media in &playbackinfo.media_sources {
+            let line2 = media
+                .bit_rate
+                .map(|bit_rate| format!("{:.2} Kbps", bit_rate as f64 / 1_000.0))
+                .unwrap_or_default();
+            let Ok(dl) = DropdownListBuilder::default()
+                .line1(Some(media.name.to_owned()))
+                .line2(Some(line2))
+                .id(Some(media.id.to_owned()))
+                .build()
+            else {
+                continue;
+            };
+
+            v_dl.push(dl.line1.to_owned().unwrap_or_default());
+            objects.push(glib::BoxedAnyObject::new(dl));
+        }
+
+        vstore.extend_from_slice(&objects);
+        imp.syncing_dropdowns.set(true);
+        imp.videoselection.set_model(Some(&vstore));
+
+        if let Some(matcher) = matcher {
+            if let Some(p) = make_video_version_choice_from_matcher(v_dl, &matcher) {
+                namedropdown.set_selected(p as u32);
+            }
+        } else if let Some(p) = make_video_version_choice_from_filter(v_dl) {
+            namedropdown.set_selected(p as u32);
+        }
+        imp.syncing_dropdowns.set(false);
+
+        self.on_video_source_selected();
+    }
+
+    pub fn selected_info(&self) -> Option<SelectedVideoSubInfo> {
+        let imp = self.imp();
+        let video_object = imp
+            .namedropdown
+            .selected_item()
+            .and_downcast::<glib::BoxedAnyObject>()?;
+
+        let sub_dl = imp
+            .subdropdown
+            .selected_item()
+            .and_downcast::<glib::BoxedAnyObject>()
+            .map(|obj| obj.borrow::<DropdownList>().to_owned());
+
+        let video_dl: std::cell::Ref<DropdownList> = video_object.borrow();
+        let (sub_index, sub_lang) = sub_dl
+            .map(|sub_dl| {
+                (
+                    sub_dl.index.unwrap_or_default(),
+                    sub_dl.sub_lang.to_owned().unwrap_or_default(),
+                )
+            })
+            .unwrap_or_default();
+
+        Some(SelectedVideoSubInfo {
+            sub_index,
+            video_index: video_dl.index.unwrap_or_default(),
+            sub_lang,
+            media_source_id: video_dl.id.to_owned().unwrap_or_default(),
+        })
+    }
+
+    pub fn video_version_matcher(&self) -> Option<String> {
+        self.imp().video_version_matcher.borrow().to_owned()
+    }
+
+    #[template_callback]
+    fn on_video_source_selected_cb(&self) {
+        if self.imp().syncing_dropdowns.get() {
+            return;
+        }
+        self.on_video_source_selected();
+    }
+
+    fn on_video_source_selected(&self) {
+        let imp = self.imp();
+        let namedropdown = imp.namedropdown.get();
+        let subdropdown = imp.subdropdown.get();
+
+        let Some(entry) = namedropdown
+            .selected_item()
+            .and_downcast::<glib::BoxedAnyObject>()
+        else {
+            imp.subselection
+                .set_model(Some(&gio::ListStore::new::<glib::BoxedAnyObject>()));
+            return;
+        };
+
+        let dl: std::cell::Ref<DropdownList> = entry.borrow();
+        let selected = dl.id.as_deref();
+
+        let sstore = gio::ListStore::new::<glib::BoxedAnyObject>();
+        let mut objects = Vec::new();
+        let mut subtitle_choice = None;
+
+        for media in imp.media_sources.borrow().iter() {
+            if selected.is_some_and(|id| id == media.id) {
+                let mut lang_list = Vec::new();
+                for stream in &media.media_streams {
+                    if stream.stream_type == "Subtitle" {
+                        let Ok(sub_dl) = DropdownListBuilder::default()
+                            .line1(stream.display_title.to_owned())
+                            .line2(stream.title.to_owned())
+                            .sub_lang(stream.language.to_owned())
+                            .index(Some(stream.index))
+                            .build()
+                        else {
+                            continue;
+                        };
+
+                        lang_list.push((stream.index, sub_dl.line1.to_owned().unwrap_or_default()));
+                        objects.push(glib::BoxedAnyObject::new(sub_dl));
+                    }
+                }
+                subtitle_choice = make_subtitle_version_choice(lang_list);
+                break;
+            }
+        }
+
+        sstore.splice(0, 0, &objects);
+        imp.subselection.set_model(Some(&sstore));
+
+        if let Some(u) = subtitle_choice {
+            subdropdown.set_selected(u.1 as u32);
+        }
+
+        imp.video_version_matcher.replace(dl.line1.to_owned());
+    }
+}

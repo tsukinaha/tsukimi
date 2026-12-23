@@ -34,16 +34,16 @@ use gtk::{
 };
 
 use super::wedge_card::{
-    DEFAULT_CARD_WIDTH,
+    CARD_HEIGHT,
     EpisodeWedgeCard,
-    card_height_for_width,
-    thumb_size_for_card_width,
 };
 use crate::client::structs::SimpleListItem;
 
-const ROW_SPACING: i32 = 8;
-const TOP_BOTTOM_PAD: i32 = 10;
-const SIDE_PADDING: f64 = 12.0;
+const ROW_SPACING: i32 = 6;
+const TOP_BOTTOM_PAD: i32 = 8;
+const LEFT_REST_PAD: f64 = 24.0;
+const ARC_DEPTH: f64 = 28.0;
+const RIGHT_PAD: f64 = 8.0;
 const BUFFER_ROWS: usize = 3;
 const RECYCLE_LIMIT: usize = 48;
 
@@ -51,6 +51,11 @@ const INSERT_DURATION_MS: u32 = 270;
 const REMOVE_DURATION_MS: u32 = 210;
 const REORDER_DURATION_MS: u32 = 250;
 const SCROLL_DURATION_MS: u32 = 280;
+
+const WHEEL_DECAY: f64 = 7.2;
+const WHEEL_IMPULSE_PER_NOTCH: f64 = 1050.0;
+const WHEEL_MAX_VELOCITY: f64 = 9000.0;
+const WHEEL_STOP_VELOCITY: f64 = 6.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum InsertOrigin {
@@ -93,7 +98,7 @@ mod viewport_imp {
         fn default() -> Self {
             Self {
                 slots: RefCell::new(Vec::new()),
-                row_height: Cell::new(card_height_for_width(DEFAULT_CARD_WIDTH)),
+                row_height: Cell::new(CARD_HEIGHT),
                 content_height: Cell::new(0),
                 allocated_width: Cell::new(0),
                 allocated_height: Cell::new(0),
@@ -192,15 +197,19 @@ mod viewport_imp {
             self.obj().update_adjustment();
 
             let scroll_y = self.vadjustment.borrow().value();
-            let card_w = (width - SIDE_PADDING as i32 * 2).max(180);
             let card_h = self.row_height.get();
+            let half_h = (height as f64 * 0.5).max(1.0);
 
             for slot in self.slots.borrow().iter() {
                 let rel_y = slot.y.get() - scroll_y;
-                let left_x = (SIDE_PADDING + slot.card.interactive_x()).max(4.0);
+                let center_y = rel_y + card_h as f64 * 0.5;
+                let norm = ((center_y - half_h) / half_h).clamp(-1.3, 1.3);
+                let arc_x = ARC_DEPTH * norm * norm;
+                let left_x = (LEFT_REST_PAD + arc_x + slot.card.interactive_x()).max(4.0);
+                let alloc_w = (width as f64 - left_x - RIGHT_PAD).max(160.0) as i32;
 
                 slot.card.allocate(
-                    card_w,
+                    alloc_w,
                     card_h,
                     -1,
                     Some(
@@ -246,13 +255,6 @@ impl WedgeViewport {
             }
         ));
         *imp.vadjustment_handler.borrow_mut() = Some(handler);
-    }
-
-    fn set_row_height(&self, height: i32) {
-        let imp = self.imp();
-        if imp.row_height.replace(height) != height {
-            self.queue_allocate();
-        }
     }
 
     fn set_content_height(&self, height: i32) {
@@ -396,8 +398,13 @@ mod imp {
         pub(super) recycled_cards: RefCell<Vec<EpisodeWedgeCard>>,
         pub(super) selected_id: RefCell<Option<String>>,
         pub(super) scroll_anim: RefCell<Option<TimedAnimation>>,
+        pub(super) wheel_velocity: Cell<f64>,
+        pub(super) wheel_last_frame_us: Cell<i64>,
+        pub(super) wheel_expected_y: Cell<f64>,
+        pub(super) wheel_tick: RefCell<Option<gtk::TickCallbackId>>,
         pub(super) remove_generation: Cell<u64>,
-        pub(super) card_width: Cell<i32>,
+        pub(super) min_ep: Cell<u32>,
+        pub(super) max_ep: Cell<u32>,
     }
 
     #[glib::object_subclass]
@@ -410,7 +417,8 @@ mod imp {
     impl ObjectImpl for EpisodeWedgeView {
         fn constructed(&self) {
             self.parent_constructed();
-            self.card_width.set(DEFAULT_CARD_WIDTH);
+            self.min_ep.set(1);
+            self.max_ep.set(1);
             let obj = self.obj();
             obj.set_hexpand(true);
             obj.set_vexpand(true);
@@ -435,11 +443,24 @@ mod imp {
                 }
             ));
 
+            let wheel_controller =
+                gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+            wheel_controller.set_propagation_phase(gtk::PropagationPhase::Capture);
+            wheel_controller.connect_scroll(glib::clone!(
+                #[weak]
+                obj,
+                #[upgrade_or]
+                glib::Propagation::Proceed,
+                move |ctrl, _dx, dy| obj.on_wheel_scroll(ctrl, dy)
+            ));
+            scroll.add_controller(wheel_controller);
+
             *self.viewport.borrow_mut() = Some(viewport);
             *self.scroll.borrow_mut() = Some(scroll);
         }
 
         fn dispose(&self) {
+            self.obj().stop_wheel_kinetic();
             if let Some(anim) = self.scroll_anim.borrow_mut().take() {
                 anim.skip();
             }
@@ -476,17 +497,6 @@ mod imp {
             if let Some(scroll) = self.scroll.borrow().as_ref() {
                 scroll.allocate(width, height, baseline, None);
             }
-            let next_card_w = (width - SIDE_PADDING as i32 * 2).max(180);
-            if self.card_width.get() != next_card_w {
-                self.card_width.set(next_card_w);
-                glib::idle_add_local_once(glib::clone!(
-                    #[weak(rename_to = obj)]
-                    self.obj(),
-                    move || {
-                        obj.apply_card_metrics();
-                    }
-                ));
-            }
             self.obj()
                 .sync_visible_rows(&HashMap::new(), &HashMap::new());
         }
@@ -508,6 +518,12 @@ impl Default for EpisodeWedgeView {
 impl EpisodeWedgeView {
     pub fn new() -> Self {
         glib::Object::new()
+    }
+
+    pub fn set_episode_bounds(&self, min_ep: u32, max_ep: u32) {
+        let imp = self.imp();
+        imp.min_ep.set(min_ep.max(1));
+        imp.max_ep.set(max_ep.max(min_ep.max(1)));
     }
 
     pub fn set_episodes(&self, new_items: Vec<SimpleListItem>, season_wave: bool) {
@@ -649,6 +665,7 @@ impl EpisodeWedgeView {
 
     pub fn scroll_to_episode(&self, target_id: &str, animate: bool) {
         let imp = self.imp();
+        self.stop_wheel_kinetic();
         let idx = imp.items.borrow().iter().position(|ep| ep.id == target_id);
         let Some(idx) = idx else {
             return;
@@ -688,6 +705,118 @@ impl EpisodeWedgeView {
         *imp.scroll_anim.borrow_mut() = Some(anim);
     }
 
+    fn on_wheel_scroll(
+        &self, controller: &gtk::EventControllerScroll, dy: f64,
+    ) -> glib::Propagation {
+        if controller.unit() == gtk::gdk::ScrollUnit::Surface {
+            self.stop_wheel_kinetic();
+            return glib::Propagation::Proceed;
+        }
+
+        if dy.abs() < f64::EPSILON {
+            return glib::Propagation::Stop;
+        }
+
+        let imp = self.imp();
+        let Some(scroll) = imp.scroll.borrow().clone() else {
+            return glib::Propagation::Stop;
+        };
+
+        if let Some(anim) = imp.scroll_anim.borrow_mut().take() {
+            anim.skip();
+        }
+
+        let adj = scroll.vadjustment();
+        let max_scroll = (adj.upper() - adj.page_size()).max(0.0);
+        if max_scroll <= 0.5 {
+            self.stop_wheel_kinetic();
+            return glib::Propagation::Stop;
+        }
+
+        let impulse = dy * WHEEL_IMPULSE_PER_NOTCH;
+        let cur_v = imp.wheel_velocity.get();
+        let next_v = if cur_v * impulse < 0.0 {
+            impulse
+        } else {
+            (cur_v + impulse).clamp(-WHEEL_MAX_VELOCITY, WHEEL_MAX_VELOCITY)
+        };
+        imp.wheel_velocity.set(next_v);
+        imp.wheel_expected_y.set(adj.value());
+
+        if imp.wheel_tick.borrow().is_none() {
+            let now_us = scroll.frame_clock().map(|c| c.frame_time()).unwrap_or(0);
+            imp.wheel_last_frame_us.set(now_us);
+
+            let tick_id = scroll.add_tick_callback(glib::clone!(
+                #[weak(rename_to = obj)]
+                self,
+                #[upgrade_or]
+                glib::ControlFlow::Break,
+                move |scroll, clock| obj.step_wheel_kinetic(scroll, clock)
+            ));
+            *imp.wheel_tick.borrow_mut() = Some(tick_id);
+        }
+
+        glib::Propagation::Stop
+    }
+
+    fn step_wheel_kinetic(
+        &self, scroll: &ScrolledWindow, clock: &gtk::gdk::FrameClock,
+    ) -> glib::ControlFlow {
+        let imp = self.imp();
+        let adj = scroll.vadjustment();
+        let cur_y = adj.value();
+
+        // Stop coasting immediately if user dragged the scrollbar externally.
+        if (cur_y - imp.wheel_expected_y.get()).abs() > 2.5 {
+            imp.wheel_velocity.set(0.0);
+            *imp.wheel_tick.borrow_mut() = None;
+            return glib::ControlFlow::Break;
+        }
+
+        let now_us = clock.frame_time();
+        let last_us = imp.wheel_last_frame_us.replace(now_us);
+        let dt = if last_us > 0 && now_us > last_us {
+            ((now_us - last_us) as f64 / 1_000_000.0).clamp(0.0, 0.05)
+        } else {
+            1.0 / 120.0
+        };
+
+        let v = imp.wheel_velocity.get();
+        if v.abs() < WHEEL_STOP_VELOCITY {
+            imp.wheel_velocity.set(0.0);
+            *imp.wheel_tick.borrow_mut() = None;
+            return glib::ControlFlow::Break;
+        }
+
+        let decay = (-WHEEL_DECAY * dt).exp();
+        let disp = v * (1.0 - decay) / WHEEL_DECAY;
+        let next_v = v * decay;
+
+        let max_scroll = (adj.upper() - adj.page_size()).max(0.0);
+        let next_y = (cur_y + disp).clamp(0.0, max_scroll);
+        adj.set_value(next_y);
+        imp.wheel_expected_y.set(next_y);
+
+        let hit_wall = (next_y <= 0.0 && next_v < 0.0) || (next_y >= max_scroll && next_v > 0.0);
+        if hit_wall || next_v.abs() < WHEEL_STOP_VELOCITY {
+            imp.wheel_velocity.set(0.0);
+            *imp.wheel_tick.borrow_mut() = None;
+            return glib::ControlFlow::Break;
+        }
+
+        imp.wheel_velocity.set(next_v);
+        glib::ControlFlow::Continue
+    }
+
+    fn stop_wheel_kinetic(&self) {
+        let imp = self.imp();
+        imp.wheel_velocity.set(0.0);
+        if let Some(tick_id) = imp.wheel_tick.borrow_mut().take() {
+            tick_id.remove();
+        }
+    }
+
     fn flush_removing_rows(&self) {
         let imp = self.imp();
         let Some(viewport) = imp.viewport.borrow().clone() else {
@@ -705,7 +834,7 @@ impl EpisodeWedgeView {
     }
 
     fn row_height(&self) -> i32 {
-        card_height_for_width(self.imp().card_width.get())
+        CARD_HEIGHT
     }
 
     fn row_pitch(&self) -> i32 {
@@ -716,35 +845,15 @@ impl EpisodeWedgeView {
         TOP_BOTTOM_PAD as f64 + index as f64 * self.row_pitch() as f64
     }
 
-    fn apply_card_metrics(&self) {
+    fn episode_color_t(&self, ep: &SimpleListItem, fallback_idx: usize) -> f32 {
         let imp = self.imp();
-        let card_w = imp.card_width.get();
-        let (thumb_w, thumb_h) = thumb_size_for_card_width(card_w);
-        let card_h = card_height_for_width(card_w);
-        let pitch = card_h + ROW_SPACING;
-
-        if let Some(viewport) = imp.viewport.borrow().as_ref() {
-            viewport.set_row_height(card_h);
-            let len = imp.items.borrow().len();
-            let content_h = if len == 0 {
-                0
-            } else {
-                TOP_BOTTOM_PAD * 2 + len as i32 * pitch - ROW_SPACING
-            };
-            viewport.set_content_height(content_h);
+        let min = imp.min_ep.get();
+        let max = imp.max_ep.get();
+        if max <= min {
+            return 0.75;
         }
-
-        for row in imp.active_rows.borrow().values() {
-            row.card.set_card_metrics(thumb_w, thumb_h, card_h);
-        }
-        for row in imp.removing_rows.borrow().iter() {
-            row.card.set_card_metrics(thumb_w, thumb_h, card_h);
-        }
-        for card in imp.recycled_cards.borrow().iter() {
-            card.set_card_metrics(thumb_w, thumb_h, card_h);
-        }
-
-        self.sync_visible_rows(&HashMap::new(), &HashMap::new());
+        let num = ep.index_number.unwrap_or((fallback_idx + 1) as u32).max(1);
+        ((num.clamp(min, max) - min) as f32 / (max - min) as f32).clamp(0.0, 1.0)
     }
 
     fn visible_range(&self) -> Range<usize> {
@@ -805,20 +914,17 @@ impl EpisodeWedgeView {
         }
 
         let selected_id = imp.selected_id.borrow().clone();
-        let card_w = imp.card_width.get();
-        let (thumb_w, thumb_h) = thumb_size_for_card_width(card_w);
-        let card_h = card_height_for_width(card_w);
         let mut insert_stagger = 0usize;
 
         for idx in range {
             let ep = imp.items.borrow()[idx].clone();
             let y = self.row_y(idx);
             let is_selected = selected_id.as_deref() == Some(ep.id.as_str());
+            let color_t = self.episode_color_t(&ep, idx);
 
             let existing = imp.active_rows.borrow().get(&ep.id).cloned();
             if let Some(row) = existing {
-                row.card.set_card_metrics(thumb_w, thumb_h, card_h);
-                row.card.bind_episode(&ep, is_selected);
+                row.card.bind_episode(&ep, is_selected, color_t);
                 viewport.move_card(&row.card, y);
                 if let Some(&dy) = reorder_offsets.get(&ep.id) {
                     row.play_reorder(dy);
@@ -830,8 +936,7 @@ impl EpisodeWedgeView {
                     .pop()
                     .unwrap_or_else(|| self.create_card());
                 card.reset_for_recycle();
-                card.set_card_metrics(thumb_w, thumb_h, card_h);
-                card.bind_episode(&ep, is_selected);
+                card.bind_episode(&ep, is_selected, color_t);
                 viewport.add_card(&card, y);
 
                 let row = ActiveRow::new(card);

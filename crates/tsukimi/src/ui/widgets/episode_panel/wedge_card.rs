@@ -14,22 +14,27 @@ use adw::{
 };
 use gtk::{
     CompositeTemplate,
+    gdk,
     glib::{
         self,
         subclass::Signal,
     },
     graphene,
+    gsk,
     subclass::prelude::*,
     template_callbacks,
 };
 
+use super::{
+    feathered_thumb::FeatheredThumb,
+    range_slider::tonal_accent_color,
+};
 use crate::{
     client::structs::SimpleListItem,
     ui::{
         provider::tu_item::TuItem,
         widgets::{
-            fixed_bin::FixedBin,
-            hover_scale::HoverScale,
+            circular_progress_bin::CircularProgressBin,
             picture_loader::PictureLoader,
             tu_item::{
                 CardOptions,
@@ -43,20 +48,10 @@ use crate::{
     },
 };
 
-pub const DEFAULT_CARD_WIDTH: i32 = 360;
-const HOVER_SLIDE_X: f64 = -4.0;
-const SELECTED_SLIDE_X: f64 = -7.0;
-
-pub fn thumb_size_for_card_width(card_width: i32) -> (i32, i32) {
-    let w = ((card_width as f64 * 0.45).round() as i32).max(96);
-    let h = ((w as f64 * 9.0 / 16.0).round() as i32).max(54);
-    (w, h)
-}
-
-pub fn card_height_for_width(card_width: i32) -> i32 {
-    let (_, thumb_h) = thumb_size_for_card_width(card_width);
-    thumb_h + 96
-}
+pub const CARD_HEIGHT: i32 = 86;
+const CARD_CORNER_RADIUS: f32 = 10.0;
+const HOVER_SLIDE_X: f64 = -8.0;
+const SELECTED_SLIDE_X: f64 = -18.0;
 
 mod imp {
     use glib::subclass::InitializingObject;
@@ -67,11 +62,13 @@ mod imp {
     #[template(resource = "/moe/tsuna/tsukimi/ui/episode_wedge_card.ui")]
     pub struct EpisodeWedgeCard {
         #[template_child]
-        pub(super) root: TemplateChild<gtk::Box>,
+        pub(super) root: TemplateChild<gtk::Overlay>,
         #[template_child]
-        pub(super) thumb_frame: TemplateChild<FixedBin>,
+        pub(super) feathered_thumb: TemplateChild<FeatheredThumb>,
         #[template_child]
-        pub(super) thumb_bin: TemplateChild<adw::Bin>,
+        pub(super) bg_bin: TemplateChild<adw::Bin>,
+        #[template_child]
+        pub(super) accent_probe: TemplateChild<adw::Bin>,
         #[template_child]
         pub(super) title_label: TemplateChild<gtk::Label>,
         #[template_child]
@@ -81,14 +78,14 @@ mod imp {
         #[template_child]
         pub(super) overview_label: TemplateChild<gtk::Label>,
         #[template_child]
-        pub(super) progress_bar: TemplateChild<gtk::ProgressBar>,
+        pub(super) progress_ring: TemplateChild<CircularProgressBin>,
 
-        pub(super) card_height: Cell<i32>,
         pub(super) item: RefCell<TuItem>,
         pub(super) popover: RefCell<Option<gtk::PopoverMenu>>,
         pub(super) played_binding: RefCell<Option<glib::Binding>>,
 
         pub(super) episode_id: RefCell<String>,
+        pub(super) color_t: Cell<f32>,
         pub(super) hovered: Cell<bool>,
         pub(super) selected: Cell<bool>,
 
@@ -106,8 +103,8 @@ mod imp {
         type ParentType = gtk::Widget;
 
         fn class_init(klass: &mut Self::Class) {
-            FixedBin::ensure_type();
-            HoverScale::ensure_type();
+            CircularProgressBin::ensure_type();
+            FeatheredThumb::ensure_type();
             klass.bind_template();
             klass.bind_template_instance_callbacks();
         }
@@ -121,11 +118,28 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             self.anim_opacity.set(1.0);
-            self.card_height
-                .set(card_height_for_width(DEFAULT_CARD_WIDTH));
             let obj = self.obj();
             obj.set_cursor_from_name(Some("pointer"));
             obj.add_controller(obj.gesture_click());
+
+            let style_manager = adw::StyleManager::default();
+            style_manager.connect_dark_notify(glib::clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    obj.queue_draw();
+                }
+            ));
+
+            self.watched_icon.connect_visible_notify(glib::clone!(
+                #[weak]
+                obj,
+                move |icon| {
+                    if icon.is_visible() {
+                        obj.imp().progress_ring.set_visible(false);
+                    }
+                }
+            ));
         }
 
         fn dispose(&self) {
@@ -159,10 +173,7 @@ mod imp {
     impl WidgetImpl for EpisodeWedgeCard {
         fn measure(&self, orientation: gtk::Orientation, _for_size: i32) -> (i32, i32, i32, i32) {
             match orientation {
-                gtk::Orientation::Vertical => {
-                    let h = self.card_height.get();
-                    (h, h, -1, -1)
-                }
+                gtk::Orientation::Vertical => (CARD_HEIGHT, CARD_HEIGHT, -1, -1),
                 gtk::Orientation::Horizontal => (120, 320, -1, -1),
                 _ => (0, 0, -1, -1),
             }
@@ -180,6 +191,9 @@ mod imp {
             if opacity <= 0.001 {
                 return;
             }
+            let obj = self.obj();
+            let w = obj.width() as f32;
+            let h = obj.height() as f32;
             let tx = self.anim_offset_x.get() as f32;
             let ty = self.anim_offset_y.get() as f32;
 
@@ -190,7 +204,98 @@ mod imp {
             if tx.abs() > 0.01 || ty.abs() > 0.01 {
                 snapshot.translate(&graphene::Point::new(tx, ty));
             }
-            self.obj().snapshot_child(&*self.root, snapshot);
+
+            obj.snapshot_child(&*self.root, snapshot);
+
+            if w > 4.0 && h > 4.0 {
+                let is_dark = adw::StyleManager::default().is_dark();
+                let accent = self.accent_probe.color();
+                let selected = self.selected.get();
+                let hovered = self.hovered.get();
+                let tier_color = tonal_accent_color(self.color_t.get(), accent, is_dark);
+
+                let card_rect = graphene::Rect::new(0.0, 0.0, w, h);
+                let card_rr = gsk::RoundedRect::from_rect(card_rect, CARD_CORNER_RADIUS);
+
+                snapshot.push_rounded_clip(&card_rr);
+
+                // Smooth left-to-right highlight glow over the text area when hovered or selected
+                if selected {
+                    let glow_stops = [
+                        gsk::ColorStop::new(
+                            0.0,
+                            gdk::RGBA::new(
+                                accent.red(),
+                                accent.green(),
+                                accent.blue(),
+                                if is_dark { 0.24 } else { 0.20 },
+                            ),
+                        ),
+                        gsk::ColorStop::new(
+                            0.42,
+                            gdk::RGBA::new(
+                                accent.red(),
+                                accent.green(),
+                                accent.blue(),
+                                if is_dark { 0.11 } else { 0.08 },
+                            ),
+                        ),
+                        gsk::ColorStop::new(
+                            0.72,
+                            gdk::RGBA::new(accent.red(), accent.green(), accent.blue(), 0.0),
+                        ),
+                    ];
+                    snapshot.append_linear_gradient(
+                        &card_rect,
+                        &graphene::Point::new(0.0, 0.0),
+                        &graphene::Point::new(w, 0.0),
+                        &glow_stops,
+                    );
+                } else if hovered {
+                    let glow_stops = [
+                        gsk::ColorStop::new(
+                            0.0,
+                            gdk::RGBA::new(
+                                tier_color.red(),
+                                tier_color.green(),
+                                tier_color.blue(),
+                                if is_dark { 0.12 } else { 0.09 },
+                            ),
+                        ),
+                        gsk::ColorStop::new(
+                            0.55,
+                            gdk::RGBA::new(
+                                tier_color.red(),
+                                tier_color.green(),
+                                tier_color.blue(),
+                                0.0,
+                            ),
+                        ),
+                    ];
+                    snapshot.append_linear_gradient(
+                        &card_rect,
+                        &graphene::Point::new(0.0, 0.0),
+                        &graphene::Point::new(w, 0.0),
+                        &glow_stops,
+                    );
+                }
+
+                // Wide left tonal-to-accent progression bar (osu!-inspired, Adwaita-native)
+                let bar_w = if selected { 15.0 } else { 13.0 };
+                let bar_color = if selected {
+                    gdk::RGBA::new(accent.red(), accent.green(), accent.blue(), 1.0)
+                } else {
+                    gdk::RGBA::new(
+                        tier_color.red(),
+                        tier_color.green(),
+                        tier_color.blue(),
+                        if hovered { 0.98 } else { 0.92 },
+                    )
+                };
+                snapshot.append_color(&bar_color, &graphene::Rect::new(0.0, 0.0, bar_w, h));
+                snapshot.pop();
+            }
+
             if opacity < 0.999 {
                 snapshot.pop();
             }
@@ -256,15 +361,10 @@ impl EpisodeWedgeCard {
         }
     }
 
-    pub fn set_card_metrics(&self, thumb_w: i32, thumb_h: i32, card_height: i32) {
-        let imp = self.imp();
-        imp.card_height.set(card_height);
-        imp.thumb_frame.set_fixed_size(thumb_w, thumb_h);
-    }
-
-    pub fn bind_episode(&self, episode: &SimpleListItem, selected: bool) {
+    pub fn bind_episode(&self, episode: &SimpleListItem, selected: bool, color_t: f32) {
         let imp = self.imp();
         *imp.episode_id.borrow_mut() = episode.id.clone();
+        imp.color_t.set(color_t.clamp(0.0, 1.0));
 
         let title = match (episode.parent_index_number, episode.index_number) {
             (Some(s), Some(e)) => format!("S{s}E{e}: {}", episode.name),
@@ -311,11 +411,23 @@ impl EpisodeWedgeCard {
         imp.overview_label
             .set_tooltip_text((!trimmed.is_empty()).then_some(trimmed));
 
-        if in_progress && pct > 0.0 {
-            imp.progress_bar.set_fraction((pct / 100.0).clamp(0.0, 1.0));
-            imp.progress_bar.set_visible(true);
+        let fraction = if pct > 0.0 {
+            (pct / 100.0).clamp(0.0, 1.0)
+        } else if let Some(total) = episode.run_time_ticks
+            && total > 0
+            && pos_ticks > 0
+        {
+            (pos_ticks as f64 / total as f64).clamp(0.0, 1.0)
         } else {
-            imp.progress_bar.set_visible(false);
+            0.0
+        };
+
+        if in_progress && fraction > 0.0 {
+            imp.progress_ring.set_fraction(fraction);
+            imp.progress_ring.set_visible(true);
+        } else {
+            imp.progress_ring.clear();
+            imp.progress_ring.set_visible(false);
         }
 
         let tu_item = TuItem::from_simple(episode.clone());
@@ -330,17 +442,18 @@ impl EpisodeWedgeCard {
         imp.item.replace(tu_item.clone());
 
         if let Some(source) = select_picture_source(&tu_item, CardOptions::default()) {
-            if let Some(loader) = imp.thumb_bin.child().and_downcast::<PictureLoader>() {
+            if let Some(loader) = imp.bg_bin.child().and_downcast::<PictureLoader>() {
                 loader.reload_source(source);
             } else {
                 let loader = PictureLoader::new_for_source(source);
-                imp.thumb_bin.set_child(Some(&loader));
+                imp.bg_bin.set_child(Some(&loader));
             }
-        } else if let Some(loader) = imp.thumb_bin.child().and_downcast::<PictureLoader>() {
+        } else if let Some(loader) = imp.bg_bin.child().and_downcast::<PictureLoader>() {
             loader.reset();
         }
 
         self.set_selected(selected, false);
+        self.queue_draw();
     }
 
     pub fn set_selected(&self, selected: bool, animate: bool) {
@@ -353,6 +466,9 @@ impl EpisodeWedgeCard {
         }
         if changed || !animate {
             self.update_interactive_slide(animate);
+            imp.feathered_thumb
+                .set_zoomed(imp.selected.get() || imp.hovered.get(), animate);
+            self.queue_draw();
         }
     }
 
@@ -367,6 +483,9 @@ impl EpisodeWedgeCard {
             imp.root.remove_css_class("is-hovered");
         }
         self.update_interactive_slide(true);
+        imp.feathered_thumb
+            .set_zoomed(imp.selected.get() || hovered, true);
+        self.queue_draw();
     }
 
     fn update_interactive_slide(&self, animate: bool) {
@@ -445,12 +564,16 @@ impl EpisodeWedgeCard {
         }
         imp.hovered.set(false);
         imp.selected.set(false);
+        imp.color_t.set(0.0);
         imp.interactive_x.set(0.0);
         imp.anim_offset_x.set(0.0);
         imp.anim_offset_y.set(0.0);
         imp.anim_opacity.set(1.0);
         imp.root.remove_css_class("is-selected");
         imp.root.remove_css_class("is-hovered");
+        imp.feathered_thumb.set_zoomed(false, false);
+        imp.progress_ring.clear();
+        imp.progress_ring.set_visible(false);
         self.set_sensitive(true);
     }
 

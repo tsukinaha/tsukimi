@@ -21,7 +21,10 @@ pub use widgets::{
 };
 
 pub fn init() {
+    widgets::faded_backdrop::FadedBackdrop::ensure_type();
     widgets::fixed_bin::FixedBin::ensure_type();
+    widgets::hero_transition::HeroStage::ensure_type();
+    widgets::hero_transition::HeroTarget::ensure_type();
     widgets::circular_progress_bin::CircularProgressBin::ensure_type();
     widgets::reorder_box::ReorderBox::ensure_type();
     widgets::lazy_diff_view::LazyDiffView::ensure_type();
@@ -34,6 +37,7 @@ pub fn init() {
     widgets::item_carousel::ItemCarousel::ensure_type();
     widgets::star_toggle::StarToggle::ensure_type();
     widgets::horbu_scrolled::HorbuScrolled::ensure_type();
+    widgets::episode_panel::FeatheredThumb::ensure_type();
     widgets::episode_panel::EpisodeRangeSlider::ensure_type();
     widgets::episode_panel::EpisodeWedgeCard::ensure_type();
     widgets::episode_panel::EpisodeWedgeView::ensure_type();
@@ -45,6 +49,8 @@ pub fn init() {
     widgets::picture_loader::PictureLoader::ensure_type();
     widgets::hortu_scrolled::HortuScrolled::ensure_type();
     widgets::item_actionbox::ItemActionsBox::ensure_type();
+    widgets::item::ItemSections::ensure_type();
+    widgets::item::ItemPlaybackSelectors::ensure_type();
 
     mpv::danmaku_scale_row::DanmakuScaleRow::ensure_type();
     mpv::sink::MPVPlaySink::ensure_type();

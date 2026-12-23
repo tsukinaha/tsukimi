@@ -1,3 +1,4 @@
+pub mod feathered_thumb;
 pub mod range_slider;
 pub mod season_item;
 pub mod wedge_card;
@@ -24,6 +25,7 @@ use gtk::{
     template_callbacks,
 };
 
+pub use feathered_thumb::FeatheredThumb;
 pub use range_slider::EpisodeRangeSlider;
 pub use season_item::SeasonPopoverItem;
 pub use wedge_card::EpisodeWedgeCard;
@@ -171,6 +173,10 @@ impl EpisodePanel {
         self.reset_filters();
     }
 
+    pub fn set_season_selector_visible(&self, visible: bool) {
+        self.imp().season_button.set_visible(visible);
+    }
+
     pub fn set_seasons(&self, seasons: &[SimpleListItem], selected_index: Option<u32>) {
         let imp = self.imp();
         let selected = selected_index.map(|i| i as usize).unwrap_or(0);
@@ -253,6 +259,7 @@ impl EpisodePanel {
         *imp.selected_episode_id.borrow_mut() = selected_id.map(ToOwned::to_owned);
 
         let (min_ep, max_ep) = Self::episode_bounds(&episodes);
+        imp.wedge_view.set_episode_bounds(min_ep, max_ep);
         imp.all_episodes.replace(episodes);
 
         if season_changed {

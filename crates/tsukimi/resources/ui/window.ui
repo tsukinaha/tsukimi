@@ -206,13 +206,15 @@
                                   </object>
                                 </child>
                                 <child>
-                                  <object class="AdwNavigationView" id="mainview">
-                                    <signal name="popped" handler="on_mainview_popped" swapped="yes"/>
-                                    <style>
-                                      <class name="player-toolbar-scroll-area"/>
-                                    </style>
-                                    <child>
-                                      <object class="AdwNavigationPage" id="mainpage">
+                                  <object class="HeroStage" id="hero_stage">
+                                    <property name="child">
+                                      <object class="AdwNavigationView" id="mainview">
+                                        <signal name="popped" handler="on_mainview_popped" swapped="yes"/>
+                                        <style>
+                                          <class name="player-toolbar-scroll-area"/>
+                                        </style>
+                                        <child>
+                                          <object class="AdwNavigationPage" id="mainpage">
                                         <property name="tag">mainpage</property>
                                         <property name="title">Tsukimi</property>
                                         <property name="child">
@@ -381,6 +383,8 @@
                                         </property>
                                       </object>
                                     </child>
+                                  </object>
+                                    </property>
                                   </object>
                                 </child>
                               </object>

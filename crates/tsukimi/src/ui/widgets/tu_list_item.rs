@@ -439,6 +439,7 @@ pub mod imp {
     impl TuListItem {
         pub fn set_item(&self, item: TuItem) {
             let obj = self.obj();
+            self.cover_frame.set_opacity(1.0);
             self.item.replace(item);
             obj.refresh_item();
         }
@@ -509,6 +510,20 @@ impl TuListItem {
         self.imp().card_options.set(options);
     }
 
+    pub fn hero_cover_widget(&self) -> gtk::Widget {
+        self.imp().cover_frame.clone().upcast()
+    }
+
+    pub fn set_hero_cover_hidden(&self, hidden: bool) {
+        self.imp()
+            .cover_frame
+            .set_opacity(if hidden { 0.0 } else { 1.0 });
+    }
+
+    pub fn reset_hover_for_hero(&self) {
+        self.imp().hover_scale.reset_hover();
+    }
+
     fn card_options(&self) -> CardOptions {
         self.imp().card_options.get()
     }
@@ -574,6 +589,7 @@ impl TuListItem {
 
     pub fn unbind_item(&self) {
         let imp = self.imp();
+        imp.cover_frame.set_opacity(1.0);
 
         if let Some(child) = imp.overlay.child() {
             super::picture_loader::PictureLoader::reset_in(&child);

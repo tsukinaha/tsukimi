@@ -24,6 +24,64 @@ use gtk::{
     subclass::prelude::*,
 };
 
+fn lerp_rgba(a: gdk::RGBA, b: gdk::RGBA, t: f32) -> gdk::RGBA {
+    let t = t.clamp(0.0, 1.0);
+    gdk::RGBA::new(
+        a.red() + (b.red() - a.red()) * t,
+        a.green() + (b.green() - a.green()) * t,
+        a.blue() + (b.blue() - a.blue()) * t,
+        a.alpha() + (b.alpha() - a.alpha()) * t,
+    )
+}
+
+/// Evaluates the GTK tonal-to-accent progression at `t` in `[0.0, 1.0]`.
+/// Transitions smoothly from the current GTK light/dark neutral surface tone
+/// into `@accent_bg_color` and a luminous highlight peak at the high end.
+pub(super) fn tonal_accent_color(t: f32, accent: gdk::RGBA, is_dark: bool) -> gdk::RGBA {
+    let t = t.clamp(0.0, 1.0);
+    let surface = if is_dark {
+        gdk::RGBA::new(0.20, 0.21, 0.24, 1.0)
+    } else {
+        gdk::RGBA::new(0.84, 0.85, 0.88, 1.0)
+    };
+    let peak = if is_dark {
+        lerp_rgba(accent, gdk::RGBA::new(1.0, 1.0, 1.0, 1.0), 0.24)
+    } else {
+        lerp_rgba(accent, gdk::RGBA::new(0.08, 0.09, 0.11, 1.0), 0.18)
+    };
+
+    let c0 = lerp_rgba(surface, accent, if is_dark { 0.22 } else { 0.18 });
+    let c1 = lerp_rgba(surface, accent, if is_dark { 0.58 } else { 0.56 });
+    let c2 = gdk::RGBA::new(accent.red(), accent.green(), accent.blue(), 1.0);
+
+    if t < 0.45 {
+        lerp_rgba(c0, c1, t / 0.45)
+    } else if t < 0.82 {
+        lerp_rgba(c1, c2, (t - 0.45) / 0.37)
+    } else {
+        lerp_rgba(c2, peak, (t - 0.82) / 0.18)
+    }
+}
+
+fn tonal_gradient_stops(accent: gdk::RGBA, is_dark: bool, alpha: f32) -> [gsk::ColorStop; 4] {
+    let with_a = |c: gdk::RGBA| gdk::RGBA::new(c.red(), c.green(), c.blue(), alpha);
+    [
+        gsk::ColorStop::new(0.00, with_a(tonal_accent_color(0.00, accent, is_dark))),
+        gsk::ColorStop::new(0.45, with_a(tonal_accent_color(0.45, accent, is_dark))),
+        gsk::ColorStop::new(0.82, with_a(tonal_accent_color(0.82, accent, is_dark))),
+        gsk::ColorStop::new(1.00, with_a(tonal_accent_color(1.00, accent, is_dark))),
+    ]
+}
+
+fn contrasting_text_color(bg: gdk::RGBA, alpha: f32) -> gdk::RGBA {
+    let lum = 0.2126 * bg.red() + 0.7152 * bg.green() + 0.0722 * bg.blue();
+    if lum > 0.56 {
+        gdk::RGBA::new(0.08, 0.09, 0.11, alpha)
+    } else {
+        gdk::RGBA::new(1.0, 1.0, 1.0, alpha)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum DragMode {
     None,
@@ -625,7 +683,16 @@ impl EpisodeRangeSlider {
         snapshot.push_rounded_clip(&track_rr);
         snapshot.append_color(&track_bg, &track_rect);
 
-        // Full-height unified accent range (zero box-in-box, zero bottom corner wedges)
+        // Subtle dimmed tonal-to-accent track preview across full width
+        let dim_stops = tonal_gradient_stops(accent, is_dark, if is_dark { 0.16 } else { 0.12 });
+        snapshot.append_linear_gradient(
+            &track_rect,
+            &graphene::Point::new(0.0, 0.0),
+            &graphene::Point::new(w, 0.0),
+            &dim_stops,
+        );
+
+        // Active selected range slice mapped to the same full-width tonal-to-accent ramp
         let cap_h = (h - 1.0).max(16.0);
         let cap_x = x0;
         let cap_w = (x1 + thumb_w - x0).max(thumb_w);
@@ -642,21 +709,25 @@ impl EpisodeRangeSlider {
         let band_active =
             matches!(dragging, DragMode::RangeBand { .. }) || hover == HoverTarget::Band;
 
-        // Calm unified accent wash across the whole enclosed range
-        let wash_alpha = if band_active {
-            if is_dark { 0.24 } else { 0.18 }
+        let active_alpha = if band_active {
+            if is_dark { 0.72 } else { 0.64 }
         } else if is_dark {
-            0.16
+            0.56
         } else {
-            0.12
+            0.48
         };
+        let active_stops = tonal_gradient_stops(accent, is_dark, active_alpha);
         snapshot.push_rounded_clip(&cap_rr);
-        snapshot.append_color(
-            &gdk::RGBA::new(accent.red(), accent.green(), accent.blue(), wash_alpha),
-            &cap_rect,
+        snapshot.append_linear_gradient(
+            &track_rect,
+            &graphene::Point::new(0.0, 0.0),
+            &graphene::Point::new(w, 0.0),
+            &active_stops,
         );
 
-        // Floating bold numbers at both ends with soft Adwaita pill highlight only on hover/drag
+        let t0_center = ((x0 + thumb_w * 0.5) / w).clamp(0.0, 1.0);
+        let t1_center = ((x1 + thumb_w * 0.5) / w).clamp(0.0, 1.0);
+
         self.draw_endpoint(
             snapshot,
             x0,
@@ -664,8 +735,8 @@ impl EpisodeRangeSlider {
             thumb_w,
             cap_h,
             &start.to_string(),
-            fg,
-            accent,
+            tonal_accent_color(t0_center, accent, is_dark),
+            active_alpha,
             is_dark,
             hover == HoverTarget::StartThumb,
             matches!(dragging, DragMode::StartThumb { .. }),
@@ -677,8 +748,8 @@ impl EpisodeRangeSlider {
             thumb_w,
             cap_h,
             &end.to_string(),
-            fg,
-            accent,
+            tonal_accent_color(t1_center, accent, is_dark),
+            active_alpha,
             is_dark,
             hover == HoverTarget::EndThumb,
             matches!(dragging, DragMode::EndThumb { .. }),
@@ -687,11 +758,11 @@ impl EpisodeRangeSlider {
 
         // Delicate Adwaita accent enclosing outline wrapping the entire dual-thumb range
         let rim_alpha = if band_active || dragging != DragMode::None {
-            if is_dark { 0.72 } else { 0.65 }
+            if is_dark { 0.85 } else { 0.78 }
         } else if is_dark {
-            0.46
+            0.58
         } else {
-            0.42
+            0.52
         };
         let rim_color = gdk::RGBA::new(accent.red(), accent.green(), accent.blue(), rim_alpha);
         snapshot.append_border(&cap_rr, &[1.25; 4], &[rim_color; 4]);
@@ -706,7 +777,7 @@ impl EpisodeRangeSlider {
     #[allow(clippy::too_many_arguments)]
     fn draw_endpoint(
         &self, snapshot: &gtk::Snapshot, x: f32, y: f32, width: f32, height: f32, text: &str,
-        fg: gdk::RGBA, accent: gdk::RGBA, is_dark: bool, hovered: bool, dragged: bool,
+        stop_color: gdk::RGBA, band_alpha: f32, is_dark: bool, hovered: bool, dragged: bool,
     ) {
         let inset = 4.0;
         let pill_rect = graphene::Rect::new(
@@ -717,30 +788,31 @@ impl EpisodeRangeSlider {
         );
         let pill_rr = gsk::RoundedRect::from_rect(pill_rect, 4.5);
 
+        let base_surface = if is_dark {
+            gdk::RGBA::new(0.14, 0.15, 0.17, 1.0)
+        } else {
+            gdk::RGBA::new(0.94, 0.94, 0.95, 1.0)
+        };
+        let mut effective_bg = lerp_rgba(base_surface, stop_color, band_alpha);
+
         if dragged || hovered {
-            let pill_alpha = if dragged {
-                if is_dark { 0.36 } else { 0.28 }
-            } else if is_dark {
-                0.20
+            let overlay = if is_dark {
+                gdk::RGBA::new(1.0, 1.0, 1.0, if dragged { 0.24 } else { 0.14 })
             } else {
-                0.16
+                gdk::RGBA::new(0.0, 0.0, 0.0, if dragged { 0.14 } else { 0.08 })
             };
             snapshot.push_rounded_clip(&pill_rr);
-            snapshot.append_color(
-                &gdk::RGBA::new(accent.red(), accent.green(), accent.blue(), pill_alpha),
-                &pill_rect,
-            );
+            snapshot.append_color(&overlay, &pill_rect);
             snapshot.pop();
+            effective_bg = lerp_rgba(
+                effective_bg,
+                gdk::RGBA::new(overlay.red(), overlay.green(), overlay.blue(), 1.0),
+                overlay.alpha(),
+            );
         }
 
-        // Blend accent slightly toward foreground so numbers stay crisp in both dark & light themes
-        let mix = if is_dark { 0.28 } else { 0.22 };
-        let text_color = gdk::RGBA::new(
-            accent.red() * (1.0 - mix) + fg.red() * mix,
-            accent.green() * (1.0 - mix) + fg.green() * mix,
-            accent.blue() * (1.0 - mix) + fg.blue() * mix,
-            if dragged || hovered { 1.0 } else { 0.94 },
-        );
+        let text_color =
+            contrasting_text_color(effective_bg, if dragged || hovered { 1.0 } else { 0.95 });
 
         let layout = self.create_pango_layout(Some(text));
         let mut font_desc = pango::FontDescription::new();
