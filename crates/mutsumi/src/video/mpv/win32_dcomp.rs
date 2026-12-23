@@ -34,7 +34,6 @@ use crate::{
     PlayParams,
     video::{
         MpvValue,
-        MutsumiMpvError,
         backend::{
             TrackKind,
             TrackSelection,
@@ -191,7 +190,7 @@ mod imp {
             SIGNALS.get_or_init(|| {
                 vec![
                     Signal::builder("mutsumi-error")
-                        .param_types([MutsumiMpvError::static_type()])
+                        .param_types([glib::Type::I32])
                         .build(),
                 ]
             })
