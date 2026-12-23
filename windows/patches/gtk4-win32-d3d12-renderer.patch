@@ -665,158 +665,6 @@
  void   _gdk_win32_print_dc             (HDC          hdc);
  
  char *_gdk_win32_surface_state_to_string (GdkToplevelState state);
---- a/gdk/win32/gdksurface-win32.c	2026-12-22 23:40:10.585221862 +0800
-+++ b/gdk/win32/gdksurface-win32.c	2026-12-23 00:01:19.416115011 +0800
-@@ -142,6 +142,36 @@
-       surface->hicon_small = NULL;
-     }
- 
-+  if (surface->dcomp_underlay_content != NULL)
-+    {
-+      IUnknown_Release (surface->dcomp_underlay_content);
-+      surface->dcomp_underlay_content = NULL;
-+    }
-+
-+  if (surface->dcomp_underlay_visual != NULL)
-+    {
-+      IDCompositionVisual_Release (surface->dcomp_underlay_visual);
-+      surface->dcomp_underlay_visual = NULL;
-+    }
-+
-+  if (surface->dcomp_visual != NULL)
-+    {
-+      IDCompositionVisual_Release (surface->dcomp_visual);
-+      surface->dcomp_visual = NULL;
-+    }
-+
-+  if (surface->dcomp_root_visual != NULL)
-+    {
-+      IDCompositionVisual_Release (surface->dcomp_root_visual);
-+      surface->dcomp_root_visual = NULL;
-+    }
-+
-+  if (surface->dcomp_target != NULL)
-+    {
-+      IDCompositionTarget_Release (surface->dcomp_target);
-+      surface->dcomp_target = NULL;
-+    }
-+
-   _gdk_win32_surface_unregister_dnd (GDK_SURFACE (surface));
- 
-   surface->cb_session_query_end = NULL;
-@@ -511,8 +541,22 @@
-                                                         impl->handle,
-                                                         FALSE,
-                                                         &impl->dcomp_target));
-+      hr_warn (IDCompositionDevice_CreateVisual (dcomp_device, &impl->dcomp_root_visual));
-+      hr_warn (IDCompositionDevice_CreateVisual (dcomp_device, &impl->dcomp_underlay_visual));
-       hr_warn (IDCompositionDevice_CreateVisual (dcomp_device, &impl->dcomp_visual));
--      hr_warn (IDCompositionTarget_SetRoot (impl->dcomp_target, impl->dcomp_visual));
-+      if (impl->dcomp_root_visual && impl->dcomp_underlay_visual && impl->dcomp_visual)
-+        {
-+          hr_warn (IDCompositionVisual_AddVisual (impl->dcomp_root_visual,
-+                                                  impl->dcomp_underlay_visual,
-+                                                  FALSE,
-+                                                  NULL));
-+          hr_warn (IDCompositionVisual_AddVisual (impl->dcomp_root_visual,
-+                                                  impl->dcomp_visual,
-+                                                  TRUE,
-+                                                  impl->dcomp_underlay_visual));
-+          hr_warn (IDCompositionTarget_SetRoot (impl->dcomp_target,
-+                                                impl->dcomp_root_visual));
-+        }
-     }
- 
-   gdk_win32_surface_enable_transparency (surface);
-@@ -552,6 +596,14 @@
-       gdk_win32_surface_set_transient_for (surface, NULL);
-     }
- 
-+  if (impl->dcomp_underlay_visual != NULL)
-+    hr_warn (IDCompositionVisual_SetContent (impl->dcomp_underlay_visual, NULL));
-+  if (impl->dcomp_underlay_content != NULL)
-+    {
-+      IUnknown_Release (impl->dcomp_underlay_content);
-+      impl->dcomp_underlay_content = NULL;
-+    }
-+
-   if (!foreign_destroy)
-     {
-       surface->destroyed = TRUE;
-@@ -3572,6 +3624,60 @@
-   hr_warn (IDCompositionDevice_Commit (dcomp_device));
- }
- 
-+gboolean
-+gdk_win32_surface_set_dcomp_underlay (GdkSurface *surface,
-+                                      gpointer    dcomp_content,
-+                                      float       x,
-+                                      float       y,
-+                                      float       width,
-+                                      float       height)
-+{
-+  GdkWin32Surface *self;
-+  GdkWin32Display *display;
-+  IDCompositionDevice *dcomp_device;
-+  IUnknown *content = (IUnknown *) dcomp_content;
-+
-+  g_return_val_if_fail (GDK_IS_WIN32_SURFACE (surface), FALSE);
-+
-+  self = GDK_WIN32_SURFACE (surface);
-+  display = GDK_WIN32_DISPLAY (gdk_surface_get_display (surface));
-+  dcomp_device = gdk_win32_display_get_dcomp_device (display);
-+  if (dcomp_device == NULL || self->dcomp_underlay_visual == NULL)
-+    return FALSE;
-+
-+  if (content == NULL || width <= 0.0f || height <= 0.0f)
-+    {
-+      hr_warn (IDCompositionVisual_SetContent (self->dcomp_underlay_visual, NULL));
-+      if (self->dcomp_underlay_content != NULL)
-+        {
-+          IUnknown_Release (self->dcomp_underlay_content);
-+          self->dcomp_underlay_content = NULL;
-+        }
-+      hr_warn (IDCompositionDevice_Commit (dcomp_device));
-+      return TRUE;
-+    }
-+
-+  if (self->dcomp_underlay_content != content)
-+    {
-+      IUnknown *old_content = self->dcomp_underlay_content;
-+
-+      IUnknown_AddRef (content);
-+      self->dcomp_underlay_content = content;
-+      hr_warn (IDCompositionVisual_SetContent (self->dcomp_underlay_visual, content));
-+      if (old_content != NULL)
-+        IUnknown_Release (old_content);
-+    }
-+
-+  hr_warn (IDCompositionVisual_SetOffsetX (self->dcomp_underlay_visual, x));
-+  hr_warn (IDCompositionVisual_SetOffsetY (self->dcomp_underlay_visual, y));
-+  {
-+    D2D_RECT_F clip = { 0.0f, 0.0f, width, height };
-+    hr_warn (IDCompositionVisual_SetClip (self->dcomp_underlay_visual, &clip));
-+  }
-+  hr_warn (IDCompositionDevice_Commit (dcomp_device));
-+  return TRUE;
-+}
-+
- GdkSurface *
- gdk_win32_drag_surface_new (GdkDisplay *display)
- {
---- a/gdk/win32/gdksurface-win32.h	2026-12-23 00:00:55.357993779 +0800
-+++ b/gdk/win32/gdksurface-win32.h	2026-12-23 00:01:19.397115150 +0800
-@@ -134,7 +134,10 @@
-   HANDLE handle;
- 
-   IDCompositionTarget *dcomp_target;
-+  IDCompositionVisual *dcomp_root_visual;
-+  IDCompositionVisual *dcomp_underlay_visual;
-   IDCompositionVisual *dcomp_visual;
-+  IUnknown *dcomp_underlay_content;
- 
-   HICON   hicon_big;
-   HICON   hicon_small;
 --- a/gdk/win32/gdkwin32misc.h	2026-12-23 00:00:55.359667952 +0800
 +++ b/gdk/win32/gdkwin32misc.h	2026-12-23 00:01:19.406115084 +0800
 @@ -63,5 +63,13 @@
@@ -6205,3 +6053,415 @@
  if vulkan_dep.found() and glslc.found()
    have_vulkan = true
    vulkan_pkg_found = vulkan_dep.type_name() == 'pkgconfig'
+--- a/gdk/win32/gdkcursor-win32.c	2026-12-23 13:18:01.030770916 +0800
++++ b/gdk/win32/gdkcursor-win32.c	2026-12-23 13:16:33.550505590 +0800
+@@ -73,7 +73,17 @@
+   { "sw-resize", IDC_SIZENESW },
+   { "nwse-resize", IDC_SIZENWSE },
+   { "nw-resize", IDC_SIZENWSE },
+-  { "se-resize", IDC_SIZENWSE }
++  { "se-resize", IDC_SIZENWSE },
++  { "grab", IDC_HAND },
++  { "grabbing", IDC_SIZEALL },
++  { "copy", IDC_ARROW },
++  { "alias", IDC_ARROW },
++  { "context-menu", IDC_ARROW },
++  { "no-drop", IDC_NO },
++  { "cell", IDC_CROSS },
++  { "vertical-text", IDC_IBEAM },
++  { "zoom-in", IDC_ARROW },
++  { "zoom-out", IDC_ARROW }
+ };
+ 
+ typedef struct _GdkWin32HCursorTableEntry GdkWin32HCursorTableEntry;
+@@ -793,8 +803,8 @@
+ {
+   int i;
+ 
+-  for (i = 0; i < G_N_ELEMENTS (cursors); i++)
+-    if (cursors[i].name == NULL || strcmp (cursors[i].name, name) == 0)
++  for (i = 0; i < G_N_ELEMENTS (cursors) && cursors[i].name != NULL; i++)
++    if (strcmp (cursors[i].name, name) == 0)
+       return gdk_win32_hcursor_new (display, hcursor_from_x_cursor (i, name), TRUE);
+ 
+   return NULL;
+@@ -884,7 +894,13 @@
+   /* Allow to load named cursor resources linked into the executable.
+    * Cursors obtained with LoadCursor() cannot be destroyed.
+    */
+-  return gdk_win32_hcursor_new (display, LoadCursorA (hinstance, name), FALSE);
++  {
++    HCURSOR hcursor = LoadCursorA (hinstance, name);
++    if (hcursor != NULL)
++      return gdk_win32_hcursor_new (display, hcursor, FALSE);
++  }
++
++  return NULL;
+ }
+ 
+ static HICON
+--- a/gdk/win32/gdkevents-win32.c	2026-12-23 13:18:01.030901413 +0800
++++ b/gdk/win32/gdkevents-win32.c	2026-12-23 13:16:33.626506396 +0800
+@@ -1266,9 +1266,18 @@
+     return FALSE;
+ 
+   /* If the surface has no particular input pass-through region,
+-   * then we can simply let DefWindowProc() handle the message */
++   * then we can simply let DefWindowProc() handle the message, except for
++   * CSD frame surfaces where WS_THICKFRAME must not steal edge hit-testing
++   * from GTK's client-side shadow/resize handling. */
+   if (surface->input_region == NULL)
+-    return FALSE;
++    {
++      if (GDK_IS_WIN32_SURFACE (surface) && GDK_WIN32_SURFACE (surface)->csd_frame_active)
++        {
++          *ret_valp = HTCLIENT;
++          return TRUE;
++        }
++      return FALSE;
++    }
+ 
+   if (!GetClientRect (hwnd, &client_rect))
+     return FALSE;
+@@ -1535,7 +1544,8 @@
+           mmi->ptMaxPosition.x = 0;
+           mmi->ptMaxPosition.y = 0;
+ 
+-          if (_gdk_win32_surface_lacks_wm_decorations (surface))
++          if (_gdk_win32_surface_lacks_wm_decorations (surface) &&
++              !GDK_WIN32_SURFACE (surface)->csd_frame_active)
+             {
+               mmi->ptMaxPosition.x += (nearest_info.rcWork.left - nearest_info.rcMonitor.left);
+               mmi->ptMaxPosition.y += (nearest_info.rcWork.top - nearest_info.rcMonitor.top);
+@@ -3048,6 +3058,49 @@
+ 				 msg->wParam ? "YES" : "NO",
+ 				 (gint64) msg->lParam));
+       break;
++    case WM_NCCALCSIZE:
++      if (surface != NULL &&
++          GDK_IS_WIN32_SURFACE (surface) &&
++          GDK_WIN32_SURFACE (surface)->csd_frame_active)
++        {
++          if (msg->wParam == TRUE &&
++              IsZoomed (msg->hwnd) &&
++              !(surface->state & GDK_TOPLEVEL_STATE_FULLSCREEN))
++            {
++              NCCALCSIZE_PARAMS *params = (NCCALCSIZE_PARAMS *) msg->lParam;
++              HMONITOR mon = MonitorFromWindow (msg->hwnd, MONITOR_DEFAULTTONEAREST);
++              MONITORINFO mi;
++
++              mi.cbSize = sizeof (mi);
++              if (GetMonitorInfo (mon, &mi))
++                params->rgrc[0] = mi.rcWork;
++            }
++          return_val = TRUE;
++          *ret_valp = 0;
++        }
++      break;
++
++    case WM_NCACTIVATE:
++      if (surface != NULL &&
++          GDK_IS_WIN32_SURFACE (surface) &&
++          GDK_WIN32_SURFACE (surface)->csd_frame_active &&
++          !IsIconic (msg->hwnd))
++        {
++          return_val = TRUE;
++          *ret_valp = TRUE;
++        }
++      break;
++
++    case WM_NCPAINT:
++      if (surface != NULL &&
++          GDK_IS_WIN32_SURFACE (surface) &&
++          GDK_WIN32_SURFACE (surface)->csd_frame_active)
++        {
++          return_val = TRUE;
++          *ret_valp = 0;
++        }
++      break;
++
+     case WM_NCHITTEST:
+       /* TODO: pass all messages to DwmDefWindowProc() first! */
+       return_val = handle_nchittest (msg->hwnd, surface,
+--- a/gdk/win32/gdksurface-win32.c	2026-12-23 13:18:01.032640854 +0800
++++ b/gdk/win32/gdksurface-win32.c	2026-12-23 13:16:33.584505950 +0800
+@@ -142,6 +142,36 @@
+       surface->hicon_small = NULL;
+     }
+ 
++  if (surface->dcomp_underlay_content != NULL)
++    {
++      IUnknown_Release (surface->dcomp_underlay_content);
++      surface->dcomp_underlay_content = NULL;
++    }
++
++  if (surface->dcomp_underlay_visual != NULL)
++    {
++      IDCompositionVisual_Release (surface->dcomp_underlay_visual);
++      surface->dcomp_underlay_visual = NULL;
++    }
++
++  if (surface->dcomp_visual != NULL)
++    {
++      IDCompositionVisual_Release (surface->dcomp_visual);
++      surface->dcomp_visual = NULL;
++    }
++
++  if (surface->dcomp_root_visual != NULL)
++    {
++      IDCompositionVisual_Release (surface->dcomp_root_visual);
++      surface->dcomp_root_visual = NULL;
++    }
++
++  if (surface->dcomp_target != NULL)
++    {
++      IDCompositionTarget_Release (surface->dcomp_target);
++      surface->dcomp_target = NULL;
++    }
++
+   _gdk_win32_surface_unregister_dnd (GDK_SURFACE (surface));
+ 
+   surface->cb_session_query_end = NULL;
+@@ -216,6 +246,9 @@
+ {
+   LONG style, exstyle;
+ 
++  if (GDK_IS_WIN32_SURFACE (surface) && GDK_WIN32_SURFACE (surface)->csd_frame_active)
++    return;
++
+   style = GetWindowLong (GDK_SURFACE_HWND (surface), GWL_STYLE);
+   exstyle = GetWindowLong (GDK_SURFACE_HWND (surface), GWL_EXSTYLE);
+   API_CALL (AdjustWindowRectEx, (rect, style, FALSE, exstyle));
+@@ -511,8 +544,22 @@
+                                                         impl->handle,
+                                                         FALSE,
+                                                         &impl->dcomp_target));
++      hr_warn (IDCompositionDevice_CreateVisual (dcomp_device, &impl->dcomp_root_visual));
++      hr_warn (IDCompositionDevice_CreateVisual (dcomp_device, &impl->dcomp_underlay_visual));
+       hr_warn (IDCompositionDevice_CreateVisual (dcomp_device, &impl->dcomp_visual));
+-      hr_warn (IDCompositionTarget_SetRoot (impl->dcomp_target, impl->dcomp_visual));
++      if (impl->dcomp_root_visual && impl->dcomp_underlay_visual && impl->dcomp_visual)
++        {
++          hr_warn (IDCompositionVisual_AddVisual (impl->dcomp_root_visual,
++                                                  impl->dcomp_underlay_visual,
++                                                  FALSE,
++                                                  NULL));
++          hr_warn (IDCompositionVisual_AddVisual (impl->dcomp_root_visual,
++                                                  impl->dcomp_visual,
++                                                  TRUE,
++                                                  impl->dcomp_underlay_visual));
++          hr_warn (IDCompositionTarget_SetRoot (impl->dcomp_target,
++                                                impl->dcomp_root_visual));
++        }
+     }
+ 
+   gdk_win32_surface_enable_transparency (surface);
+@@ -552,6 +599,14 @@
+       gdk_win32_surface_set_transient_for (surface, NULL);
+     }
+ 
++  if (impl->dcomp_underlay_visual != NULL)
++    hr_warn (IDCompositionVisual_SetContent (impl->dcomp_underlay_visual, NULL));
++  if (impl->dcomp_underlay_content != NULL)
++    {
++      IUnknown_Release (impl->dcomp_underlay_content);
++      impl->dcomp_underlay_content = NULL;
++    }
++
+   if (!foreign_destroy)
+     {
+       surface->destroyed = TRUE;
+@@ -1619,6 +1674,7 @@
+ void
+ _gdk_win32_surface_update_style_bits (GdkSurface *surface)
+ {
++  GdkWin32Surface *impl = GDK_WIN32_SURFACE (surface);
+   GdkWMDecoration decorations;
+   LONG old_style, new_style, old_exstyle, new_exstyle;
+   gboolean all;
+@@ -1627,6 +1683,8 @@
+   gboolean will_be_topmost;
+   gboolean was_layered;
+   gboolean will_be_layered;
++  gboolean was_csd_frame;
++  gboolean will_be_csd_frame;
+   HWND insert_after;
+   UINT flags;
+ 
+@@ -1636,9 +1694,13 @@
+   old_style = GetWindowLong (GDK_SURFACE_HWND (surface), GWL_STYLE);
+   old_exstyle = GetWindowLong (GDK_SURFACE_HWND (surface), GWL_EXSTYLE);
+ 
++  was_csd_frame = impl->csd_frame_active ? TRUE : FALSE;
++  will_be_csd_frame = FALSE;
++
+   GetClientRect (GDK_SURFACE_HWND (surface), &before);
+   after = before;
+-  AdjustWindowRectEx (&before, old_style, FALSE, old_exstyle);
++  if (!was_csd_frame)
++    AdjustWindowRectEx (&before, old_style, FALSE, old_exstyle);
+ 
+   was_topmost = (old_exstyle & WS_EX_TOPMOST) ? TRUE : FALSE;
+   was_layered = (old_exstyle & WS_EX_LAYERED) ? TRUE : FALSE;
+@@ -1669,23 +1731,37 @@
+ 
+   if (get_effective_surface_decorations (surface, &decorations))
+     {
+-      all = (decorations & GDK_DECOR_ALL);
++      if (GDK_IS_TOPLEVEL (surface) && !impl->decorate_all && decorations == 0)
++        {
++          /* Keep native frame style bits on CSD toplevels so Windows DWM plays
++           * smooth minimize / maximize / restore animations, while WM_NCCALCSIZE
++           * strips the native non-client border completely.
++           */
++          new_style |= WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
++          will_be_csd_frame = TRUE;
++        }
++      else
++        {
++          all = (decorations & GDK_DECOR_ALL);
+ 
+-      /* Keep this in sync with the test in _gdk_win32_surface_lacks_wm_decorations() */
+-      update_single_bit (&new_style, all, decorations & GDK_DECOR_BORDER, WS_BORDER);
+-      update_single_bit (&new_style, all, decorations & GDK_DECOR_RESIZEH, WS_THICKFRAME);
+-      update_single_bit (&new_style, all, decorations & GDK_DECOR_TITLE, WS_CAPTION);
+-      update_single_bit (&new_style, all, decorations & GDK_DECOR_MENU, WS_SYSMENU);
+-      update_single_bit (&new_style, all, decorations & GDK_DECOR_MAXIMIZE, WS_MAXIMIZEBOX);
++          /* Keep this in sync with the test in _gdk_win32_surface_lacks_wm_decorations() */
++          update_single_bit (&new_style, all, decorations & GDK_DECOR_BORDER, WS_BORDER);
++          update_single_bit (&new_style, all, decorations & GDK_DECOR_RESIZEH, WS_THICKFRAME);
++          update_single_bit (&new_style, all, decorations & GDK_DECOR_TITLE, WS_CAPTION);
++          update_single_bit (&new_style, all, decorations & GDK_DECOR_MENU, WS_SYSMENU);
++          update_single_bit (&new_style, all, decorations & GDK_DECOR_MAXIMIZE, WS_MAXIMIZEBOX);
++        }
+     }
+ 
+-  if (old_style == new_style && old_exstyle == new_exstyle )
++  if (old_style == new_style && old_exstyle == new_exstyle && was_csd_frame == will_be_csd_frame)
+     {
+       GDK_NOTE (MISC, g_print ("_gdk_win32_surface_update_style_bits: %p: no change\n",
+ 			       GDK_SURFACE_HWND (surface)));
+       return;
+     }
+ 
++  impl->csd_frame_active = will_be_csd_frame;
++
+   if (old_style != new_style)
+     {
+       GDK_NOTE (MISC, g_print ("_gdk_win32_surface_update_style_bits: %p: STYLE: %s => %s\n",
+@@ -1714,7 +1790,19 @@
+         }
+     }
+ 
+-  AdjustWindowRectEx (&after, new_style, FALSE, new_exstyle);
++  if (will_be_csd_frame && !was_csd_frame)
++    {
++      /* Prevent Windows 11 DWM from drawing a 1px native border or rounding
++       * the outer transparent CSD shadow box. Ignored cleanly on Windows 10.
++       */
++      DWORD corner_pref = 1; /* DWMWCP_DONOTROUND */
++      COLORREF border_none = 0xFFFFFFFEu; /* DWMWA_COLOR_NONE */
++      DwmSetWindowAttribute (GDK_SURFACE_HWND (surface), 33, &corner_pref, sizeof (corner_pref));
++      DwmSetWindowAttribute (GDK_SURFACE_HWND (surface), 34, &border_none, sizeof (border_none));
++    }
++
++  if (!will_be_csd_frame)
++    AdjustWindowRectEx (&after, new_style, FALSE, new_exstyle);
+ 
+   GetWindowRect (GDK_SURFACE_HWND (surface), &rect);
+   rect.left += after.left - before.left;
+@@ -2475,6 +2563,7 @@
+ 
+       impl->inhibit_configure = TRUE;
+       impl->force_recompute_size = FALSE;
++      impl->csd_frame_active = FALSE;
+ 
+       /* Send state change before configure event */
+       gdk_synthesize_surface_state (surface, 0, GDK_TOPLEVEL_STATE_FULLSCREEN);
+@@ -3572,6 +3661,60 @@
+   hr_warn (IDCompositionDevice_Commit (dcomp_device));
+ }
+ 
++gboolean
++gdk_win32_surface_set_dcomp_underlay (GdkSurface *surface,
++                                      gpointer    dcomp_content,
++                                      float       x,
++                                      float       y,
++                                      float       width,
++                                      float       height)
++{
++  GdkWin32Surface *self;
++  GdkWin32Display *display;
++  IDCompositionDevice *dcomp_device;
++  IUnknown *content = (IUnknown *) dcomp_content;
++
++  g_return_val_if_fail (GDK_IS_WIN32_SURFACE (surface), FALSE);
++
++  self = GDK_WIN32_SURFACE (surface);
++  display = GDK_WIN32_DISPLAY (gdk_surface_get_display (surface));
++  dcomp_device = gdk_win32_display_get_dcomp_device (display);
++  if (dcomp_device == NULL || self->dcomp_underlay_visual == NULL)
++    return FALSE;
++
++  if (content == NULL || width <= 0.0f || height <= 0.0f)
++    {
++      hr_warn (IDCompositionVisual_SetContent (self->dcomp_underlay_visual, NULL));
++      if (self->dcomp_underlay_content != NULL)
++        {
++          IUnknown_Release (self->dcomp_underlay_content);
++          self->dcomp_underlay_content = NULL;
++        }
++      hr_warn (IDCompositionDevice_Commit (dcomp_device));
++      return TRUE;
++    }
++
++  if (self->dcomp_underlay_content != content)
++    {
++      IUnknown *old_content = self->dcomp_underlay_content;
++
++      IUnknown_AddRef (content);
++      self->dcomp_underlay_content = content;
++      hr_warn (IDCompositionVisual_SetContent (self->dcomp_underlay_visual, content));
++      if (old_content != NULL)
++        IUnknown_Release (old_content);
++    }
++
++  hr_warn (IDCompositionVisual_SetOffsetX (self->dcomp_underlay_visual, x));
++  hr_warn (IDCompositionVisual_SetOffsetY (self->dcomp_underlay_visual, y));
++  {
++    D2D_RECT_F clip = { 0.0f, 0.0f, width, height };
++    hr_warn (IDCompositionVisual_SetClip (self->dcomp_underlay_visual, &clip));
++  }
++  hr_warn (IDCompositionDevice_Commit (dcomp_device));
++  return TRUE;
++}
++
+ GdkSurface *
+ gdk_win32_drag_surface_new (GdkDisplay *display)
+ {
+--- a/gdk/win32/gdksurface-win32.h	2026-12-23 13:18:01.031136728 +0800
++++ b/gdk/win32/gdksurface-win32.h	2026-12-23 13:16:33.568505780 +0800
+@@ -134,7 +134,10 @@
+   HANDLE handle;
+ 
+   IDCompositionTarget *dcomp_target;
++  IDCompositionVisual *dcomp_root_visual;
++  IDCompositionVisual *dcomp_underlay_visual;
+   IDCompositionVisual *dcomp_visual;
++  IUnknown *dcomp_underlay_content;
+ 
+   HICON   hicon_big;
+   HICON   hicon_small;
+@@ -176,6 +179,12 @@
+ 
+   guint popup_grab : 1;
+ 
++  /* If TRUE, this CSD toplevel retains WS_CAPTION/WS_THICKFRAME/WS_MAXIMIZEBOX
++   * so DWM plays native minimize/maximize/restore animations while WM_NCCALCSIZE
++   * eliminates the native non-client border.
++   */
++  guint csd_frame_active : 1;
++
+   GdkW32DragMoveResizeContext drag_move_resize_context;
+ 
+   /* Enable all decorations? */
