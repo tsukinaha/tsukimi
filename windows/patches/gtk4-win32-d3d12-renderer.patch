@@ -993,9 +993,9 @@
 +ID3D12Resource *        gsk_d3d12_buffer_get_d3d12_resource             (GskD3d12Buffer         *self);
 +
 +G_END_DECLS
---- a/gsk/gpu/gskd3d12device.c	1970-01-01 08:00:00.000000000 +0800
-+++ b/gsk/gpu/gskd3d12device.c	2026-12-22 23:41:58.900250991 +0800
-@@ -0,0 +1,1616 @@
+--- a/gsk/gpu/gskd3d12device.c
++++ b/gsk/gpu/gskd3d12device.c
+@@ -0,0 +1,1645 @@
 +#include "config.h"
 +
 +#include "gskd3d12deviceprivate.h"
@@ -1631,9 +1631,38 @@
 +  if (resource == NULL || self->device == NULL)
 +    return FALSE;
 +
-+  /* Avoid hoarding gigantic transient textures in the pool */
-+  if (width * height > 2048 * 2048)
++  /* Allow recycling up to full 4K UHD offscreen targets (eliminating per-frame
++   * WDDM CreateCommittedResource stalls during 4K transitions and blurs), while
++   * bounding how many >2048x2048 surfaces stay resident in the pool. */
++  if (width * height > 4096 * 2160)
 +    return FALSE;
++
++  if (width * height > 2048 * 2048)
++    {
++      gsize i, large_count = 0, first_large = G_MAXSIZE;
++
++      for (i = 0; i < self->offscreen_pool_len; i++)
++        {
++          if (self->offscreen_pool[i].width * self->offscreen_pool[i].height > 2048 * 2048)
++            {
++              if (first_large == G_MAXSIZE)
++                first_large = i;
++              large_count++;
++            }
++        }
++
++      if (large_count >= 6 && first_large < self->offscreen_pool_len)
++        {
++          gsk_d3d12_offscreen_entry_clear (self, &self->offscreen_pool[first_large]);
++          if (first_large + 1 < self->offscreen_pool_len)
++            {
++              memmove (&self->offscreen_pool[first_large],
++                       &self->offscreen_pool[first_large + 1],
++                       (self->offscreen_pool_len - first_large - 1) * sizeof (GskD3d12OffscreenEntry));
++            }
++          self->offscreen_pool_len--;
++        }
++    }
 +
 +  if (self->offscreen_pool_len >= GSK_D3D12_OFFSCREEN_POOL_MAX)
 +    {
@@ -2699,9 +2728,9 @@
 +                                                                         GdkGLTexture                   *texture);
 +
 +G_END_DECLS
---- a/gsk/gpu/gskd3d12frame.c	1970-01-01 08:00:00.000000000 +0800
-+++ b/gsk/gpu/gskd3d12frame.c	2026-12-22 23:41:58.922250407 +0800
-@@ -0,0 +1,444 @@
+--- a/gsk/gpu/gskd3d12frame.c
++++ b/gsk/gpu/gskd3d12frame.c
+@@ -0,0 +1,483 @@
 +#include "config.h"
 +
 +#include "gskd3d12frameprivate.h"
@@ -2720,7 +2749,8 @@
 +#include "gdk/win32/gdkd3d12utilsprivate.h"
 +#include "gdk/win32/gdkprivate-win32.h"
 +
-+#define GSK_D3D12_UPLOAD_STAGING_SIZE (4 * 1024 * 1024)
++#define GSK_D3D12_UPLOAD_STAGING_INIT_SIZE (16 * 1024 * 1024)
++#define GSK_D3D12_UPLOAD_STAGING_MAX_SIZE  (64 * 1024 * 1024)
 +
 +struct _GskD3d12Frame
 +{
@@ -2736,7 +2766,9 @@
 +  ID3D12Resource *upload_buffer;
 +  guchar *upload_data;
 +  gsize upload_size;
++  gsize upload_target_size;
 +  gsize upload_offset;
++  gsize upload_high_water;
 +
 +  guchar *cairo_scratch;
 +  gsize cairo_scratch_size;
@@ -2770,16 +2802,24 @@
 +{
 +  gsize aligned_offset;
 +
-+  if (size == 0 || size > GSK_D3D12_UPLOAD_STAGING_SIZE)
++  if (size == 0 || size > GSK_D3D12_UPLOAD_STAGING_MAX_SIZE)
 +    return NULL;
 +
 +  if (self->upload_buffer == NULL)
 +    {
++      GskD3d12Device *device;
 +      ID3D12Device *d3d12_device;
 +      void *mapped = NULL;
++      gsize alloc_size = MAX (self->upload_target_size, GSK_D3D12_UPLOAD_STAGING_INIT_SIZE);
 +      HRESULT hr;
 +
-+      GskD3d12Device *device = GSK_D3D12_DEVICE (gsk_gpu_frame_get_device (GSK_GPU_FRAME (self)));
++      while (alloc_size < size && alloc_size < GSK_D3D12_UPLOAD_STAGING_MAX_SIZE)
++        alloc_size *= 2;
++      alloc_size = MIN (alloc_size, GSK_D3D12_UPLOAD_STAGING_MAX_SIZE);
++      if (alloc_size < size)
++        return NULL;
++
++      device = GSK_D3D12_DEVICE (gsk_gpu_frame_get_device (GSK_GPU_FRAME (self)));
 +      d3d12_device = gsk_d3d12_device_get_d3d12_device (device);
 +      hr = ID3D12Device_CreateCommittedResource (d3d12_device,
 +                                                 (&(D3D12_HEAP_PROPERTIES) {
@@ -2790,7 +2830,7 @@
 +                                                 gsk_d3d12_device_get_default_heap_flags (device),
 +                                                 (&(D3D12_RESOURCE_DESC) {
 +                                                     .Dimension = D3D12_RESOURCE_DIMENSION_BUFFER,
-+                                                     .Width = GSK_D3D12_UPLOAD_STAGING_SIZE,
++                                                     .Width = alloc_size,
 +                                                     .Height = 1,
 +                                                     .DepthOrArraySize = 1,
 +                                                     .MipLevels = 1,
@@ -2815,7 +2855,8 @@
 +        }
 +
 +      self->upload_data = mapped;
-+      self->upload_size = GSK_D3D12_UPLOAD_STAGING_SIZE;
++      self->upload_size = alloc_size;
++      self->upload_target_size = alloc_size;
 +      self->upload_offset = 0;
 +    }
 +
@@ -2823,9 +2864,15 @@
 +    alignment = 1;
 +  aligned_offset = (self->upload_offset + alignment - 1) & ~(alignment - 1);
 +  if (aligned_offset + size > self->upload_size)
-+    return NULL;
++    {
++      if (aligned_offset + size > self->upload_high_water)
++        self->upload_high_water = aligned_offset + size;
++      return NULL;
++    }
 +
 +  self->upload_offset = aligned_offset + size;
++  if (self->upload_offset > self->upload_high_water)
++    self->upload_high_water = self->upload_offset;
 +  *out_offset = aligned_offset;
 +  *out_data = self->upload_data + aligned_offset;
 +  return self->upload_buffer;
@@ -2923,7 +2970,28 @@
 +
 +  gsk_d3d12_frame_wait_fence (self);
 +
++  if (self->upload_buffer != NULL &&
++      self->upload_high_water > self->upload_size &&
++      self->upload_size < GSK_D3D12_UPLOAD_STAGING_MAX_SIZE)
++    {
++      gsize next_size = self->upload_size;
++
++      while (next_size < self->upload_high_water &&
++             next_size < GSK_D3D12_UPLOAD_STAGING_MAX_SIZE)
++        next_size *= 2;
++      self->upload_target_size = MIN (next_size, GSK_D3D12_UPLOAD_STAGING_MAX_SIZE);
++
++      if (self->upload_data != NULL)
++        {
++          ID3D12Resource_Unmap (self->upload_buffer, 0, NULL);
++          self->upload_data = NULL;
++        }
++      gdk_win32_com_clear (&self->upload_buffer);
++      self->upload_size = 0;
++    }
++
 +  self->upload_offset = 0;
++  self->upload_high_water = 0;
 +
 +  hr_warn (ID3D12CommandAllocator_Reset (self->command_allocator));
 +  hr_warn (ID3D12GraphicsCommandList_Reset (self->command_list,
@@ -5634,8 +5702,8 @@
  
  #define GSK_RGBA_TO_VEC4(_color) (float[4]) { (_color)->red, (_color)->green, (_color)->blue, (_color)->alpha }
  #define GSK_RGBA_TO_VEC4_ALPHA(_color, _alpha) (float[4]) { (_color)->red, (_color)->green, (_color)->blue, (_color)->alpha * (_alpha) }
---- a/gsk/gpu/gskgpuuploadop.c	2026-12-22 23:39:19.250345706 +0800
-+++ b/gsk/gpu/gskgpuuploadop.c	2026-12-22 23:40:10.596748192 +0800
+--- a/gsk/gpu/gskgpuuploadop.c
++++ b/gsk/gpu/gskgpuuploadop.c
 @@ -12,6 +12,13 @@
  #include "gskvulkanbufferprivate.h"
  #include "gskvulkanimageprivate.h"
@@ -5650,7 +5718,7 @@
  
  #include "gdk/gdkcolorstateprivate.h"
  #include "gdk/gdkdmabuftextureprivate.h"
-@@ -256,6 +263,237 @@
+@@ -256,6 +263,238 @@
  }
  #endif
  
@@ -5868,7 +5936,8 @@
 +                                 GskD3d12CommandState *state,
 +                                 GskD3d12Image        *image,
 +                                 void                (* draw_func) (GskGpuOp *, guchar *, const GdkMemoryLayout *),
-+                                 GskGpuBuffer        **buffer)
++                                 GskGpuBuffer        **buffer,
++                                 gboolean              use_cached_staging)
 +{
 +  return gsk_gpu_upload_op_d3d12_command_with_area (op,
 +                                                    frame,
@@ -5881,14 +5950,14 @@
 +                                                    },
 +                                                    draw_func,
 +                                                    buffer,
-+                                                    FALSE);
++                                                    use_cached_staging);
 +}
 +#endif
 +
  typedef struct _GskGpuUploadTextureOp GskGpuUploadTextureOp;
  
  struct _GskGpuUploadTextureOp
-@@ -353,6 +591,23 @@
+@@ -353,6 +592,32 @@
                                         gsk_gpu_upload_texture_op_draw);
  }
  
@@ -5899,20 +5968,29 @@
 +                                         GskD3d12CommandState *state)
 +{
 +  GskGpuUploadTextureOp *self = (GskGpuUploadTextureOp *) op;
++  gboolean use_cached_staging;
++
++  /* Fast path: matching format at LOD 0 does a sequential row memcpy directly
++   * into write-combined upload memory. If CPU pixel format conversion or
++   * mipmapping is required, stage through cached RAM first to avoid WC stalls. */
++  use_cached_staging =
++    self->lod_level != 0 ||
++    gdk_texture_get_format (self->texture) != gsk_gpu_image_get_format (self->image);
 +
 +  return gsk_gpu_upload_op_d3d12_command (op,
 +                                          frame,
 +                                          state,
 +                                          GSK_D3D12_IMAGE (self->image),
 +                                          gsk_gpu_upload_texture_op_draw,
-+                                          &self->buffer);
++                                          &self->buffer,
++                                          use_cached_staging);
 +}
 +#endif
 +
  static const GskGpuOpClass GSK_GPU_UPLOAD_TEXTURE_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuUploadTextureOp),
    GSK_GPU_STAGE_UPLOAD,
-@@ -361,7 +616,10 @@
+@@ -361,7 +626,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_upload_texture_op_vk_command,
  #endif
@@ -5924,7 +6002,7 @@
  };
  
  GskGpuImage *
-@@ -549,6 +807,25 @@
+@@ -549,6 +817,25 @@
                                                   gsk_gpu_upload_cairo_op_draw);
  }
  
@@ -5950,7 +6028,7 @@
  static const GskGpuOpClass GSK_GPU_UPLOAD_CAIRO_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuUploadCairoOp),
    GSK_GPU_STAGE_UPLOAD,
-@@ -557,7 +834,10 @@
+@@ -557,7 +844,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_upload_cairo_op_vk_command,
  #endif
@@ -6379,8 +6457,8 @@
  }
  
  static HICON
---- a/gdk/win32/gdkevents-win32.c	2026-12-23 13:18:01.030901413 +0800
-+++ b/gdk/win32/gdkevents-win32.c	2026-12-23 13:16:33.626506396 +0800
+--- a/gdk/win32/gdkevents-win32.c
++++ b/gdk/win32/gdkevents-win32.c
 @@ -1266,9 +1266,18 @@
      return FALSE;
  
@@ -6462,6 +6540,40 @@
      case WM_NCHITTEST:
        /* TODO: pass all messages to DwmDefWindowProc() first! */
        return_val = handle_nchittest (msg->hwnd, surface,
+@@ -3137,14 +3190,16 @@
+ _gdk_win32_display_queue_events (GdkDisplay *display)
+ {
+   MSG msg;
++  guint count = 0;
+ 
+   if (modal_win32_dialog != NULL)
+     return;
+ 
+-  while (PeekMessageW (&msg, NULL, 0, 0, PM_REMOVE))
++  while (count < 64 && PeekMessageW (&msg, NULL, 0, 0, PM_REMOVE))
+     {
+       TranslateMessage (&msg);
+       DispatchMessageW (&msg);
++      count++;
+     }
+ }
+ 
+@@ -3175,12 +3230,11 @@
+ 
+   if (event_source->display->event_pause_count > 0)
+     retval = _gdk_event_queue_find_first (event_source->display) != NULL;
+-  else if (event_source->event_poll_fd.revents & G_IO_IN)
++  else
+     retval = (_gdk_event_queue_find_first (event_source->display) != NULL ||
+               (modal_win32_dialog == NULL &&
+-               GetQueueStatus (QS_ALLINPUT) != 0));
+-  else
+-    retval = FALSE;
++               ((event_source->event_poll_fd.revents & G_IO_IN) != 0 ||
++                GetQueueStatus (QS_ALLINPUT) != 0)));
+ 
+   return retval;
+ }
 --- a/gdk/win32/gdksurface-win32.c
 +++ b/gdk/win32/gdksurface-win32.c
 @@ -54,6 +54,7 @@
@@ -7356,3 +7468,68 @@
      HRESULT (STDMETHODCALLTYPE *SetContent)(
          IDCompositionVisual2 *This,
          IUnknown *content);
+--- a/gdk/loaders/gdkjpeg.c
++++ b/gdk/loaders/gdkjpeg.c
+@@ -155,6 +155,13 @@
+                 g_bytes_get_size (input_bytes));
+ 
+   jpeg_read_header (&info, TRUE);
++#if defined(G_OS_WIN32) && defined(JCS_EXTENSIONS)
++  /* D3D12/DXGI has no 24-bit RGB format; decode directly to 32-bit RGBX via
++   * libjpeg-turbo SIMD on the decoder thread so main-thread GPU upload is a
++   * pure memcpy with zero pixel conversion. */
++  if (info.out_color_space == JCS_RGB)
++    info.out_color_space = JCS_EXT_RGBX;
++#endif
+   jpeg_start_decompress (&info);
+ 
+   width = info.output_width;
+@@ -174,6 +181,13 @@
+       data = g_try_malloc_n (stride, height);
+       format = GDK_MEMORY_R8G8B8;
+       break;
++#if defined(G_OS_WIN32) && defined(JCS_EXTENSIONS)
++    case JCS_EXT_RGBX:
++      stride = 4 * width;
++      data = g_try_malloc_n (stride, height);
++      format = GDK_MEMORY_R8G8B8X8;
++      break;
++#endif
+     case JCS_CMYK:
+       stride = 4 * width;
+       data = g_try_malloc_n (stride, height);
+--- a/gdk/loaders/gdkpng.c
++++ b/gdk/loaders/gdkpng.c
+@@ -378,6 +378,18 @@
+   png_set_swap (png);
+ #endif
+ 
++#ifdef G_OS_WIN32
++  /* D3D12/DXGI has no 24-bit RGB format; pad 8-bit opaque RGB PNGs directly
++   * to 32-bit RGBX on the decoder thread so main-thread GPU upload is a pure
++   * memcpy with zero pixel conversion. */
++  if ((color_type == PNG_COLOR_TYPE_RGB || color_type == PNG_COLOR_TYPE_PALETTE) &&
++      !png_get_valid (png, info, PNG_INFO_tRNS) &&
++      depth <= 8)
++    {
++      png_set_filler (png, 0xFF, PNG_FILLER_AFTER);
++    }
++#endif
++
+   png_read_update_info (png, info);
+   png_get_IHDR (png, info,
+                 &width, &height, &depth,
+@@ -406,7 +418,12 @@
+     case PNG_COLOR_TYPE_RGB:
+       if (depth == 8)
+         {
+-          format = GDK_MEMORY_R8G8B8;
++#ifdef G_OS_WIN32
++          if (png_get_channels (png, info) == 4)
++            format = GDK_MEMORY_R8G8B8X8;
++          else
++#endif
++            format = GDK_MEMORY_R8G8B8;
+         }
+       else if (depth == 16)
+         {
