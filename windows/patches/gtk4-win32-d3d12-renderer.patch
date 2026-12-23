@@ -655,13 +655,28 @@
  /*
   * Like g_strdup_printf, but to a static buffer. Return value does not
   * have to be g_free()d. The buffer is of bounded size and reused
---- a/gdk/win32/gdkprivate-win32.h	2026-12-22 23:40:10.585042265 +0800
-+++ b/gdk/win32/gdkprivate-win32.h	2026-12-22 23:40:10.594085082 +0800
-@@ -122,6 +122,7 @@
+--- a/gdk/win32/gdkprivate-win32.h
++++ b/gdk/win32/gdkprivate-win32.h
+@@ -122,6 +122,22 @@
      } \
  }G_STMT_END
  
 +void   gdk_win32_com_release           (void         *com_ptr);
++gboolean gdk_win32_surface_has_dcomp_underlay      (GdkSurface *surface);
++void     gdk_win32_surface_set_dcomp_underlay_clip (GdkSurface *surface,
++                                                    gboolean    has_clip,
++                                                    float       left,
++                                                    float       top,
++                                                    float       right,
++                                                    float       bottom,
++                                                    float       tl_x,
++                                                    float       tl_y,
++                                                    float       tr_x,
++                                                    float       tr_y,
++                                                    float       br_x,
++                                                    float       br_y,
++                                                    float       bl_x,
++                                                    float       bl_y);
  void   _gdk_win32_print_dc             (HDC          hdc);
  
  char *_gdk_win32_surface_state_to_string (GdkToplevelState state);
@@ -4532,8 +4547,8 @@
  };
  
  void
---- a/gsk/gpu/gskgpunodeprocessor.c	2026-12-22 23:39:16.331582727 +0800
-+++ b/gsk/gpu/gskgpunodeprocessor.c	2026-12-23 00:01:19.426114939 +0800
+--- a/gsk/gpu/gskgpunodeprocessor.c
++++ b/gsk/gpu/gskgpunodeprocessor.c
 @@ -767,6 +767,11 @@
    g_object_unref (image);
  }
@@ -4672,6 +4687,270 @@
    gsk_gpu_node_processor_add_node (self, gsk_debug_node_get_child (node), 0);
  }
  
+@@ -4048,6 +4158,205 @@
+     }
+ }
+ 
++#ifdef GDK_WINDOWING_WIN32
++extern gboolean gdk_win32_surface_has_dcomp_underlay      (GdkSurface *surface);
++extern void     gdk_win32_surface_set_dcomp_underlay_clip (GdkSurface *surface,
++                                                           gboolean    has_clip,
++                                                           float       left,
++                                                           float       top,
++                                                           float       right,
++                                                           float       bottom,
++                                                           float       tl_x,
++                                                           float       tl_y,
++                                                           float       tr_x,
++                                                           float       tr_y,
++                                                           float       br_x,
++                                                           float       br_y,
++                                                           float       bl_x,
++                                                           float       bl_y);
++
++static gboolean
++gsk_gpu_find_win32_dcomp_hole_clip (GskRenderNode        *node,
++                                    float                 offset_x,
++                                    float                 offset_y,
++                                    gboolean              has_rounded,
++                                    const GskRoundedRect *rounded,
++                                    gboolean             *out_has_rounded,
++                                    GskRoundedRect       *out_rounded)
++{
++  if (node == NULL)
++    return FALSE;
++
++  switch (gsk_render_node_get_node_type (node))
++    {
++    case GSK_DEBUG_NODE:
++      if (g_strcmp0 (gsk_debug_node_get_message (node), "gdk-win32-dcomp-hole") == 0)
++        {
++          *out_has_rounded = has_rounded;
++          if (has_rounded)
++            *out_rounded = *rounded;
++          return TRUE;
++        }
++      return gsk_gpu_find_win32_dcomp_hole_clip (gsk_debug_node_get_child (node),
++                                                 offset_x, offset_y,
++                                                 has_rounded, rounded,
++                                                 out_has_rounded, out_rounded);
++
++    case GSK_CONTAINER_NODE:
++      {
++        gsize i, n = 0;
++        GskRenderNode **children = gsk_render_node_get_children (node, &n);
++        for (i = 0; i < n; i++)
++          {
++            if (gsk_gpu_find_win32_dcomp_hole_clip (children[i],
++                                                    offset_x, offset_y,
++                                                    has_rounded, rounded,
++                                                    out_has_rounded, out_rounded))
++              return TRUE;
++          }
++        return FALSE;
++      }
++
++    case GSK_TRANSFORM_NODE:
++      {
++        GskTransform *transform = gsk_transform_node_get_transform (node);
++        float dx = 0.0f, dy = 0.0f;
++
++        switch (gsk_transform_get_fine_category (transform))
++          {
++          case GSK_FINE_TRANSFORM_CATEGORY_IDENTITY:
++          case GSK_FINE_TRANSFORM_CATEGORY_2D_TRANSLATE:
++            gsk_transform_to_translate (transform, &dx, &dy);
++            break;
++          default:
++            break;
++          }
++        return gsk_gpu_find_win32_dcomp_hole_clip (gsk_transform_node_get_child (node),
++                                                   offset_x + dx, offset_y + dy,
++                                                   has_rounded, rounded,
++                                                   out_has_rounded, out_rounded);
++      }
++
++    case GSK_ROUNDED_CLIP_NODE:
++      {
++        GskRoundedRect r = *gsk_rounded_clip_node_get_clip (node);
++        r.bounds.origin.x += offset_x;
++        r.bounds.origin.y += offset_y;
++        if (has_rounded)
++          {
++            float ol = rounded->bounds.origin.x;
++            float ot = rounded->bounds.origin.y;
++            float or_ = ol + rounded->bounds.size.width;
++            float ob = ot + rounded->bounds.size.height;
++            float nl = MAX (ol, r.bounds.origin.x);
++            float nt = MAX (ot, r.bounds.origin.y);
++            float nr = MIN (or_, r.bounds.origin.x + r.bounds.size.width);
++            float nb = MIN (ob, r.bounds.origin.y + r.bounds.size.height);
++
++            r.bounds.origin.x = nl;
++            r.bounds.origin.y = nt;
++            r.bounds.size.width = MAX (0.0f, nr - nl);
++            r.bounds.size.height = MAX (0.0f, nb - nt);
++
++            if (nl <= ol + 1.0f && nt <= ot + 1.0f)
++              {
++                r.corner[GSK_CORNER_TOP_LEFT].width = MAX (r.corner[GSK_CORNER_TOP_LEFT].width,
++                                                           rounded->corner[GSK_CORNER_TOP_LEFT].width);
++                r.corner[GSK_CORNER_TOP_LEFT].height = MAX (r.corner[GSK_CORNER_TOP_LEFT].height,
++                                                            rounded->corner[GSK_CORNER_TOP_LEFT].height);
++              }
++            if (nr >= or_ - 1.0f && nt <= ot + 1.0f)
++              {
++                r.corner[GSK_CORNER_TOP_RIGHT].width = MAX (r.corner[GSK_CORNER_TOP_RIGHT].width,
++                                                            rounded->corner[GSK_CORNER_TOP_RIGHT].width);
++                r.corner[GSK_CORNER_TOP_RIGHT].height = MAX (r.corner[GSK_CORNER_TOP_RIGHT].height,
++                                                             rounded->corner[GSK_CORNER_TOP_RIGHT].height);
++              }
++            if (nr >= or_ - 1.0f && nb >= ob - 1.0f)
++              {
++                r.corner[GSK_CORNER_BOTTOM_RIGHT].width = MAX (r.corner[GSK_CORNER_BOTTOM_RIGHT].width,
++                                                               rounded->corner[GSK_CORNER_BOTTOM_RIGHT].width);
++                r.corner[GSK_CORNER_BOTTOM_RIGHT].height = MAX (r.corner[GSK_CORNER_BOTTOM_RIGHT].height,
++                                                                rounded->corner[GSK_CORNER_BOTTOM_RIGHT].height);
++              }
++            if (nl <= ol + 1.0f && nb >= ob - 1.0f)
++              {
++                r.corner[GSK_CORNER_BOTTOM_LEFT].width = MAX (r.corner[GSK_CORNER_BOTTOM_LEFT].width,
++                                                              rounded->corner[GSK_CORNER_BOTTOM_LEFT].width);
++                r.corner[GSK_CORNER_BOTTOM_LEFT].height = MAX (r.corner[GSK_CORNER_BOTTOM_LEFT].height,
++                                                               rounded->corner[GSK_CORNER_BOTTOM_LEFT].height);
++              }
++          }
++        return gsk_gpu_find_win32_dcomp_hole_clip (gsk_rounded_clip_node_get_child (node),
++                                                   offset_x, offset_y,
++                                                   TRUE, &r,
++                                                   out_has_rounded, out_rounded);
++      }
++
++    case GSK_CLIP_NODE:
++      return gsk_gpu_find_win32_dcomp_hole_clip (gsk_clip_node_get_child (node),
++                                                 offset_x, offset_y,
++                                                 has_rounded, rounded,
++                                                 out_has_rounded, out_rounded);
++
++    case GSK_OPACITY_NODE:
++      return gsk_gpu_find_win32_dcomp_hole_clip (gsk_opacity_node_get_child (node),
++                                                 offset_x, offset_y,
++                                                 has_rounded, rounded,
++                                                 out_has_rounded, out_rounded);
++
++    case GSK_SHADOW_NODE:
++      return gsk_gpu_find_win32_dcomp_hole_clip (gsk_shadow_node_get_child (node),
++                                                 offset_x, offset_y,
++                                                 has_rounded, rounded,
++                                                 out_has_rounded, out_rounded);
++
++    case GSK_BLUR_NODE:
++      return gsk_gpu_find_win32_dcomp_hole_clip (gsk_blur_node_get_child (node),
++                                                 offset_x, offset_y,
++                                                 has_rounded, rounded,
++                                                 out_has_rounded, out_rounded);
++
++    case GSK_COLOR_MATRIX_NODE:
++      return gsk_gpu_find_win32_dcomp_hole_clip (gsk_color_matrix_node_get_child (node),
++                                                 offset_x, offset_y,
++                                                 has_rounded, rounded,
++                                                 out_has_rounded, out_rounded);
++
++    case GSK_ISOLATION_NODE:
++      return gsk_gpu_find_win32_dcomp_hole_clip (gsk_isolation_node_get_child (node),
++                                                 offset_x, offset_y,
++                                                 has_rounded, rounded,
++                                                 out_has_rounded, out_rounded);
++
++    case GSK_SUBSURFACE_NODE:
++      return gsk_gpu_find_win32_dcomp_hole_clip (gsk_subsurface_node_get_child (node),
++                                                 offset_x, offset_y,
++                                                 has_rounded, rounded,
++                                                 out_has_rounded, out_rounded);
++
++    case GSK_COMPONENT_TRANSFER_NODE:
++      return gsk_gpu_find_win32_dcomp_hole_clip (gsk_component_transfer_node_get_child (node),
++                                                 offset_x, offset_y,
++                                                 has_rounded, rounded,
++                                                 out_has_rounded, out_rounded);
++
++    case GSK_CROSS_FADE_NODE:
++      return gsk_gpu_find_win32_dcomp_hole_clip (gsk_cross_fade_node_get_end_child (node),
++                                                 offset_x, offset_y,
++                                                 has_rounded, rounded,
++                                                 out_has_rounded, out_rounded) ||
++             gsk_gpu_find_win32_dcomp_hole_clip (gsk_cross_fade_node_get_start_child (node),
++                                                 offset_x, offset_y,
++                                                 has_rounded, rounded,
++                                                 out_has_rounded, out_rounded);
++
++    default:
++      return FALSE;
++    }
++}
++#endif
++
+ void
+ gsk_gpu_node_processor_process (GskGpuFrame           *frame,
+                                 GskGpuImage           *target,
+@@ -4063,6 +4372,57 @@
+   graphene_rect_t clip_bounds, tex_rect;
+   int i;
+ 
++#ifdef GDK_WINDOWING_WIN32
++  if (pass_type == GSK_RENDER_PASS_PRESENT)
++    {
++      GdkDrawContext *context = gsk_gpu_frame_get_context (frame);
++      GdkSurface *surface = context ? gdk_draw_context_get_surface (context) : NULL;
++
++      if (surface != NULL && gdk_win32_surface_has_dcomp_underlay (surface))
++        {
++          gboolean has_rounded = FALSE;
++          GskRoundedRect rounded;
++
++          if (gsk_gpu_find_win32_dcomp_hole_clip (node,
++                                                  -viewport->origin.x,
++                                                  -viewport->origin.y,
++                                                  FALSE,
++                                                  NULL,
++                                                  &has_rounded,
++                                                  &rounded))
++            {
++              if (has_rounded)
++                {
++                  float sx = (float) gsk_gpu_image_get_width (target) / viewport->size.width;
++                  float sy = (float) gsk_gpu_image_get_height (target) / viewport->size.height;
++
++                  gdk_win32_surface_set_dcomp_underlay_clip (
++                      surface,
++                      TRUE,
++                      rounded.bounds.origin.x * sx,
++                      rounded.bounds.origin.y * sy,
++                      (rounded.bounds.origin.x + rounded.bounds.size.width) * sx,
++                      (rounded.bounds.origin.y + rounded.bounds.size.height) * sy,
++                      rounded.corner[GSK_CORNER_TOP_LEFT].width * sx,
++                      rounded.corner[GSK_CORNER_TOP_LEFT].height * sy,
++                      rounded.corner[GSK_CORNER_TOP_RIGHT].width * sx,
++                      rounded.corner[GSK_CORNER_TOP_RIGHT].height * sy,
++                      rounded.corner[GSK_CORNER_BOTTOM_RIGHT].width * sx,
++                      rounded.corner[GSK_CORNER_BOTTOM_RIGHT].height * sy,
++                      rounded.corner[GSK_CORNER_BOTTOM_LEFT].width * sx,
++                      rounded.corner[GSK_CORNER_BOTTOM_LEFT].height * sy);
++                }
++              else
++                {
++                  gdk_win32_surface_set_dcomp_underlay_clip (
++                      surface, FALSE,
++                      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
++                }
++            }
++        }
++    }
++#endif
++
+   ccs = gdk_color_state_get_rendering_color_state (target_color_state);
+ 
+   if (gdk_color_state_equal (ccs, target_color_state))
 --- a/gsk/gpu/gskgpuop.c	2026-12-22 23:40:05.388127303 +0800
 +++ b/gsk/gpu/gskgpuop.c	2026-12-22 23:40:10.596122152 +0800
 @@ -37,3 +37,13 @@
@@ -6183,9 +6462,17 @@
      case WM_NCHITTEST:
        /* TODO: pass all messages to DwmDefWindowProc() first! */
        return_val = handle_nchittest (msg->hwnd, surface,
---- a/gdk/win32/gdksurface-win32.c	2026-12-23 13:18:01.032640854 +0800
-+++ b/gdk/win32/gdksurface-win32.c	2026-12-23 13:16:33.584505950 +0800
-@@ -142,6 +142,36 @@
+--- a/gdk/win32/gdksurface-win32.c
++++ b/gdk/win32/gdksurface-win32.c
+@@ -54,6 +54,7 @@
+ #include "gdkmonitor-win32.h"
+ 
+ #include <cairo-win32.h>
++#include <d3d11.h>
+ #include <dwmapi.h>
+ #include <math.h>
+ 
+@@ -142,6 +143,60 @@
        surface->hicon_small = NULL;
      }
  
@@ -6195,10 +6482,34 @@
 +      surface->dcomp_underlay_content = NULL;
 +    }
 +
++  if (surface->dcomp_underlay_clip != NULL)
++    {
++      IDCompositionRectangleClip_Release (surface->dcomp_underlay_clip);
++      surface->dcomp_underlay_clip = NULL;
++    }
++
++  if (surface->dcomp_underlay_bg_surface != NULL)
++    {
++      IDCompositionSurface_Release (surface->dcomp_underlay_bg_surface);
++      surface->dcomp_underlay_bg_surface = NULL;
++    }
++
++  if (surface->dcomp_underlay_bg_visual != NULL)
++    {
++      IDCompositionVisual_Release (surface->dcomp_underlay_bg_visual);
++      surface->dcomp_underlay_bg_visual = NULL;
++    }
++
 +  if (surface->dcomp_underlay_visual != NULL)
 +    {
 +      IDCompositionVisual_Release (surface->dcomp_underlay_visual);
 +      surface->dcomp_underlay_visual = NULL;
++    }
++
++  if (surface->dcomp_underlay_container != NULL)
++    {
++      IDCompositionVisual_Release (surface->dcomp_underlay_container);
++      surface->dcomp_underlay_container = NULL;
 +    }
 +
 +  if (surface->dcomp_visual != NULL)
@@ -6222,7 +6533,7 @@
    _gdk_win32_surface_unregister_dnd (GDK_SURFACE (surface));
  
    surface->cb_session_query_end = NULL;
-@@ -216,6 +246,9 @@
+@@ -216,6 +271,9 @@
  {
    LONG style, exstyle;
  
@@ -6232,36 +6543,57 @@
    style = GetWindowLong (GDK_SURFACE_HWND (surface), GWL_STYLE);
    exstyle = GetWindowLong (GDK_SURFACE_HWND (surface), GWL_EXSTYLE);
    API_CALL (AdjustWindowRectEx, (rect, style, FALSE, exstyle));
-@@ -511,8 +544,22 @@
+@@ -511,8 +569,36 @@
                                                          impl->handle,
                                                          FALSE,
                                                          &impl->dcomp_target));
 +      hr_warn (IDCompositionDevice_CreateVisual (dcomp_device, &impl->dcomp_root_visual));
++      hr_warn (IDCompositionDevice_CreateVisual (dcomp_device, &impl->dcomp_underlay_container));
++      hr_warn (IDCompositionDevice_CreateVisual (dcomp_device, &impl->dcomp_underlay_bg_visual));
 +      hr_warn (IDCompositionDevice_CreateVisual (dcomp_device, &impl->dcomp_underlay_visual));
        hr_warn (IDCompositionDevice_CreateVisual (dcomp_device, &impl->dcomp_visual));
 -      hr_warn (IDCompositionTarget_SetRoot (impl->dcomp_target, impl->dcomp_visual));
-+      if (impl->dcomp_root_visual && impl->dcomp_underlay_visual && impl->dcomp_visual)
++      if (impl->dcomp_root_visual &&
++          impl->dcomp_underlay_container &&
++          impl->dcomp_underlay_bg_visual &&
++          impl->dcomp_underlay_visual &&
++          impl->dcomp_visual)
 +        {
-+          hr_warn (IDCompositionVisual_AddVisual (impl->dcomp_root_visual,
++          hr_warn (IDCompositionVisual_AddVisual (impl->dcomp_underlay_container,
++                                                  impl->dcomp_underlay_bg_visual,
++                                                  FALSE,
++                                                  NULL));
++          hr_warn (IDCompositionVisual_AddVisual (impl->dcomp_underlay_container,
 +                                                  impl->dcomp_underlay_visual,
++                                                  TRUE,
++                                                  impl->dcomp_underlay_bg_visual));
++          hr_warn (IDCompositionVisual_AddVisual (impl->dcomp_root_visual,
++                                                  impl->dcomp_underlay_container,
 +                                                  FALSE,
 +                                                  NULL));
 +          hr_warn (IDCompositionVisual_AddVisual (impl->dcomp_root_visual,
 +                                                  impl->dcomp_visual,
 +                                                  TRUE,
-+                                                  impl->dcomp_underlay_visual));
++                                                  impl->dcomp_underlay_container));
 +          hr_warn (IDCompositionTarget_SetRoot (impl->dcomp_target,
 +                                                impl->dcomp_root_visual));
 +        }
      }
  
    gdk_win32_surface_enable_transparency (surface);
-@@ -552,6 +599,14 @@
+@@ -552,6 +638,21 @@
        gdk_win32_surface_set_transient_for (surface, NULL);
      }
  
++  if (impl->dcomp_underlay_bg_visual != NULL)
++    hr_warn (IDCompositionVisual_SetContent (impl->dcomp_underlay_bg_visual, NULL));
 +  if (impl->dcomp_underlay_visual != NULL)
 +    hr_warn (IDCompositionVisual_SetContent (impl->dcomp_underlay_visual, NULL));
++  if (impl->dcomp_underlay_container != NULL && impl->dcomp_clip_applied)
++    {
++      hr_warn (IDCompositionVisual_SetClipObject (impl->dcomp_underlay_container, NULL));
++      impl->dcomp_clip_applied = FALSE;
++    }
 +  if (impl->dcomp_underlay_content != NULL)
 +    {
 +      IUnknown_Release (impl->dcomp_underlay_content);
@@ -6271,7 +6603,7 @@
    if (!foreign_destroy)
      {
        surface->destroyed = TRUE;
-@@ -1619,6 +1674,7 @@
+@@ -1619,6 +1720,7 @@
  void
  _gdk_win32_surface_update_style_bits (GdkSurface *surface)
  {
@@ -6279,7 +6611,7 @@
    GdkWMDecoration decorations;
    LONG old_style, new_style, old_exstyle, new_exstyle;
    gboolean all;
-@@ -1627,6 +1683,8 @@
+@@ -1627,6 +1729,8 @@
    gboolean will_be_topmost;
    gboolean was_layered;
    gboolean will_be_layered;
@@ -6288,7 +6620,7 @@
    HWND insert_after;
    UINT flags;
  
-@@ -1636,9 +1694,13 @@
+@@ -1636,9 +1740,13 @@
    old_style = GetWindowLong (GDK_SURFACE_HWND (surface), GWL_STYLE);
    old_exstyle = GetWindowLong (GDK_SURFACE_HWND (surface), GWL_EXSTYLE);
  
@@ -6303,7 +6635,7 @@
  
    was_topmost = (old_exstyle & WS_EX_TOPMOST) ? TRUE : FALSE;
    was_layered = (old_exstyle & WS_EX_LAYERED) ? TRUE : FALSE;
-@@ -1669,23 +1731,37 @@
+@@ -1669,23 +1777,37 @@
  
    if (get_effective_surface_decorations (surface, &decorations))
      {
@@ -6349,7 +6681,7 @@
    if (old_style != new_style)
      {
        GDK_NOTE (MISC, g_print ("_gdk_win32_surface_update_style_bits: %p: STYLE: %s => %s\n",
-@@ -1714,7 +1790,19 @@
+@@ -1714,7 +1836,19 @@
          }
      }
  
@@ -6370,7 +6702,7 @@
  
    GetWindowRect (GDK_SURFACE_HWND (surface), &rect);
    rect.left += after.left - before.left;
-@@ -2475,6 +2563,7 @@
+@@ -2475,6 +2609,7 @@
  
        impl->inhibit_configure = TRUE;
        impl->force_recompute_size = FALSE;
@@ -6378,10 +6710,171 @@
  
        /* Send state change before configure event */
        gdk_synthesize_surface_state (surface, 0, GDK_TOPLEVEL_STATE_FULLSCREEN);
-@@ -3572,6 +3661,60 @@
+@@ -3572,6 +3707,239 @@
    hr_warn (IDCompositionDevice_Commit (dcomp_device));
  }
  
++static gboolean
++gdk_win32_surface_ensure_dcomp_underlay_bg (GdkWin32Surface     *self,
++                                            GdkWin32Display     *display,
++                                            IDCompositionDevice *dcomp_device)
++{
++  ID3D11Device *d3d11_device;
++  ID3D11DeviceContext *d3d11_ctx = NULL;
++  ID3D11Texture2D *tex = NULL;
++  POINT offset = { 0, 0 };
++  HRESULT hr;
++
++  if (self->dcomp_underlay_bg_surface != NULL)
++    return TRUE;
++
++  d3d11_device = gdk_win32_display_get_d3d11_device (display);
++  if (d3d11_device == NULL)
++    return FALSE;
++
++  hr = IDCompositionDevice_CreateSurface (dcomp_device,
++                                          1,
++                                          1,
++                                          DXGI_FORMAT_B8G8R8A8_UNORM,
++                                          DXGI_ALPHA_MODE_IGNORE,
++                                          &self->dcomp_underlay_bg_surface);
++  if (FAILED (hr) || self->dcomp_underlay_bg_surface == NULL)
++    return FALSE;
++
++  hr = IDCompositionSurface_BeginDraw (self->dcomp_underlay_bg_surface,
++                                       NULL,
++                                       &IID_ID3D11Texture2D,
++                                       (void **) &tex,
++                                       &offset);
++  if (SUCCEEDED (hr) && tex != NULL)
++    {
++      const guint32 black_pixel = 0xFF000000u;
++      D3D11_BOX box = {
++        (UINT) offset.x, (UINT) offset.y, 0,
++        (UINT) offset.x + 1, (UINT) offset.y + 1, 1
++      };
++
++      ID3D11Device_GetImmediateContext (d3d11_device, &d3d11_ctx);
++      if (d3d11_ctx != NULL)
++        {
++          ID3D11DeviceContext_UpdateSubresource (d3d11_ctx,
++                                                 (ID3D11Resource *) tex,
++                                                 0,
++                                                 &box,
++                                                 &black_pixel,
++                                                 4,
++                                                 4);
++          ID3D11DeviceContext_Release (d3d11_ctx);
++        }
++      ID3D11Texture2D_Release (tex);
++      hr_warn (IDCompositionSurface_EndDraw (self->dcomp_underlay_bg_surface));
++      return TRUE;
++    }
++
++  gdk_win32_com_clear (&self->dcomp_underlay_bg_surface);
++  return FALSE;
++}
++
++gboolean
++gdk_win32_surface_has_dcomp_underlay (GdkSurface *surface)
++{
++  if (!GDK_IS_WIN32_SURFACE (surface))
++    return FALSE;
++
++  return GDK_WIN32_SURFACE (surface)->dcomp_underlay_content != NULL;
++}
++
++void
++gdk_win32_surface_set_dcomp_underlay_clip (GdkSurface *surface,
++                                           gboolean    has_clip,
++                                           float       left,
++                                           float       top,
++                                           float       right,
++                                           float       bottom,
++                                           float       tl_x,
++                                           float       tl_y,
++                                           float       tr_x,
++                                           float       tr_y,
++                                           float       br_x,
++                                           float       br_y,
++                                           float       bl_x,
++                                           float       bl_y)
++{
++  GdkWin32Surface *self;
++  GdkWin32Display *display;
++  IDCompositionDevice *dcomp_device;
++  float params[12];
++
++  if (!GDK_IS_WIN32_SURFACE (surface))
++    return;
++
++  self = GDK_WIN32_SURFACE (surface);
++  if (self->dcomp_underlay_container == NULL)
++    return;
++
++  display = GDK_WIN32_DISPLAY (gdk_surface_get_display (surface));
++  dcomp_device = gdk_win32_display_get_dcomp_device (display);
++  if (dcomp_device == NULL)
++    return;
++
++  if (!has_clip)
++    {
++      if (!self->dcomp_clip_applied)
++        return;
++
++      hr_warn (IDCompositionVisual_SetClipObject (self->dcomp_underlay_container, NULL));
++      hr_warn (IDCompositionDevice_Commit (dcomp_device));
++      self->dcomp_clip_applied = FALSE;
++      return;
++    }
++
++  params[0] = left;
++  params[1] = top;
++  params[2] = right;
++  params[3] = bottom;
++  params[4] = tl_x;
++  params[5] = tl_y;
++  params[6] = tr_x;
++  params[7] = tr_y;
++  params[8] = br_x;
++  params[9] = br_y;
++  params[10] = bl_x;
++  params[11] = bl_y;
++
++  if (self->dcomp_clip_applied &&
++      memcmp (self->dcomp_clip_params, params, sizeof (params)) == 0)
++    return;
++
++  if (self->dcomp_underlay_clip == NULL)
++    {
++      HRESULT hr = IDCompositionDevice_CreateRectangleClip (dcomp_device,
++                                                            &self->dcomp_underlay_clip);
++      if (FAILED (hr) || self->dcomp_underlay_clip == NULL)
++        return;
++    }
++
++  hr_warn (IDCompositionRectangleClip_SetLeft (self->dcomp_underlay_clip, left));
++  hr_warn (IDCompositionRectangleClip_SetTop (self->dcomp_underlay_clip, top));
++  hr_warn (IDCompositionRectangleClip_SetRight (self->dcomp_underlay_clip, right));
++  hr_warn (IDCompositionRectangleClip_SetBottom (self->dcomp_underlay_clip, bottom));
++  hr_warn (IDCompositionRectangleClip_SetTopLeftRadiusX (self->dcomp_underlay_clip, tl_x));
++  hr_warn (IDCompositionRectangleClip_SetTopLeftRadiusY (self->dcomp_underlay_clip, tl_y));
++  hr_warn (IDCompositionRectangleClip_SetTopRightRadiusX (self->dcomp_underlay_clip, tr_x));
++  hr_warn (IDCompositionRectangleClip_SetTopRightRadiusY (self->dcomp_underlay_clip, tr_y));
++  hr_warn (IDCompositionRectangleClip_SetBottomRightRadiusX (self->dcomp_underlay_clip, br_x));
++  hr_warn (IDCompositionRectangleClip_SetBottomRightRadiusY (self->dcomp_underlay_clip, br_y));
++  hr_warn (IDCompositionRectangleClip_SetBottomLeftRadiusX (self->dcomp_underlay_clip, bl_x));
++  hr_warn (IDCompositionRectangleClip_SetBottomLeftRadiusY (self->dcomp_underlay_clip, bl_y));
++
++  if (!self->dcomp_clip_applied)
++    hr_warn (IDCompositionVisual_SetClipObject (self->dcomp_underlay_container,
++                                                (IDCompositionClip *) self->dcomp_underlay_clip));
++
++  hr_warn (IDCompositionDevice_Commit (dcomp_device));
++  memcpy (self->dcomp_clip_params, params, sizeof (params));
++  self->dcomp_clip_applied = TRUE;
++}
++
 +gboolean
 +gdk_win32_surface_set_dcomp_underlay (GdkSurface *surface,
 +                                      gpointer    dcomp_content,
@@ -6405,6 +6898,8 @@
 +
 +  if (content == NULL || width <= 0.0f || height <= 0.0f)
 +    {
++      if (self->dcomp_underlay_bg_visual != NULL)
++        hr_warn (IDCompositionVisual_SetContent (self->dcomp_underlay_bg_visual, NULL));
 +      hr_warn (IDCompositionVisual_SetContent (self->dcomp_underlay_visual, NULL));
 +      if (self->dcomp_underlay_content != NULL)
 +        {
@@ -6413,6 +6908,22 @@
 +        }
 +      hr_warn (IDCompositionDevice_Commit (dcomp_device));
 +      return TRUE;
++    }
++
++  if (self->dcomp_underlay_bg_visual != NULL &&
++      gdk_win32_surface_ensure_dcomp_underlay_bg (self, display, dcomp_device))
++    {
++      D2D_MATRIX_3X2_F mat;
++
++      memset (&mat, 0, sizeof (mat));
++      mat._11 = width;
++      mat._22 = height;
++      mat._31 = x;
++      mat._32 = y;
++
++      hr_warn (IDCompositionVisual_SetContent (self->dcomp_underlay_bg_visual,
++                                               (IUnknown *) self->dcomp_underlay_bg_surface));
++      hr_warn (IDCompositionVisual_SetTransform (self->dcomp_underlay_bg_visual, &mat));
 +    }
 +
 +  if (self->dcomp_underlay_content != content)
@@ -6439,20 +6950,26 @@
  GdkSurface *
  gdk_win32_drag_surface_new (GdkDisplay *display)
  {
---- a/gdk/win32/gdksurface-win32.h	2026-12-23 13:18:01.031136728 +0800
-+++ b/gdk/win32/gdksurface-win32.h	2026-12-23 13:16:33.568505780 +0800
-@@ -134,7 +134,10 @@
+--- a/gdk/win32/gdksurface-win32.h
++++ b/gdk/win32/gdksurface-win32.h
+@@ -134,7 +134,16 @@
    HANDLE handle;
  
    IDCompositionTarget *dcomp_target;
 +  IDCompositionVisual *dcomp_root_visual;
++  IDCompositionVisual *dcomp_underlay_container;
++  IDCompositionVisual *dcomp_underlay_bg_visual;
++  IDCompositionSurface *dcomp_underlay_bg_surface;
 +  IDCompositionVisual *dcomp_underlay_visual;
    IDCompositionVisual *dcomp_visual;
++  IDCompositionRectangleClip *dcomp_underlay_clip;
 +  IUnknown *dcomp_underlay_content;
++  float dcomp_clip_params[12];
++  guint dcomp_clip_applied : 1;
  
    HICON   hicon_big;
    HICON   hicon_small;
-@@ -176,6 +179,12 @@
+@@ -176,6 +185,12 @@
  
    guint popup_grab : 1;
  
@@ -6465,8 +6982,219 @@
    GdkW32DragMoveResizeContext drag_move_resize_context;
  
    /* Enable all decorations? */
---- a/gdk/win32/dcomp.h	2026-12-23 14:08:45.188302309 +0800
-+++ b/gdk/win32/dcomp.h	2026-12-23 14:08:45.221663657 +0800
+--- a/gdk/win32/dcomp.h
++++ b/gdk/win32/dcomp.h
+@@ -672,78 +672,78 @@
+ MIDL_INTERFACE("9842ad7d-d9cf-4908-aed7-48b51da5e7c2")
+ IDCompositionRectangleClip : public IDCompositionClip
+ {
++    virtual HRESULT STDMETHODCALLTYPE SetLeftAnimation(
++        IDCompositionAnimation *animation) = 0;
++
+     virtual HRESULT STDMETHODCALLTYPE SetLeft(
+         float left) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetLeftAnimation(
++    virtual HRESULT STDMETHODCALLTYPE SetTopAnimation(
+         IDCompositionAnimation *animation) = 0;
+ 
+     virtual HRESULT STDMETHODCALLTYPE SetTop(
+         float top) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetTopAnimation(
++    virtual HRESULT STDMETHODCALLTYPE SetRightAnimation(
+         IDCompositionAnimation *animation) = 0;
+ 
+     virtual HRESULT STDMETHODCALLTYPE SetRight(
+         float right) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetRightAnimation(
++    virtual HRESULT STDMETHODCALLTYPE SetBottomAnimation(
+         IDCompositionAnimation *animation) = 0;
+ 
+     virtual HRESULT STDMETHODCALLTYPE SetBottom(
+         float bottom) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetBottomAnimation(
++    virtual HRESULT STDMETHODCALLTYPE SetTopLeftRadiusXAnimation(
+         IDCompositionAnimation *animation) = 0;
+ 
+     virtual HRESULT STDMETHODCALLTYPE SetTopLeftRadiusX(
+         float radius) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetTopLeftRadiusXAnimation(
++    virtual HRESULT STDMETHODCALLTYPE SetTopLeftRadiusYAnimation(
+         IDCompositionAnimation *animation) = 0;
+ 
+     virtual HRESULT STDMETHODCALLTYPE SetTopLeftRadiusY(
+         float radius) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetTopLeftRadiusYAnimation(
++    virtual HRESULT STDMETHODCALLTYPE SetTopRightRadiusXAnimation(
+         IDCompositionAnimation *animation) = 0;
+ 
+     virtual HRESULT STDMETHODCALLTYPE SetTopRightRadiusX(
+         float radius) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetTopRightRadiusXAnimation(
++    virtual HRESULT STDMETHODCALLTYPE SetTopRightRadiusYAnimation(
+         IDCompositionAnimation *animation) = 0;
+ 
+     virtual HRESULT STDMETHODCALLTYPE SetTopRightRadiusY(
+         float radius) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetTopRightRadiusYAnimation(
++    virtual HRESULT STDMETHODCALLTYPE SetBottomLeftRadiusXAnimation(
+         IDCompositionAnimation *animation) = 0;
+ 
+     virtual HRESULT STDMETHODCALLTYPE SetBottomLeftRadiusX(
+         float radius) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetBottomLeftRadiusXAnimation(
++    virtual HRESULT STDMETHODCALLTYPE SetBottomLeftRadiusYAnimation(
+         IDCompositionAnimation *animation) = 0;
+ 
+     virtual HRESULT STDMETHODCALLTYPE SetBottomLeftRadiusY(
+         float radius) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetBottomLeftRadiusYAnimation(
++    virtual HRESULT STDMETHODCALLTYPE SetBottomRightRadiusXAnimation(
+         IDCompositionAnimation *animation) = 0;
+ 
+     virtual HRESULT STDMETHODCALLTYPE SetBottomRightRadiusX(
+         float radius) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetBottomRightRadiusXAnimation(
++    virtual HRESULT STDMETHODCALLTYPE SetBottomRightRadiusYAnimation(
+         IDCompositionAnimation *animation) = 0;
+ 
+     virtual HRESULT STDMETHODCALLTYPE SetBottomRightRadiusY(
+         float radius) = 0;
+ 
+-    virtual HRESULT STDMETHODCALLTYPE SetBottomRightRadiusYAnimation(
+-        IDCompositionAnimation *animation) = 0;
+-
+ };
+ #ifdef __CRT_UUID_DECL
+ __CRT_UUID_DECL(IDCompositionRectangleClip, 0x9842ad7d, 0xd9cf, 0x4908, 0xae,0xd7, 0x48,0xb5,0x1d,0xa5,0xe7,0xc2)
+@@ -765,11 +765,15 @@
+         IDCompositionRectangleClip *This);
+ 
+     /*** IDCompositionRectangleClip methods ***/
++    HRESULT (STDMETHODCALLTYPE *SetLeftAnimation)(
++        IDCompositionRectangleClip *This,
++        IDCompositionAnimation *animation);
++
+     HRESULT (STDMETHODCALLTYPE *SetLeft)(
+         IDCompositionRectangleClip *This,
+         float left);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetLeftAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetTopAnimation)(
+         IDCompositionRectangleClip *This,
+         IDCompositionAnimation *animation);
+ 
+@@ -777,7 +781,7 @@
+         IDCompositionRectangleClip *This,
+         float top);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetTopAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetRightAnimation)(
+         IDCompositionRectangleClip *This,
+         IDCompositionAnimation *animation);
+ 
+@@ -785,7 +789,7 @@
+         IDCompositionRectangleClip *This,
+         float right);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetRightAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetBottomAnimation)(
+         IDCompositionRectangleClip *This,
+         IDCompositionAnimation *animation);
+ 
+@@ -793,7 +797,7 @@
+         IDCompositionRectangleClip *This,
+         float bottom);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetBottomAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetTopLeftRadiusXAnimation)(
+         IDCompositionRectangleClip *This,
+         IDCompositionAnimation *animation);
+ 
+@@ -801,7 +805,7 @@
+         IDCompositionRectangleClip *This,
+         float radius);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetTopLeftRadiusXAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetTopLeftRadiusYAnimation)(
+         IDCompositionRectangleClip *This,
+         IDCompositionAnimation *animation);
+ 
+@@ -809,7 +813,7 @@
+         IDCompositionRectangleClip *This,
+         float radius);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetTopLeftRadiusYAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetTopRightRadiusXAnimation)(
+         IDCompositionRectangleClip *This,
+         IDCompositionAnimation *animation);
+ 
+@@ -817,7 +821,7 @@
+         IDCompositionRectangleClip *This,
+         float radius);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetTopRightRadiusXAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetTopRightRadiusYAnimation)(
+         IDCompositionRectangleClip *This,
+         IDCompositionAnimation *animation);
+ 
+@@ -825,7 +829,7 @@
+         IDCompositionRectangleClip *This,
+         float radius);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetTopRightRadiusYAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetBottomLeftRadiusXAnimation)(
+         IDCompositionRectangleClip *This,
+         IDCompositionAnimation *animation);
+ 
+@@ -833,7 +837,7 @@
+         IDCompositionRectangleClip *This,
+         float radius);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetBottomLeftRadiusXAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetBottomLeftRadiusYAnimation)(
+         IDCompositionRectangleClip *This,
+         IDCompositionAnimation *animation);
+ 
+@@ -841,7 +845,7 @@
+         IDCompositionRectangleClip *This,
+         float radius);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetBottomLeftRadiusYAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetBottomRightRadiusXAnimation)(
+         IDCompositionRectangleClip *This,
+         IDCompositionAnimation *animation);
+ 
+@@ -849,7 +853,7 @@
+         IDCompositionRectangleClip *This,
+         float radius);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetBottomRightRadiusXAnimation)(
++    HRESULT (STDMETHODCALLTYPE *SetBottomRightRadiusYAnimation)(
+         IDCompositionRectangleClip *This,
+         IDCompositionAnimation *animation);
+ 
+@@ -857,10 +861,6 @@
+         IDCompositionRectangleClip *This,
+         float radius);
+ 
+-    HRESULT (STDMETHODCALLTYPE *SetBottomRightRadiusYAnimation)(
+-        IDCompositionRectangleClip *This,
+-        IDCompositionAnimation *animation);
+-
+     END_INTERFACE
+ } IDCompositionRectangleClipVtbl;
+ 
 @@ -2582,24 +2582,24 @@
  MIDL_INTERFACE("4d93059d-097b-4651-9a60-f0f25116e2f3")
  IDCompositionVisual : public IUnknown

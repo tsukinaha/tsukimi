@@ -274,7 +274,6 @@ mod imp {
                                 }
                                 imp.swapchain.replace(Some(swapchain));
                                 imp.cleared.set(false);
-                                imp.sync_underlay();
                                 imp.obj().queue_draw();
                             }
                             Win32SwapChainUpdate::Detached => {
@@ -462,8 +461,10 @@ impl MPVWin32Area {
         let url = source.url().into_owned();
         let start_time = source.start_time;
 
+        self.imp().detach_underlay();
+        self.imp().swapchain.replace(None);
         self.imp().cleared.set(false);
-        self.imp().sync_underlay();
+        self.queue_draw();
 
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = obj)]
@@ -506,8 +507,10 @@ impl MPVWin32Area {
     }
 
     pub fn set_playlist(&self, urls: &[String]) {
+        self.imp().detach_underlay();
+        self.imp().swapchain.replace(None);
         self.imp().cleared.set(false);
-        self.imp().sync_underlay();
+        self.queue_draw();
         self.mpv().set_playlist(urls);
     }
 
@@ -557,8 +560,10 @@ impl MPVWin32Area {
     }
 
     pub fn load_video(&self, url: &str) {
+        self.imp().detach_underlay();
+        self.imp().swapchain.replace(None);
         self.imp().cleared.set(false);
-        self.imp().sync_underlay();
+        self.queue_draw();
         self.mpv().load_video(url);
     }
 

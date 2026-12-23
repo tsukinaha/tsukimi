@@ -51,6 +51,8 @@ where
 struct SendMpv {
     mpv: Arc<Mpv>,
     has_file: std::cell::Cell<bool>,
+    #[cfg(target_os = "windows")]
+    has_first_frame: std::cell::Cell<bool>,
 }
 unsafe impl Send for SendMpv {}
 
@@ -219,11 +221,15 @@ impl MpvActor {
         let mpv = SendMpv {
             mpv: Arc::new(mpv),
             has_file: std::cell::Cell::new(false),
+            #[cfg(target_os = "windows")]
+            has_first_frame: std::cell::Cell::new(false),
         };
 
         let event_mpv = SendMpv {
             mpv: Arc::clone(&mpv.mpv),
             has_file: std::cell::Cell::new(false),
+            #[cfg(target_os = "windows")]
+            has_first_frame: std::cell::Cell::new(false),
         };
         std::thread::Builder::new()
             .name("mpv event loop".into())
@@ -400,8 +406,11 @@ impl SendMpv {
                     "vo-configured" => {
                         if let PropertyData::Flag(configured) = change {
                             if configured {
-                                self.publish_win32_swapchain();
+                                if self.has_first_frame.get() {
+                                    self.publish_win32_swapchain();
+                                }
                             } else {
+                                self.has_first_frame.set(false);
                                 let _ = super::win32_dcomp::WIN32_SWAPCHAIN_CHANNEL
                                     .tx
                                     .send(super::win32_dcomp::Win32SwapChainUpdate::Detached);
@@ -416,36 +425,56 @@ impl SendMpv {
                 }
                 Event::PlaybackRestart { .. } => {
                     #[cfg(target_os = "windows")]
-                    self.publish_win32_swapchain();
+                    {
+                        self.has_first_frame.set(true);
+                        self.publish_win32_swapchain();
+                    }
                     let time_millis = self.get_property::<f64>("audio-pts").unwrap_or(0.0) * 1000.0;
                     let _ = MPV_EVENT_CHANNEL
                         .tx
                         .send(ListenEvent::PlaybackRestart(time_millis));
                 }
                 Event::FileLoaded => {
-                    #[cfg(target_os = "windows")]
-                    self.publish_win32_swapchain();
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::FileLoaded);
                 }
                 #[cfg(target_os = "windows")]
                 Event::VideoReconfig => {
-                    self.publish_win32_swapchain();
+                    if self.has_first_frame.get() {
+                        self.publish_win32_swapchain();
+                    }
                 }
                 Event::EndFile(reason) => {
                     self.has_file.set(false);
+                    #[cfg(target_os = "windows")]
+                    {
+                        self.has_first_frame.set(false);
+                        let _ = super::win32_dcomp::WIN32_SWAPCHAIN_CHANNEL
+                            .tx
+                            .send(super::win32_dcomp::Win32SwapChainUpdate::Detached);
+                    }
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::Eof(reason));
                 }
                 Event::StartFile => {
                     self.has_file.set(true);
+                    #[cfg(target_os = "windows")]
+                    {
+                        self.has_first_frame.set(false);
+                        let _ = super::win32_dcomp::WIN32_SWAPCHAIN_CHANNEL
+                            .tx
+                            .send(super::win32_dcomp::Win32SwapChainUpdate::Detached);
+                    }
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::StartFile);
                     let pause = self.get_property::<bool>("pause").unwrap_or(false);
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::Pause(pause));
                 }
                 Event::Shutdown => {
                     #[cfg(target_os = "windows")]
-                    let _ = super::win32_dcomp::WIN32_SWAPCHAIN_CHANNEL
-                        .tx
-                        .send(super::win32_dcomp::Win32SwapChainUpdate::Detached);
+                    {
+                        self.has_first_frame.set(false);
+                        let _ = super::win32_dcomp::WIN32_SWAPCHAIN_CHANNEL
+                            .tx
+                            .send(super::win32_dcomp::Win32SwapChainUpdate::Detached);
+                    }
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::Shutdown);
                     let _ = MPV_CTRL.tx.send(MpvMessage::Shutdown);
                     return false;
