@@ -2730,7 +2730,7 @@
 +G_END_DECLS
 --- a/gsk/gpu/gskd3d12frame.c
 +++ b/gsk/gpu/gskd3d12frame.c
-@@ -0,0 +1,483 @@
+@@ -0,0 +1,484 @@
 +#include "config.h"
 +
 +#include "gskd3d12frameprivate.h"
@@ -3115,6 +3115,7 @@
 +  GskD3d12Device *device;
 +  GskD3d12CommandState state = {
 +    .command_list = self->command_list,
++    .blend = GSK_GPU_BLEND_OVER,
 +    .current_samplers = { GSK_GPU_SAMPLER_N_SAMPLERS, GSK_GPU_SAMPLER_N_SAMPLERS },
 +  };
 +  ID3D12CommandQueue *queue;
@@ -4264,7 +4265,7 @@
  void
 --- a/gsk/gpu/gskgpuclearop.c	2026-12-22 23:39:08.978601858 +0800
 +++ b/gsk/gpu/gskgpuclearop.c	2026-12-22 23:40:10.595408783 +0800
-@@ -92,6 +92,29 @@
+@@ -92,6 +92,35 @@
    return op->next;
  }
  
@@ -4275,17 +4276,23 @@
 +                                GskD3d12CommandState *state)
 +{
 +  GskGpuClearOp *self = (GskGpuClearOp *) op;
++  LONG max_w = (LONG) state->rtv_width;
++  LONG max_h = (LONG) state->rtv_height;
++  D3D12_RECT rect = {
++    .left = CLAMP (self->rect.x, 0, max_w),
++    .top = CLAMP (self->rect.y, 0, max_h),
++    .right = CLAMP (self->rect.x + self->rect.width, 0, max_w),
++    .bottom = CLAMP (self->rect.y + self->rect.height, 0, max_h),
++  };
 +
-+  ID3D12GraphicsCommandList_ClearRenderTargetView (state->command_list,
-+                                                   state->rtv,
-+                                                   self->color,
-+                                                   1,
-+                                                   (&(D3D12_RECT) {
-+                                                       .left = self->rect.x,
-+                                                       .top = self->rect.y,
-+                                                       .right = self->rect.x + self->rect.width,
-+                                                       .bottom = self->rect.y + self->rect.height
-+                                                   }));
++  if (rect.right > rect.left && rect.bottom > rect.top)
++    {
++      ID3D12GraphicsCommandList_ClearRenderTargetView (state->command_list,
++                                                       state->rtv,
++                                                       self->color,
++                                                       1,
++                                                       &rect);
++    }
 +
 +  return op->next;
 +}
@@ -4294,7 +4301,7 @@
  static const GskGpuOpClass GSK_GPU_CLEAR_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuClearOp),
    GSK_GPU_STAGE_COMMAND,
-@@ -100,7 +123,10 @@
+@@ -100,7 +129,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_clear_op_vk_command,
  #endif
@@ -5056,7 +5063,7 @@
  
  struct _GskGLCommandState
  {
-@@ -52,6 +57,30 @@
+@@ -52,6 +57,32 @@
  };
  #endif
  
@@ -5068,6 +5075,8 @@
 +  D3D12_GPU_VIRTUAL_ADDRESS globals_gpu_va;
 +  D3D12_CPU_DESCRIPTOR_HANDLE rtv;
 +  DXGI_FORMAT rtv_format;
++  gsize rtv_width;
++  gsize rtv_height;
 +  GskGpuBlend blend;
 +  ID3D12PipelineState *current_pipeline;
 +  struct {
@@ -5087,7 +5096,7 @@
  struct _GskGpuOp
  {
    const GskGpuOpClass *op_class;
-@@ -80,6 +109,11 @@
+@@ -80,6 +111,11 @@
    GskGpuOp *            (* gl_command)                                  (GskGpuOp               *op,
                                                                           GskGpuFrame            *frame,
                                                                           GskGLCommandState      *state);
@@ -5099,7 +5108,7 @@
  };
  
  /* ensures alignment of ops to multiples of 16 bytes - and that makes graphene happy */
-@@ -100,6 +134,11 @@
+@@ -100,6 +136,11 @@
  GskGpuOp *              gsk_gpu_op_gl_command                           (GskGpuOp               *op,
                                                                           GskGpuFrame            *frame,
                                                                           GskGLCommandState      *state);
@@ -5317,7 +5326,7 @@
  
  typedef struct _GskGpuRenderPassOp GskGpuRenderPassOp;
  
-@@ -233,6 +236,99 @@
+@@ -233,6 +236,107 @@
    return op->next;
  }
  
@@ -5345,11 +5354,15 @@
 +{
 +  GskGpuRenderPassOp *self = (GskGpuRenderPassOp *) op;
 +  GskD3d12Image *target;
++  gsize target_width, target_height;
++  D3D12_RECT area_rect;
 +
 +  /* nesting frame passes not allowed */
 +  g_assert (state->rtv.ptr == 0);
 +
 +  target = GSK_D3D12_IMAGE (self->target);
++  target_width = gsk_gpu_image_get_width (self->target);
++  target_height = gsk_gpu_image_get_height (self->target);
 +
 +  gsk_d3d12_image_transition (target,
 +                              state->command_list,
@@ -5357,6 +5370,9 @@
 +
 +  state->rtv = *gsk_d3d12_image_get_rtv (target);
 +  state->rtv_format = gsk_d3d12_image_get_dxgi_format (target);
++  state->rtv_width = target_width;
++  state->rtv_height = target_height;
++  state->blend = GSK_GPU_BLEND_OVER;
 +
 +  ID3D12GraphicsCommandList_OMSetRenderTargets (state->command_list,
 +                                                1,
@@ -5369,33 +5385,34 @@
 +                                            (&(D3D12_VIEWPORT) {
 +                                                .TopLeftX = 0,
 +                                                .TopLeftY = 0,
-+                                                .Width = gsk_gpu_image_get_width (self->target),
-+                                                .Height = gsk_gpu_image_get_height (self->target),
++                                                .Width = target_width,
++                                                .Height = target_height,
 +                                                .MinDepth = 0,
 +                                                .MaxDepth = 1
 +                                            }));
 +
++  area_rect.left = CLAMP (self->area.x, 0, (LONG) target_width);
++  area_rect.top = CLAMP (self->area.y, 0, (LONG) target_height);
++  area_rect.right = CLAMP (self->area.x + self->area.width, 0, (LONG) target_width);
++  area_rect.bottom = CLAMP (self->area.y + self->area.height, 0, (LONG) target_height);
++  if (area_rect.right < area_rect.left)
++    area_rect.right = area_rect.left;
++  if (area_rect.bottom < area_rect.top)
++    area_rect.bottom = area_rect.top;
++
 +  ID3D12GraphicsCommandList_RSSetScissorRects (state->command_list,
 +                                               1,
-+                                               (&(D3D12_RECT) {
-+                                                   .left = self->area.x,
-+                                                   .top = self->area.y,
-+                                                   .right = self->area.x + self->area.width,
-+                                                   .bottom = self->area.y + self->area.height
-+                                               }));
++                                               &area_rect);
 +
-+  if (self->load_op == GSK_GPU_LOAD_OP_CLEAR)
++  if (self->load_op == GSK_GPU_LOAD_OP_CLEAR &&
++      area_rect.right > area_rect.left &&
++      area_rect.bottom > area_rect.top)
 +    {
 +      ID3D12GraphicsCommandList_ClearRenderTargetView (state->command_list,
 +                                                       state->rtv,
 +                                                       self->clear_color,
 +                                                       1,
-+                                                       (&(D3D12_RECT) {
-+                                                           .left = self->area.x,
-+                                                           .top = self->area.y,
-+                                                           .right = self->area.x + self->area.width,
-+                                                           .bottom = self->area.y + self->area.height
-+                                                       }));
++                                                       &area_rect);
 +    }
 +
 +  op = op->next;
@@ -5417,7 +5434,7 @@
  static const GskGpuOpClass GSK_GPU_RENDER_PASS_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuRenderPassOp),
    GSK_GPU_STAGE_BEGIN_PASS,
-@@ -241,7 +337,10 @@
+@@ -241,7 +345,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_render_pass_op_vk_command,
  #endif
@@ -5429,7 +5446,7 @@
  };
  
  typedef struct _GskGpuFramePassEndOp GskGpuFramePassEndOp;
-@@ -336,6 +435,24 @@
+@@ -336,6 +443,27 @@
    return op->next;
  }
  
@@ -5441,6 +5458,9 @@
 +{
 +  state->rtv.ptr = 0;
 +  state->rtv_format = DXGI_FORMAT_UNKNOWN;
++  state->rtv_width = 0;
++  state->rtv_height = 0;
++  state->blend = GSK_GPU_BLEND_OVER;
 +  state->current_pipeline = NULL;
 +  state->current_pipeline_key.op_class = NULL;
 +  state->current_images[0] = NULL;
@@ -5454,7 +5474,7 @@
  static const GskGpuOpClass GSK_GPU_RENDER_PASS_END_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuFramePassEndOp),
    GSK_GPU_STAGE_END_PASS,
-@@ -344,7 +461,10 @@
+@@ -344,7 +472,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_render_pass_end_op_vk_command,
  #endif
@@ -5468,7 +5488,7 @@
  void
 --- a/gsk/gpu/gskgpuscissorop.c	2026-12-22 23:39:21.150263969 +0800
 +++ b/gsk/gpu/gskgpuscissorop.c	2026-12-22 23:40:10.596480224 +0800
-@@ -68,6 +68,27 @@
+@@ -68,6 +68,35 @@
    return op->next;
  }
  
@@ -5479,15 +5499,23 @@
 +                                  GskD3d12CommandState *state)
 +{
 +  GskGpuScissorOp *self = (GskGpuScissorOp *) op;
++  LONG max_w = (LONG) state->rtv_width;
++  LONG max_h = (LONG) state->rtv_height;
++  D3D12_RECT rect = {
++    .left = CLAMP (self->rect.x, 0, max_w),
++    .top = CLAMP (self->rect.y, 0, max_h),
++    .right = CLAMP (self->rect.x + self->rect.width, 0, max_w),
++    .bottom = CLAMP (self->rect.y + self->rect.height, 0, max_h),
++  };
++
++  if (rect.right < rect.left)
++    rect.right = rect.left;
++  if (rect.bottom < rect.top)
++    rect.bottom = rect.top;
 +
 +  ID3D12GraphicsCommandList_RSSetScissorRects (state->command_list,
 +                                               1,
-+                                               (&(D3D12_RECT) {
-+                                                   .left = self->rect.x,
-+                                                   .top = self->rect.y,
-+                                                   .right = self->rect.x + self->rect.width,
-+                                                   .bottom = self->rect.y + self->rect.height
-+                                               }));
++                                               &rect);
 +
 +  return op->next;
 +}
@@ -5496,7 +5524,7 @@
  static const GskGpuOpClass GSK_GPU_SCISSOR_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuScissorOp),
    GSK_GPU_STAGE_COMMAND,
-@@ -76,7 +97,10 @@
+@@ -76,7 +105,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_scissor_op_vk_command,
  #endif
@@ -5554,7 +5582,7 @@
 +          next_shader->color_states != self->color_states ||
 +          next_shader->variation != self->variation ||
 +          next_shader->vertex_offset != self->vertex_offset + n_ops * shader_op_class->vertex_size ||
-+          (next_shader->clip_mask && next_shader->clip_mask != self->clip_mask) ||
++          next_shader->clip_mask != self->clip_mask ||
 +          (shader_op_class->n_textures > 0 && (next_shader->images[0] != self->images[0] || next_shader->samplers[0] != self->samplers[0])) ||
 +          (shader_op_class->n_textures > 1 && (next_shader->images[1] != self->images[1] || next_shader->samplers[1] != self->samplers[1])))
 +        break;

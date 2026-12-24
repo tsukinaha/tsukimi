@@ -590,6 +590,7 @@ impl TuListItem {
     pub fn unbind_item(&self) {
         let imp = self.imp();
         imp.cover_frame.set_opacity(1.0);
+        imp.hover_scale.reset_hover();
 
         if let Some(child) = imp.overlay.child() {
             super::picture_loader::PictureLoader::reset_in(&child);

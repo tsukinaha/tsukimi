@@ -354,4 +354,17 @@ impl PictureLoader {
         imp.spinner.set_visible(false);
         imp.revealer.set_reveal_child(true);
     }
+
+    /// Snaps the internal crossfade revealer immediately to 100% visible once a paintable
+    /// is loaded, avoiding a double-fade flash when handing off from a hero transition.
+    pub fn reveal_immediately(&self) {
+        let imp = self.imp();
+        if imp.picture.paintable().is_some() && !imp.revealer.is_child_revealed() {
+            let prev = imp.revealer.transition_duration();
+            imp.revealer.set_transition_duration(0);
+            imp.revealer.set_reveal_child(false);
+            imp.revealer.set_reveal_child(true);
+            imp.revealer.set_transition_duration(prev);
+        }
+    }
 }

@@ -66,7 +66,7 @@ mod imp {
 
         fn dispose(&self) {
             if let Some(anim) = self.zoom_anim.borrow_mut().take() {
-                anim.skip();
+                anim.pause();
             }
             if let Some(child) = self.child.borrow_mut().take() {
                 child.unparent();
@@ -201,7 +201,7 @@ impl FeatheredThumb {
         let target = if zoomed { ZOOM_HOVERED } else { 1.0 };
 
         if let Some(prev) = imp.zoom_anim.borrow_mut().take() {
-            prev.skip();
+            prev.pause();
         }
 
         if !animate {

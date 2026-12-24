@@ -1,8 +1,5 @@
 use std::{
-    cell::{
-        Cell,
-        RefCell,
-    },
+    cell::RefCell,
     f32::consts::PI,
 };
 
@@ -30,12 +27,12 @@ use crate::ui::widgets::{
     tu_list_item::TuListItem,
 };
 
-pub const FLIGHT_DURATION_MS: u32 = 400;
+pub const FLIGHT_DURATION_MS: u32 = 300;
 pub const PAGE_CROSSFADE_DURATION_MS: u32 = 300;
+/// Duration of the poster crossfade once the destination image has finished loading.
+pub const ARTWORK_CROSSFADE_DURATION_MS: u32 = 220;
 /// Subtle 2D mid-flight elevation scale (no 3D flip).
 const LIFT_SCALE: f32 = 0.05;
-/// Duration (in normalized flight progress) for crossfading departure -> arrival artwork.
-const CROSSFADE_SPAN: f64 = 0.45;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FlightDirection {
@@ -127,19 +124,24 @@ impl HeroLink {
     }
 }
 
-/// Locates the decoded `gdk::Paintable` inside any widget subtree containing a `PictureLoader`.
-pub(super) fn find_picture_paintable(root: &gtk::Widget) -> Option<gdk::Paintable> {
+/// Locates the `PictureLoader` inside any widget subtree.
+fn find_picture_loader(root: &gtk::Widget) -> Option<PictureLoader> {
     if let Some(loader) = root.downcast_ref::<PictureLoader>() {
-        return loader.imp().picture.paintable();
+        return Some(loader.clone());
     }
     let mut child = root.first_child();
     while let Some(c) = child {
-        if let Some(p) = find_picture_paintable(&c) {
-            return Some(p);
+        if let Some(loader) = find_picture_loader(&c) {
+            return Some(loader);
         }
         child = c.next_sibling();
     }
     None
+}
+
+/// Locates the decoded `gdk::Paintable` inside any widget subtree containing a `PictureLoader`.
+pub(super) fn find_picture_paintable(root: &gtk::Widget) -> Option<gdk::Paintable> {
+    find_picture_loader(root)?.imp().picture.paintable()
 }
 
 /// Renders `paintable` with uniform `ContentFit::Cover` centered inside `(box_w, box_h)`
@@ -186,12 +188,11 @@ pub struct Flight {
     departure: Rect,
     departure_radius: f32,
     departure_paintable: gdk::Paintable,
-    /// Tracked live so the hero follows its destination if layout refines mid-flight.
+    /// Tracked live so the hero follows its destination if layout refines or scrolls.
     arrival_widget: glib::WeakRef<gtk::Widget>,
     arrival_radius: f32,
-    /// Progress value at which the arrival paintable first became available, enabling
-    /// a smooth crossfade with zero pop even if the poster finishes decoding mid-flight.
-    arrival_ready_at: Cell<Option<f64>>,
+    /// Locked once the arrival paintable finishes decoding so crossfade runs smoothly.
+    arrival_paintable: RefCell<Option<gdk::Paintable>>,
 }
 
 impl Flight {
@@ -254,7 +255,7 @@ impl Flight {
             departure_paintable,
             arrival_widget: to_widget.downgrade(),
             arrival_radius: to_radius,
-            arrival_ready_at: Cell::new(None),
+            arrival_paintable: RefCell::new(None),
         })
     }
 
@@ -263,14 +264,61 @@ impl Flight {
     }
 
     pub fn land(&self, stage: &gtk::Widget) {
+        self.reveal_arrival_immediately();
         self.link.land(self.direction);
         if self.direction == FlightDirection::Push {
             self.link.cache_target_state(stage);
         }
     }
 
-    /// Draws the flying shared-element poster at linear `progress` in `0.0..=1.0`.
-    pub fn snapshot(&self, stage: &gtk::Widget, snapshot: &gtk::Snapshot, progress: f64) {
+    /// Returns `true` once the destination widget's `PictureLoader` has a decoded paintable
+    /// (and latches it for crossfading).
+    pub fn poll_arrival_ready(&self) -> bool {
+        if self.arrival_paintable.borrow().is_some() {
+            return true;
+        }
+        let Some(arrival_widget) = self.arrival_widget.upgrade() else {
+            return false;
+        };
+        if let Some(paintable) = find_picture_paintable(&arrival_widget) {
+            self.arrival_paintable.replace(Some(paintable));
+            return true;
+        }
+        false
+    }
+
+    /// Returns `true` if the destination `PictureLoader` reported a load failure or the
+    /// arrival widget disappeared.
+    pub fn is_arrival_broken(&self) -> bool {
+        let Some(arrival_widget) = self.arrival_widget.upgrade() else {
+            return true;
+        };
+        find_picture_loader(&arrival_widget).is_some_and(|loader| loader.imp().broken.is_visible())
+    }
+
+    /// Returns `true` if departure and arrival point to the exact same `Paintable` instance.
+    pub fn is_same_paintable(&self) -> bool {
+        self.arrival_paintable
+            .borrow()
+            .as_ref()
+            .is_some_and(|arr| arr.as_ptr() == self.departure_paintable.as_ptr())
+    }
+
+    /// Snaps the destination `PictureLoader`'s internal 500ms revealer to 100% opaque so
+    /// revealing `HeroTarget` underneath produces zero opacity dip.
+    pub fn reveal_arrival_immediately(&self) {
+        if let Some(arrival_widget) = self.arrival_widget.upgrade()
+            && let Some(loader) = find_picture_loader(&arrival_widget)
+        {
+            loader.reveal_immediately();
+        }
+    }
+
+    /// Draws the hero at flight `progress` (`0.0..=1.0`) and artwork `crossfade` (`0.0..=1.0`).
+    /// `crossfade` stays at `0.0` until the destination image is loaded and ready.
+    pub fn snapshot(
+        &self, stage: &gtk::Widget, snapshot: &gtk::Snapshot, progress: f64, crossfade: f64,
+    ) {
         let progress = progress.clamp(0.0, 1.0);
         let travel = ease_out_cubic(progress as f32);
         let lift = (PI * progress as f32).sin().max(0.0);
@@ -305,43 +353,41 @@ impl Flight {
         snapshot.save();
         snapshot.translate(&Point::new(draw_x, draw_y));
 
-        // Soft elevation shadow peaking mid-flight and settling smoothly into `.item-poster`.
+        // Shadow matches `.item-poster` (`0 8px 28px rgba(0, 0, 0, 0.34)`) at rest on Push
+        // so handing off to `HeroTarget` has zero shadow pop.
+        let (rest_alpha, rest_y, rest_blur) = match self.direction {
+            FlightDirection::Push => (
+                0.20 + 0.14 * travel,
+                6.0 + 2.0 * travel,
+                14.0 + 14.0 * travel,
+            ),
+            FlightDirection::Pop => (
+                0.34 - 0.14 * travel,
+                8.0 - 2.0 * travel,
+                28.0 - 14.0 * travel,
+            ),
+        };
         snapshot.append_outset_shadow(
             &outline,
-            &RGBA::new(0.0, 0.0, 0.0, 0.22 + 0.16 * lift),
+            &RGBA::new(0.0, 0.0, 0.0, (rest_alpha + 0.10 * lift).min(0.45)),
             0.0,
-            6.0 + 12.0 * lift,
+            rest_y + 10.0 * lift,
             0.0,
-            14.0 + 18.0 * lift,
+            rest_blur + 12.0 * lift,
         );
 
         snapshot.push_rounded_clip(&outline);
 
-        let arrival_paintable = arrival_widget.as_ref().and_then(find_picture_paintable);
-        let fade = if let Some(ref arr) = arrival_paintable
-            && arr.as_ptr() != self.departure_paintable.as_ptr()
-        {
-            let start_p = match self.arrival_ready_at.get() {
-                Some(p) => p,
-                None => {
-                    let p = progress.max(0.12);
-                    self.arrival_ready_at.set(Some(p));
-                    p
-                }
-            };
-            let span = CROSSFADE_SPAN.min((1.0 - start_p).max(0.12));
-            smoothstep(((progress - start_p) / span).clamp(0.0, 1.0))
-        } else {
-            0.0
-        };
+        let fade = smoothstep(crossfade);
+        let arrival_paintable = self.arrival_paintable.borrow();
 
-        if fade <= 0.001 {
+        if fade <= 0.001 || arrival_paintable.is_none() {
             snapshot_paintable_cover(snapshot, &self.departure_paintable, draw_w, draw_h);
         } else if fade >= 0.999
-            && let Some(ref arr) = arrival_paintable
+            && let Some(ref arr) = *arrival_paintable
         {
             snapshot_paintable_cover(snapshot, arr, draw_w, draw_h);
-        } else if let Some(ref arr) = arrival_paintable {
+        } else if let Some(ref arr) = *arrival_paintable {
             // True GPU crossfade between aspect-ratio-safe Cover layers.
             let dep_snap = gtk::Snapshot::new();
             snapshot_paintable_cover(&dep_snap, &self.departure_paintable, draw_w, draw_h);

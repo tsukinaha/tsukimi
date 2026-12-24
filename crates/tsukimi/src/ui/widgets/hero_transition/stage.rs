@@ -12,6 +12,7 @@ use super::{
     HeroSource,
     HeroTarget,
     flight::{
+        ARTWORK_CROSSFADE_DURATION_MS,
         FLIGHT_DURATION_MS,
         Flight,
         FlightDirection,
@@ -21,8 +22,21 @@ use super::{
     },
 };
 
-/// Fraction of the hero flight over which the underlying pages crossfade cleanly.
-const HERO_PAGE_CROSSFADE_PORTION: f64 = 0.55;
+/// Maximum time to hold the parked hero waiting for a remote/uncached target poster
+/// before gracefully handing off even if no image arrives.
+const MAX_WAIT_FOR_ARRIVAL_US: i64 = 2_500_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum FlightPhase {
+    #[default]
+    Idle,
+    /// Poster flying from departure to arrival while pages crossfade underneath.
+    Flying,
+    /// Poster arrived at destination; holding source artwork until destination image decodes.
+    WaitingForArrival,
+    /// Destination image is decoded; smoothly crossfading source -> destination artwork.
+    Crossfading,
+}
 
 mod imp {
     use std::cell::{
@@ -43,10 +57,14 @@ mod imp {
         /// Pages pushed with a hero link, bottom of stack first.
         pub links: RefCell<Vec<HeroLink>>,
         pub flight: RefCell<Option<Flight>>,
+        pub(super) phase: Cell<FlightPhase>,
+        pub wait_started_us: Cell<i64>,
+        pub wait_tick: RefCell<Option<gtk::TickCallbackId>>,
         /// Frozen snapshot of the departing page used for GPU crossfade transitions.
         pub departing_page: RefCell<Option<gdk::Paintable>>,
         pub hero_pushing: Cell<bool>,
         pub flight_animation: OnceCell<adw::TimedAnimation>,
+        pub artwork_crossfade_animation: OnceCell<adw::TimedAnimation>,
         pub page_fade_animation: OnceCell<adw::TimedAnimation>,
     }
 
@@ -69,7 +87,11 @@ mod imp {
 
         fn dispose(&self) {
             self.obj().disconnect_navigation_view();
+            self.obj().stop_wait_tick();
             if let Some(anim) = self.flight_animation.get() {
+                anim.skip();
+            }
+            if let Some(anim) = self.artwork_crossfade_animation.get() {
                 anim.skip();
             }
             if let Some(anim) = self.page_fade_animation.get() {
@@ -217,9 +239,29 @@ impl HeroStage {
         flight_anim.connect_done(glib::clone!(
             #[weak(rename_to = obj)]
             self,
-            move |_| obj.finish_flight()
+            move |_| obj.on_flight_motion_done()
         ));
         let _ = self.imp().flight_animation.set(flight_anim);
+
+        let artwork_target = adw::CallbackAnimationTarget::new(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| obj.queue_draw()
+        ));
+        let artwork_anim = adw::TimedAnimation::new(
+            self,
+            0.0,
+            1.0,
+            ARTWORK_CROSSFADE_DURATION_MS,
+            artwork_target,
+        );
+        artwork_anim.set_easing(adw::Easing::Linear);
+        artwork_anim.connect_done(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| obj.finish_flight()
+        ));
+        let _ = self.imp().artwork_crossfade_animation.set(artwork_anim);
 
         let fade_target = adw::CallbackAnimationTarget::new(glib::clone!(
             #[weak(rename_to = obj)]
@@ -237,18 +279,34 @@ impl HeroStage {
         let _ = self.imp().page_fade_animation.set(fade_anim);
     }
 
+    fn cancel_active_flight(&self) {
+        let imp = self.imp();
+        self.stop_wait_tick();
+        if let Some(anim) = imp.flight_animation.get() {
+            anim.pause();
+        }
+        if let Some(anim) = imp.artwork_crossfade_animation.get() {
+            anim.pause();
+        }
+        if let Some(anim) = imp.page_fade_animation.get() {
+            anim.pause();
+        }
+        imp.departing_page.borrow_mut().take();
+        imp.phase.set(FlightPhase::Idle);
+        if let Some(flight) = imp.flight.take() {
+            flight.land(self.upcast_ref());
+        }
+    }
+
     fn start_flight(
         &self, link: &HeroLink, direction: FlightDirection, departing: Option<gdk::Paintable>,
     ) -> bool {
+        self.cancel_active_flight();
+
         let imp = self.imp();
         let Some(animation) = imp.flight_animation.get() else {
             return false;
         };
-
-        if let Some(fade_anim) = imp.page_fade_animation.get() {
-            fade_anim.skip();
-        }
-        animation.skip();
 
         if !self.settings().is_gtk_enable_animations() {
             link.land(direction);
@@ -263,9 +321,125 @@ impl HeroStage {
         flight.take_off();
         imp.flight.replace(Some(flight));
         imp.departing_page.replace(departing);
+        imp.phase.set(FlightPhase::Flying);
         animation.reset();
         animation.play();
         true
+    }
+
+    fn on_flight_motion_done(&self) {
+        let imp = self.imp();
+        if imp.phase.get() != FlightPhase::Flying {
+            return;
+        }
+        // Page crossfade completed alongside the 300ms flight.
+        imp.departing_page.borrow_mut().take();
+
+        let (ready, broken) = {
+            let flight = imp.flight.borrow();
+            let Some(flight) = flight.as_ref() else {
+                imp.phase.set(FlightPhase::Idle);
+                return;
+            };
+            (flight.poll_arrival_ready(), flight.is_arrival_broken())
+        };
+
+        if ready {
+            self.begin_artwork_crossfade();
+        } else if broken {
+            self.finish_flight();
+        } else {
+            // Hold the source artwork cleanly over the target until the destination poster
+            // finishes loading & decoding, preventing any spinner / empty-box flash.
+            imp.phase.set(FlightPhase::WaitingForArrival);
+            let now_us = self.frame_clock().map(|c| c.frame_time()).unwrap_or(0);
+            imp.wait_started_us.set(now_us);
+            self.start_wait_tick();
+            self.queue_draw();
+        }
+    }
+
+    fn start_wait_tick(&self) {
+        self.stop_wait_tick();
+        let tick_id = self.add_tick_callback(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[upgrade_or]
+            glib::ControlFlow::Break,
+            move |_, clock| obj.poll_waiting_arrival(clock)
+        ));
+        *self.imp().wait_tick.borrow_mut() = Some(tick_id);
+    }
+
+    fn stop_wait_tick(&self) {
+        if let Some(tick_id) = self.imp().wait_tick.borrow_mut().take() {
+            tick_id.remove();
+        }
+    }
+
+    fn poll_waiting_arrival(&self, clock: &gdk::FrameClock) -> glib::ControlFlow {
+        let imp = self.imp();
+        if imp.phase.get() != FlightPhase::WaitingForArrival {
+            *imp.wait_tick.borrow_mut() = None;
+            return glib::ControlFlow::Break;
+        }
+
+        let (ready, broken) = {
+            let flight = imp.flight.borrow();
+            let Some(flight) = flight.as_ref() else {
+                imp.phase.set(FlightPhase::Idle);
+                *imp.wait_tick.borrow_mut() = None;
+                return glib::ControlFlow::Break;
+            };
+            (flight.poll_arrival_ready(), flight.is_arrival_broken())
+        };
+
+        if ready {
+            *imp.wait_tick.borrow_mut() = None;
+            self.begin_artwork_crossfade();
+            return glib::ControlFlow::Break;
+        }
+
+        let now_us = clock.frame_time();
+        let started_us = imp.wait_started_us.get();
+        let timed_out =
+            started_us > 0 && now_us.saturating_sub(started_us) >= MAX_WAIT_FOR_ARRIVAL_US;
+
+        if broken || timed_out {
+            *imp.wait_tick.borrow_mut() = None;
+            self.finish_flight();
+            return glib::ControlFlow::Break;
+        }
+
+        // Keep tracking target bounds smoothly if the user scrolls or layout updates while waiting.
+        self.queue_draw();
+        glib::ControlFlow::Continue
+    }
+
+    fn begin_artwork_crossfade(&self) {
+        let imp = self.imp();
+        let same_paintable = {
+            let flight = imp.flight.borrow();
+            let Some(flight) = flight.as_ref() else {
+                return;
+            };
+            flight.reveal_arrival_immediately();
+            flight.is_same_paintable()
+        };
+
+        if same_paintable {
+            self.finish_flight();
+            return;
+        }
+
+        let Some(anim) = imp.artwork_crossfade_animation.get() else {
+            self.finish_flight();
+            return;
+        };
+        imp.phase.set(FlightPhase::Crossfading);
+        anim.reset();
+        anim.play();
+        self.queue_draw();
     }
 
     fn start_page_crossfade(&self, departing: Option<gdk::Paintable>) {
@@ -276,7 +450,7 @@ impl HeroStage {
             return;
         };
         let imp = self.imp();
-        if imp.flight.borrow().is_some() {
+        if imp.phase.get() != FlightPhase::Idle {
             return;
         }
         let Some(fade_anim) = imp.page_fade_animation.get() else {
@@ -290,7 +464,9 @@ impl HeroStage {
 
     fn finish_flight(&self) {
         let imp = self.imp();
+        self.stop_wait_tick();
         imp.departing_page.borrow_mut().take();
+        imp.phase.set(FlightPhase::Idle);
         let Some(flight) = imp.flight.take() else {
             return;
         };
@@ -305,22 +481,20 @@ impl HeroStage {
 
     fn snapshot_stage(&self, snapshot: &gtk::Snapshot) {
         let imp = self.imp();
-        let has_flight = imp.flight.borrow().is_some();
+        let phase = imp.phase.get();
 
         // Keep the top hero target's bounds & artwork fresh when resting so Pop launches
         // accurately even when AdwNavigationView switches immediately for crossfade.
-        if !has_flight
+        if phase == FlightPhase::Idle
             && imp.departing_page.borrow().is_none()
             && let Some(link) = imp.links.borrow().last()
         {
             link.cache_target_state(self.upcast_ref());
         }
 
-        let fade_progress = if has_flight {
-            imp.flight_animation
-                .get()
-                .map(|a| smoothstep(a.value() / HERO_PAGE_CROSSFADE_PORTION))
-        } else if imp.departing_page.borrow().is_some() {
+        let fade_progress = if phase == FlightPhase::Flying {
+            imp.flight_animation.get().map(|a| smoothstep(a.value()))
+        } else if phase == FlightPhase::Idle && imp.departing_page.borrow().is_some() {
             imp.page_fade_animation.get().map(|a| smoothstep(a.value()))
         } else {
             None
@@ -358,10 +532,29 @@ impl HeroStage {
             imp.parent_snapshot(snapshot);
         }
 
-        if let Some(flight) = imp.flight.borrow().as_ref()
-            && let Some(animation) = imp.flight_animation.get()
-        {
-            flight.snapshot(self.upcast_ref(), snapshot, animation.value());
+        if let Some(flight) = imp.flight.borrow().as_ref() {
+            let (flight_progress, artwork_crossfade) = match phase {
+                FlightPhase::Flying => {
+                    let p = imp.flight_animation.get().map(|a| a.value()).unwrap_or(1.0);
+                    (p, 0.0)
+                }
+                FlightPhase::WaitingForArrival => (1.0, 0.0),
+                FlightPhase::Crossfading => {
+                    let f = imp
+                        .artwork_crossfade_animation
+                        .get()
+                        .map(|a| a.value())
+                        .unwrap_or(1.0);
+                    (1.0, f)
+                }
+                FlightPhase::Idle => return,
+            };
+            flight.snapshot(
+                self.upcast_ref(),
+                snapshot,
+                flight_progress,
+                artwork_crossfade,
+            );
         }
     }
 
@@ -404,15 +597,8 @@ impl HeroStage {
     }
 
     fn on_stack_replaced(&self) {
-        let imp = self.imp();
-        if let Some(animation) = imp.flight_animation.get() {
-            animation.skip();
-        }
-        if let Some(fade_anim) = imp.page_fade_animation.get() {
-            fade_anim.skip();
-        }
-        imp.departing_page.borrow_mut().take();
-        for link in imp.links.borrow_mut().drain(..) {
+        self.cancel_active_flight();
+        for link in self.imp().links.borrow_mut().drain(..) {
             link.land(FlightDirection::Pop);
         }
     }

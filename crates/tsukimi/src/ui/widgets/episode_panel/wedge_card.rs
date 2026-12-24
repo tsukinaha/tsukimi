@@ -144,7 +144,7 @@ mod imp {
 
         fn dispose(&self) {
             if let Some(anim) = self.slide_anim.borrow_mut().take() {
-                anim.skip();
+                anim.pause();
             }
             if let Some(binding) = self.played_binding.borrow_mut().take() {
                 binding.unbind();
@@ -464,7 +464,7 @@ impl EpisodeWedgeCard {
         } else {
             imp.root.remove_css_class("is-selected");
         }
-        if changed || !animate {
+        if changed {
             self.update_interactive_slide(animate);
             imp.feathered_thumb
                 .set_zoomed(imp.selected.get() || imp.hovered.get(), animate);
@@ -499,7 +499,7 @@ impl EpisodeWedgeCard {
         };
 
         if let Some(prev) = imp.slide_anim.borrow_mut().take() {
-            prev.skip();
+            prev.pause();
         }
 
         if !animate {
@@ -553,7 +553,7 @@ impl EpisodeWedgeCard {
     pub fn reset_for_recycle(&self) {
         let imp = self.imp();
         if let Some(anim) = imp.slide_anim.borrow_mut().take() {
-            anim.skip();
+            anim.pause();
         }
         if let Some(binding) = imp.played_binding.borrow_mut().take() {
             binding.unbind();

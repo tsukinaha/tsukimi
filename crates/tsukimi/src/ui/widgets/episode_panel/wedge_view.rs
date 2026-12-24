@@ -284,13 +284,19 @@ impl WedgeViewport {
     }
 
     fn move_card(&self, card: &EpisodeWedgeCard, y: f64) {
+        let mut changed = false;
         for slot in self.imp().slots.borrow().iter() {
             if slot.card == *card {
-                slot.y.set(y);
+                if (slot.y.get() - y).abs() > 0.01 {
+                    slot.y.set(y);
+                    changed = true;
+                }
                 break;
             }
         }
-        self.queue_allocate();
+        if changed {
+            self.queue_allocate();
+        }
     }
 
     fn remove_card(&self, card: &EpisodeWedgeCard) {
@@ -317,7 +323,7 @@ impl ActiveRow {
 
     fn stop_animations(&self) {
         for anim in self.animations.borrow_mut().drain(..) {
-            anim.skip();
+            anim.pause();
         }
     }
 
@@ -439,7 +445,7 @@ mod imp {
                 #[weak]
                 obj,
                 move |_| {
-                    obj.sync_visible_rows(&HashMap::new(), &HashMap::new());
+                    obj.sync_visible_rows(&HashMap::new(), &HashMap::new(), false);
                 }
             ));
 
@@ -462,7 +468,7 @@ mod imp {
         fn dispose(&self) {
             self.obj().stop_wheel_kinetic();
             if let Some(anim) = self.scroll_anim.borrow_mut().take() {
-                anim.skip();
+                anim.pause();
             }
             if let Some(scroll) = self.scroll.borrow_mut().take() {
                 scroll.unparent();
@@ -498,7 +504,7 @@ mod imp {
                 scroll.allocate(width, height, baseline, None);
             }
             self.obj()
-                .sync_visible_rows(&HashMap::new(), &HashMap::new());
+                .sync_visible_rows(&HashMap::new(), &HashMap::new(), false);
         }
     }
 }
@@ -634,7 +640,7 @@ impl EpisodeWedgeView {
             viewport.set_content_height(content_h);
         }
 
-        self.sync_visible_rows(&reorder_offsets, &insert_origins);
+        self.sync_visible_rows(&reorder_offsets, &insert_origins, true);
 
         if removed_any {
             let generation = imp.remove_generation.get().wrapping_add(1);
@@ -682,7 +688,7 @@ impl EpisodeWedgeView {
         let target_y = (self.row_y(idx) + row_h as f64 * 0.5 - page * 0.5).clamp(0.0, max_scroll);
 
         if let Some(prev) = imp.scroll_anim.borrow_mut().take() {
-            prev.skip();
+            prev.pause();
         }
 
         if !animate || page <= 1.0 {
@@ -723,7 +729,7 @@ impl EpisodeWedgeView {
         };
 
         if let Some(anim) = imp.scroll_anim.borrow_mut().take() {
-            anim.skip();
+            anim.pause();
         }
 
         let adj = scroll.vadjustment();
@@ -879,7 +885,7 @@ impl EpisodeWedgeView {
 
     fn sync_visible_rows(
         &self, reorder_offsets: &HashMap<String, f64>,
-        insert_origins: &HashMap<String, InsertOrigin>,
+        insert_origins: &HashMap<String, InsertOrigin>, rebind_existing: bool,
     ) {
         let imp = self.imp();
         let Some(viewport) = imp.viewport.borrow().clone() else {
@@ -924,7 +930,9 @@ impl EpisodeWedgeView {
 
             let existing = imp.active_rows.borrow().get(&ep.id).cloned();
             if let Some(row) = existing {
-                row.card.bind_episode(&ep, is_selected, color_t);
+                if rebind_existing {
+                    row.card.bind_episode(&ep, is_selected, color_t);
+                }
                 viewport.move_card(&row.card, y);
                 if let Some(&dy) = reorder_offsets.get(&ep.id) {
                     row.play_reorder(dy);
