@@ -604,15 +604,6 @@ impl ReorderBox {
             .collect()
     }
 
-    pub fn index_of(&self, child: &impl IsA<gtk::Widget>) -> Option<usize> {
-        let widget = child.as_ref();
-        self.imp()
-            .entries
-            .borrow()
-            .iter()
-            .position(|entry| entry.widget == *widget)
-    }
-
     /// Registers a descendant widget as the drag handle for `child`.
     /// When set, dragging `child` only starts when initiated inside `handle`.
     pub fn set_drag_handle(
@@ -679,18 +670,6 @@ impl ReorderBox {
         if enable_anim {
             self.ensure_tick_running();
         }
-    }
-
-    pub fn connect_reordered<F: Fn(&Self, u32, u32) + 'static>(
-        &self, f: F,
-    ) -> glib::SignalHandlerId {
-        self.connect_closure(
-            "reordered",
-            false,
-            glib::closure_local!(move |obj: Self, old_index: u32, new_index: u32| {
-                f(&obj, old_index, new_index);
-            }),
-        )
     }
 
     fn animations_enabled(&self) -> bool {

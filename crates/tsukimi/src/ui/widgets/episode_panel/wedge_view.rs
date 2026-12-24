@@ -535,7 +535,6 @@ impl EpisodeWedgeView {
     pub fn set_episodes(&self, new_items: Vec<SimpleListItem>, season_wave: bool) {
         let imp = self.imp();
 
-        // Flush any previous removing rows cleanly before starting a new diff batch
         self.flush_removing_rows();
 
         let old_items = imp.items.borrow().clone();
@@ -550,7 +549,6 @@ impl EpisodeWedgeView {
             .map(|(i, ep)| (ep.id.clone(), i))
             .collect();
 
-        // Determine first & last kept indices in old/new lists to detect top/bottom insertion & removal
         let min_kept_old = old_items
             .iter()
             .enumerate()
@@ -574,7 +572,6 @@ impl EpisodeWedgeView {
             .find(|(_, ep)| old_index_map.contains_key(&ep.id))
             .map(|(i, _)| i);
 
-        // Animate removed active rows out
         let mut removed_any = false;
         {
             let mut active = imp.active_rows.borrow_mut();
@@ -604,7 +601,6 @@ impl EpisodeWedgeView {
             }
         }
 
-        // Compute vertical glide offsets for kept rows and directional origins for inserted rows
         let pitch = self.row_pitch();
         let mut reorder_offsets = HashMap::new();
         let mut insert_origins = HashMap::new();
@@ -898,7 +894,6 @@ impl EpisodeWedgeView {
             range.clone().map(|i| items[i].id.clone()).collect()
         };
 
-        // Recycle rows that scrolled out of view
         {
             let mut active = imp.active_rows.borrow_mut();
             let mut recycled = imp.recycled_cards.borrow_mut();

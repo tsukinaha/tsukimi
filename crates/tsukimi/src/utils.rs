@@ -64,7 +64,7 @@ where
     F: std::future::Future<Output = ()> + 'static,
 {
     gtk::glib::spawn_future_local(async move {
-        // Give the GLib event loop a whole 300ms to animate the NavigtionPage
+        // Give the GLib event loop 300ms to animate the NavigationPage transition.
         gtk::glib::timeout_future(std::time::Duration::from_millis(300)).await;
         future.await;
     });

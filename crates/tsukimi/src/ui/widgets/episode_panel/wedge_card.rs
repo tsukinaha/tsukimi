@@ -219,7 +219,6 @@ mod imp {
 
                 snapshot.push_rounded_clip(&card_rr);
 
-                // Smooth left-to-right highlight glow over the text area when hovered or selected
                 if selected {
                     let glow_stops = [
                         gsk::ColorStop::new(
@@ -280,7 +279,6 @@ mod imp {
                     );
                 }
 
-                // Wide left tonal-to-accent progression bar (osu!-inspired, Adwaita-native)
                 let bar_w = if selected { 15.0 } else { 13.0 };
                 let bar_color = if selected {
                     gdk::RGBA::new(accent.red(), accent.green(), accent.blue(), 1.0)
@@ -459,11 +457,6 @@ impl EpisodeWedgeCard {
     pub fn set_selected(&self, selected: bool, animate: bool) {
         let imp = self.imp();
         let changed = imp.selected.replace(selected) != selected;
-        if selected {
-            imp.root.add_css_class("is-selected");
-        } else {
-            imp.root.remove_css_class("is-selected");
-        }
         if changed {
             self.update_interactive_slide(animate);
             imp.feathered_thumb
@@ -476,11 +469,6 @@ impl EpisodeWedgeCard {
         let imp = self.imp();
         if imp.hovered.replace(hovered) == hovered {
             return;
-        }
-        if hovered {
-            imp.root.add_css_class("is-hovered");
-        } else {
-            imp.root.remove_css_class("is-hovered");
         }
         self.update_interactive_slide(true);
         imp.feathered_thumb
@@ -569,8 +557,6 @@ impl EpisodeWedgeCard {
         imp.anim_offset_x.set(0.0);
         imp.anim_offset_y.set(0.0);
         imp.anim_opacity.set(1.0);
-        imp.root.remove_css_class("is-selected");
-        imp.root.remove_css_class("is-hovered");
         imp.feathered_thumb.set_zoomed(false, false);
         imp.progress_ring.clear();
         imp.progress_ring.set_visible(false);

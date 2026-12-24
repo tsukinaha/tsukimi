@@ -34,7 +34,6 @@ pub fn init() {
     widgets::filter_panel::FiltersRow::ensure_type();
     widgets::image_dialog::ImageInfoCard::ensure_type();
     widgets::image_dialog::ImageDropRow::ensure_type();
-    widgets::item_carousel::ItemCarousel::ensure_type();
     widgets::star_toggle::StarToggle::ensure_type();
     widgets::horbu_scrolled::HorbuScrolled::ensure_type();
     widgets::episode_panel::FeatheredThumb::ensure_type();
@@ -43,7 +42,6 @@ pub fn init() {
     widgets::episode_panel::EpisodeWedgeView::ensure_type();
     widgets::episode_panel::SeasonPopoverItem::ensure_type();
     widgets::episode_panel::EpisodePanel::ensure_type();
-    widgets::episode_switcher::EpisodeSwitcher::ensure_type();
     widgets::smooth_scale::SmoothScale::ensure_type();
     widgets::search_bar::HeaderSearchBar::ensure_type();
     widgets::spinner_revealer::SpinnerRevealer::ensure_type();

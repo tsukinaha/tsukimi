@@ -525,7 +525,6 @@ headerbar.item-floating-header {
     color: @accent_bg_color;
 }
 
-.episode-filter-bottom > dropdown > button,
 .episode-filter-bottom > menubutton > button,
 .episode-filter-bottom > entry {
     border-top-left-radius: 0;
