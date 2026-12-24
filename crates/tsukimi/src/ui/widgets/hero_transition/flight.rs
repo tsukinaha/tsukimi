@@ -67,6 +67,13 @@ impl HeroSource {
             return;
         }
         if let Some(cover) = self.cover_widget.upgrade() {
+            if hidden
+                && let Some(carousel) = cover
+                    .ancestor(crate::ui::widgets::resume_carousel::ResumeCarousel::static_type())
+                    .and_downcast::<crate::ui::widgets::resume_carousel::ResumeCarousel>()
+            {
+                carousel.reset_hover_for_hero();
+            }
             cover.set_opacity(if hidden { 0.0 } else { 1.0 });
         }
     }
@@ -76,6 +83,13 @@ impl HeroSource {
             return false;
         };
         if !cover.is_ancestor(visible_page) {
+            return false;
+        }
+        if let Some(carousel) = cover
+            .ancestor(crate::ui::widgets::resume_carousel::ResumeCarousel::static_type())
+            .and_downcast::<crate::ui::widgets::resume_carousel::ResumeCarousel>()
+            && carousel.active_item_id().as_deref() != Some(self.item_id.as_str())
+        {
             return false;
         }
         if let Some(list_item) = self.list_item.as_ref().and_then(|w| w.upgrade())
@@ -139,9 +153,28 @@ fn find_picture_loader(root: &gtk::Widget) -> Option<PictureLoader> {
     None
 }
 
-/// Locates the decoded `gdk::Paintable` inside any widget subtree containing a `PictureLoader`.
+/// Locates a direct `gtk::Picture` inside any widget subtree.
+fn find_picture(root: &gtk::Widget) -> Option<gtk::Picture> {
+    if let Some(picture) = root.downcast_ref::<gtk::Picture>() {
+        return Some(picture.clone());
+    }
+    let mut child = root.first_child();
+    while let Some(c) = child {
+        if let Some(picture) = find_picture(&c) {
+            return Some(picture);
+        }
+        child = c.next_sibling();
+    }
+    None
+}
+
+/// Locates the decoded `gdk::Paintable` inside any widget subtree containing a `PictureLoader`
+/// or a direct `gtk::Picture`.
 pub(super) fn find_picture_paintable(root: &gtk::Widget) -> Option<gdk::Paintable> {
-    find_picture_loader(root)?.imp().picture.paintable()
+    if let Some(loader) = find_picture_loader(root) {
+        return loader.imp().picture.paintable();
+    }
+    find_picture(root)?.paintable()
 }
 
 /// Renders `paintable` with uniform `ContentFit::Cover` centered inside `(box_w, box_h)`

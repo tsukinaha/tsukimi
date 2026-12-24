@@ -48,6 +48,8 @@ pub fn init() {
     widgets::tuview_scrolled::TuViewScrolled::ensure_type();
     widgets::picture_loader::PictureLoader::ensure_type();
     widgets::hortu_scrolled::HortuScrolled::ensure_type();
+    widgets::resume_carousel::ResumeSliceStage::ensure_type();
+    widgets::resume_carousel::ResumeCarousel::ensure_type();
     widgets::item_actionbox::ItemActionsBox::ensure_type();
     widgets::item::ItemSections::ensure_type();
     widgets::item::ItemPlaybackSelectors::ensure_type();

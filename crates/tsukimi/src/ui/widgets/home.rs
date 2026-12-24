@@ -58,11 +58,6 @@ use crate::{
     },
 };
 
-const TOP_SECTION_LIBRARY: &str = "library";
-const TOP_SECTION_RESUME: &str = "resume";
-const TOP_SECTION_NEXT_UP: &str = "nextup";
-const DEFAULT_TOP_SECTION_ORDER: [&str; 3] =
-    [TOP_SECTION_LIBRARY, TOP_SECTION_RESUME, TOP_SECTION_NEXT_UP];
 const INITIAL_EAGER_LATEST_SHELVES: usize = 2;
 const VIEWPORT_PRELOAD_MARGIN_PX: f64 = 520.0;
 
@@ -75,29 +70,6 @@ fn latest_card_shape(item_type: &str, collection_type: Option<&str>) -> CardShap
         Some(MUSIC | HOME_VIDEOS) => CardShape::Square,
         _ => CardShape::Backdrop,
     }
-}
-
-fn normalize_top_section_order(saved: &[String]) -> Vec<&'static str> {
-    let mut order = Vec::with_capacity(DEFAULT_TOP_SECTION_ORDER.len());
-    for entry in saved {
-        let canonical = match entry.as_str() {
-            TOP_SECTION_LIBRARY => Some(TOP_SECTION_LIBRARY),
-            TOP_SECTION_RESUME => Some(TOP_SECTION_RESUME),
-            TOP_SECTION_NEXT_UP => Some(TOP_SECTION_NEXT_UP),
-            _ => None,
-        };
-        if let Some(key) = canonical
-            && !order.contains(&key)
-        {
-            order.push(key);
-        }
-    }
-    for key in DEFAULT_TOP_SECTION_ORDER {
-        if !order.contains(&key) {
-            order.push(key);
-        }
-    }
-    order
 }
 
 mod imp {
@@ -125,6 +97,7 @@ mod imp {
         ui::widgets::{
             hortu_scrolled::HortuScrolled,
             reorder_box::ReorderBox,
+            resume_carousel::ResumeCarousel,
         },
     };
 
@@ -135,11 +108,9 @@ mod imp {
         #[template_child]
         pub root: TemplateChild<gtk::ScrolledWindow>,
         #[template_child]
-        pub top_box: TemplateChild<ReorderBox>,
-        #[template_child]
         pub libsbox: TemplateChild<ReorderBox>,
         #[template_child]
-        pub hishortu: TemplateChild<HortuScrolled>,
+        pub hishortu: TemplateChild<ResumeCarousel>,
         #[template_child]
         pub nextuphortu: TemplateChild<HortuScrolled>,
         #[template_child]
@@ -162,6 +133,7 @@ mod imp {
         fn class_init(klass: &mut Self::Class) {
             ReorderBox::ensure_type();
             HortuScrolled::ensure_type();
+            ResumeCarousel::ensure_type();
             klass.bind_template();
             klass.bind_template_instance_callbacks();
         }
@@ -175,17 +147,10 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
 
-            self.top_box
-                .set_drag_handle(&*self.libhortu, Some(&self.libhortu.drag_handle()));
-            self.top_box
-                .set_drag_handle(&*self.hishortu, Some(&self.hishortu.drag_handle()));
-            self.top_box
-                .set_drag_handle(&*self.nextuphortu, Some(&self.nextuphortu.drag_handle()));
-
             let obj = self.obj();
-            obj.apply_top_sections_order();
             obj.setup_next_up_morebutton();
             obj.connect_viewport_lazy_loading();
+            obj.connect_hero_header_sync();
             obj.init_load();
         }
     }
@@ -240,83 +205,6 @@ impl HomePage {
 
     fn is_merged_resume_next_up(&self) -> bool {
         SETTINGS.merge_resume_and_next_up() && JELLYFIN_CLIENT.is_jellyfin()
-    }
-
-    fn apply_top_sections_order(&self) {
-        let imp = self.imp();
-        let merged = self.is_merged_resume_next_up();
-        let saved = SETTINGS.home_top_sections_order();
-        let order = normalize_top_section_order(&saved);
-
-        let mut widgets: Vec<gtk::Widget> = Vec::with_capacity(3);
-        let mut nextup_placed = false;
-
-        for key in order {
-            match key {
-                TOP_SECTION_LIBRARY => widgets.push(imp.libhortu.get().upcast()),
-                TOP_SECTION_RESUME => {
-                    if merged {
-                        if !nextup_placed {
-                            widgets.push(imp.nextuphortu.get().upcast());
-                            nextup_placed = true;
-                        }
-                    } else {
-                        widgets.push(imp.hishortu.get().upcast());
-                    }
-                }
-                TOP_SECTION_NEXT_UP if !merged && !nextup_placed => {
-                    widgets.push(imp.nextuphortu.get().upcast());
-                    nextup_placed = true;
-                }
-                _ => {}
-            }
-        }
-
-        imp.top_box.set_order(&widgets, false);
-    }
-
-    #[template_callback]
-    fn on_top_sections_reordered(&self, _old_index: u32, _new_index: u32) {
-        let imp = self.imp();
-        let merged = self.is_merged_resume_next_up();
-        let is_jellyfin = JELLYFIN_CLIENT.is_jellyfin();
-        let lib_widget: gtk::Widget = imp.libhortu.get().upcast();
-        let his_widget: gtk::Widget = imp.hishortu.get().upcast();
-        let nextup_widget: gtk::Widget = imp.nextuphortu.get().upcast();
-
-        let mut order: Vec<&str> = Vec::with_capacity(3);
-        for widget in imp.top_box.children_widgets() {
-            let key = if widget == lib_widget {
-                Some(TOP_SECTION_LIBRARY)
-            } else if widget == his_widget {
-                (!merged).then_some(TOP_SECTION_RESUME)
-            } else if widget == nextup_widget {
-                if merged {
-                    Some(TOP_SECTION_RESUME)
-                } else if is_jellyfin {
-                    Some(TOP_SECTION_NEXT_UP)
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
-            if let Some(key) = key
-                && !order.contains(&key)
-            {
-                order.push(key);
-            }
-        }
-
-        for key in DEFAULT_TOP_SECTION_ORDER {
-            if !order.contains(&key) {
-                order.push(key);
-            }
-        }
-
-        if let Err(e) = SETTINGS.set_home_top_sections_order(&order) {
-            warn!("Failed to save local home top section order: {e}");
-        }
     }
 
     #[template_callback]
@@ -412,7 +300,6 @@ impl HomePage {
             .last_merge_resume_and_next_up
             .replace(Some(merge_resume_and_next_up))
             .is_some_and(|previous| previous != merge_resume_and_next_up);
-        self.apply_top_sections_order();
         futures_util::join!(
             self.setup_history(enable_cache, merge_resume_and_next_up_changed),
             self.setup_next_up(enable_cache, merge_resume_and_next_up_changed),
@@ -422,32 +309,39 @@ impl HomePage {
     }
 
     pub async fn setup_history(&self, enable_cache: bool, force_cache_emit: bool) {
-        let hortu = self.imp().hishortu.get();
+        let carousel = self.imp().hishortu.get();
+        let merged = self.is_merged_resume_next_up();
 
-        if self.is_merged_resume_next_up() {
-            // if merged, next up will contain resume items, so hide history
-            hortu.set_visible(false);
-            return;
-        }
-        hortu.set_visible(true);
+        let cache_policy = if enable_cache {
+            CachePolicy::ReadCacheAndRefresh
+        } else if force_cache_emit {
+            CachePolicy::RefreshAndEmitLatest
+        } else {
+            CachePolicy::RefreshIfChanged
+        };
 
-        let mut events = fetch_with_cache(
-            "history",
-            if enable_cache {
-                CachePolicy::ReadCacheAndRefresh
-            } else if force_cache_emit {
-                CachePolicy::RefreshAndEmitLatest
-            } else {
-                CachePolicy::RefreshIfChanged
-            },
-            async { JELLYFIN_CLIENT.get_resume(12).await },
-        )
-        .await;
+        let mut events = if merged {
+            let next_up_date_cutoff = JELLYFIN_CLIENT.next_up_date_cutoff();
+            self.imp()
+                .next_up_date_cutoff
+                .replace(next_up_date_cutoff.clone());
+            fetch_with_cache("next_up_merged", cache_policy, async move {
+                JELLYFIN_CLIENT
+                    .get_next_up_merged(12, &next_up_date_cutoff)
+                    .await
+            })
+            .await
+        } else {
+            fetch_with_cache("history", cache_policy, async {
+                JELLYFIN_CLIENT.get_resume(12).await
+            })
+            .await
+        };
 
         while let Some(event) = events.recv().await {
             match event {
                 CacheEvent::Data { data, .. } => {
-                    hortu.set_items(data.items);
+                    carousel.set_items(data.items);
                 }
                 CacheEvent::Error(e) => {
                     self.toast(e.to_user_facing());
@@ -460,18 +354,12 @@ impl HomePage {
     pub async fn setup_next_up(&self, enable_cache: bool, force_cache_emit: bool) {
         let hortu = self.imp().nextuphortu.get();
 
-        if !JELLYFIN_CLIENT.is_jellyfin() {
+        if !JELLYFIN_CLIENT.is_jellyfin() || self.is_merged_resume_next_up() {
             hortu.set_visible(false);
             return;
         }
 
-        if SETTINGS.merge_resume_and_next_up() {
-            // if merged, next up will contain resume items, so change title to continue watching
-            hortu.set_title(gettext("Continue Watching"));
-        } else {
-            hortu.set_title(gettext("Next Up"));
-        }
-
+        hortu.set_title(gettext("Next Up"));
         hortu.set_visible(true);
 
         let next_up_date_cutoff = JELLYFIN_CLIENT.next_up_date_cutoff();
@@ -487,19 +375,10 @@ impl HomePage {
             CachePolicy::RefreshIfChanged
         };
 
-        let mut events = if SETTINGS.merge_resume_and_next_up() {
-            fetch_with_cache("next_up_merged", cache_policy, async move {
-                JELLYFIN_CLIENT
-                    .get_next_up_merged(12, &next_up_date_cutoff)
-                    .await
-            })
-            .await
-        } else {
-            fetch_with_cache("next_up", cache_policy, async move {
-                JELLYFIN_CLIENT.get_next_up(12, &next_up_date_cutoff).await
-            })
-            .await
-        };
+        let mut events = fetch_with_cache("next_up", cache_policy, async move {
+            JELLYFIN_CLIENT.get_next_up(12, &next_up_date_cutoff).await
+        })
+        .await;
 
         while let Some(event) = events.recv().await {
             match event {
@@ -527,7 +406,6 @@ impl HomePage {
                 let next_up_date_cutoff = obj.imp().next_up_date_cutoff.borrow().clone();
 
                 let page = SingleGrid::new();
-
                 page.set_list_type(ListType::NextUp);
                 page.set_card_options(CardOptions {
                     shape: CardShape::Backdrop,
@@ -535,29 +413,16 @@ impl HomePage {
                     ..Default::default()
                 });
 
-                let title = if SETTINGS.merge_resume_and_next_up() {
-                    page.set_is_resume(true);
-                    page.connect_sort_changed_tokio(move |_, _, _| {
-                        let next_up_date_cutoff_initial = next_up_date_cutoff.clone();
-                        async move {
-                            JELLYFIN_CLIENT
-                                .get_next_up_merged(100, &next_up_date_cutoff_initial)
-                                .await
-                        }
-                    });
-                    gettext("Continue Watching")
-                } else {
-                    page.connect_sort_changed_tokio(move |_, _, _| {
-                        let next_up_date_cutoff_initial = next_up_date_cutoff.clone();
-                        async move {
-                            JELLYFIN_CLIENT
-                                .get_next_up(100, &next_up_date_cutoff_initial)
-                                .await
-                        }
-                    });
-                    gettext("Next Up")
-                };
+                page.connect_sort_changed_tokio(move |_, _, _| {
+                    let next_up_date_cutoff_initial = next_up_date_cutoff.clone();
+                    async move {
+                        JELLYFIN_CLIENT
+                            .get_next_up(100, &next_up_date_cutoff_initial)
+                            .await
+                    }
+                });
 
+                let title = gettext("Next Up");
                 window.push_page(&page, "next_up", &title);
             }
         ));
@@ -594,12 +459,48 @@ impl HomePage {
         }
     }
 
+    pub fn hero_header_state(&self) -> (bool, bool) {
+        let imp = self.imp();
+        if !imp.hishortu.is_visible() {
+            return (false, false);
+        }
+        let scroll_y = imp.root.vadjustment().value();
+        let hero_h = imp.hishortu.height() as f64;
+        let threshold = if hero_h > 160.0 {
+            hero_h - 110.0
+        } else {
+            340.0
+        };
+        (true, scroll_y < threshold)
+    }
+
+    fn notify_hero_header(&self) {
+        if let Some(window) = self.root().and_downcast::<Window>() {
+            window.sync_home_hero_header();
+        }
+    }
+
+    fn connect_hero_header_sync(&self) {
+        let imp = self.imp();
+        imp.hishortu.connect_visible_notify(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| {
+                obj.notify_hero_header();
+            }
+        ));
+        self.connect_map(|obj| {
+            obj.notify_hero_header();
+        });
+    }
+
     fn connect_viewport_lazy_loading(&self) {
         let vadj = self.imp().root.vadjustment();
         vadj.connect_value_changed(glib::clone!(
             #[weak(rename_to = obj)]
             self,
             move |_| {
+                obj.notify_hero_header();
                 obj.load_visible_latest_shelves();
             }
         ));
@@ -809,26 +710,5 @@ impl HomePage {
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalize_top_section_order_dedups_and_fills_defaults() {
-        assert_eq!(
-            normalize_top_section_order(&["resume".into(), "library".into()]),
-            vec![TOP_SECTION_RESUME, TOP_SECTION_LIBRARY, TOP_SECTION_NEXT_UP]
-        );
-        assert_eq!(
-            normalize_top_section_order(&["unknown".into(), "nextup".into(), "nextup".into()]),
-            vec![TOP_SECTION_NEXT_UP, TOP_SECTION_LIBRARY, TOP_SECTION_RESUME]
-        );
-        assert_eq!(
-            normalize_top_section_order(&[]),
-            DEFAULT_TOP_SECTION_ORDER.to_vec()
-        );
     }
 }

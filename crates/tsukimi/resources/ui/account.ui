@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <interface>
   <template parent="AdwDialog" class="AccountWindow">
-    <property name="content-width">800</property>
-    <property name="content-height">1000</property>
+    <property name="content-width">460</property>
+    <property name="content-height">500</property>
     <property name="title" translatable="yes">Add a New Server</property>
     <child>
       <object class="AdwToastOverlay" id="toast">
@@ -31,8 +31,8 @@
                                 <property name="hscrollbar-policy">never</property>
                                 <child>
                                   <object class="AdwClamp">
-                                    <property name="margin-top">36</property>
-                                    <property name="margin-bottom">12</property>
+                                    <property name="margin-top">18</property>
+                                    <property name="margin-bottom">24</property>
                                     <property name="vexpand">True</property>
                                     <child>
                                       <object class="GtkBox">

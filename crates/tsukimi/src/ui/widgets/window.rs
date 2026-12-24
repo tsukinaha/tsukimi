@@ -75,6 +75,10 @@ mod imp {
         #[template_child]
         pub navipage: TemplateChild<adw::NavigationPage>,
         #[template_child]
+        pub nav_toolbar_view: TemplateChild<adw::ToolbarView>,
+        #[template_child]
+        pub nav_header_bar: TemplateChild<adw::HeaderBar>,
+        #[template_child]
         pub toast: TemplateChild<adw::ToastOverlay>,
         #[template_child]
         pub rootpic: TemplateChild<gtk::Picture>,
@@ -367,6 +371,7 @@ impl Window {
         imp.insidestack.set_visible_child_name("homepage");
         imp.selectlist.set_selected(0);
         imp.last_content_list_selection.replace(Some(0));
+        self.sync_home_hero_header();
     }
 
     pub fn likedpage(&self) {
@@ -381,6 +386,31 @@ impl Window {
         imp.insidestack.set_visible_child_name("likedpage");
         imp.selectlist.set_selected(1);
         imp.last_content_list_selection.replace(Some(1));
+        self.sync_home_hero_header();
+    }
+
+    pub fn sync_home_hero_header(&self) {
+        let imp = self.imp();
+        let on_home = imp.insidestack.visible_child_name().as_deref() == Some("homepage");
+        let (extend_to_top, transparent) =
+            if on_home && let Some(home) = imp.homepage.child().and_downcast::<HomePage>() {
+                home.hero_header_state()
+            } else {
+                (false, false)
+            };
+
+        if imp.nav_toolbar_view.is_extend_content_to_top_edge() != extend_to_top {
+            imp.nav_toolbar_view
+                .set_extend_content_to_top_edge(extend_to_top);
+        }
+        if imp.nav_header_bar.shows_title() != !transparent {
+            imp.nav_header_bar.set_show_title(!transparent);
+        }
+        if transparent {
+            imp.nav_toolbar_view.add_css_class("home-hero-header");
+        } else {
+            imp.nav_toolbar_view.remove_css_class("home-hero-header");
+        }
     }
 
     pub fn searchpage(&self) {
@@ -771,11 +801,6 @@ impl Window {
         };
 
         self.imp().media_viewer.view_image(paintable);
-    }
-
-    #[template_callback]
-    fn on_add_server(&self) {
-        self.new_account();
     }
 
     #[template_callback]

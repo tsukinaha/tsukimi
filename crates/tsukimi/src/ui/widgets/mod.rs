@@ -36,6 +36,7 @@ pub mod picture_loader;
 pub mod player_toolbar;
 pub mod refresh_dialog;
 pub mod reorder_box;
+pub mod resume_carousel;
 pub mod scale_revealer;
 pub mod search;
 pub mod search_bar;

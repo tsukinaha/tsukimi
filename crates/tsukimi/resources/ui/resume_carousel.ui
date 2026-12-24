@@ -1,0 +1,208 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <template parent="AdwBin" class="ResumeCarousel">
+    <property name="visible">False</property>
+    <child>
+      <object class="GtkRevealer" id="revealer">
+        <property name="reveal-child">False</property>
+        <property name="transition-type">crossfade</property>
+        <property name="transition-duration">180</property>
+        <child>
+          <object class="ResumeSliceStage" id="stage">
+            <property name="logo">
+              <object class="FixedBin" id="hero_logo_frame">
+                <property name="visible">False</property>
+                <property name="halign">start</property>
+                <property name="valign">start</property>
+                <property name="hexpand">False</property>
+                <property name="vexpand">False</property>
+                <property name="can-target">False</property>
+                <property name="child">
+                  <object class="GtkPicture" id="hero_logo">
+                    <property name="content-fit">contain</property>
+                    <property name="hexpand">True</property>
+                    <property name="vexpand">True</property>
+                    <property name="can-target">False</property>
+                    <style>
+                      <class name="resume-carousel-logo"/>
+                    </style>
+                  </object>
+                </property>
+              </object>
+            </property>
+            <property name="hud">
+              <object class="GtkBox">
+                <property name="orientation">horizontal</property>
+                <property name="spacing">20</property>
+                <property name="halign">start</property>
+                <property name="valign">end</property>
+                <child>
+                  <object class="HoverScale" id="poster_hover">
+                    <property name="visible">False</property>
+                    <property name="halign">start</property>
+                    <property name="valign">end</property>
+                    <property name="max-scale">1.04</property>
+                    <child>
+                      <object class="FixedBin" id="poster_frame">
+                        <property name="fixed-width">136</property>
+                        <property name="fixed-height">204</property>
+                        <property name="hexpand">False</property>
+                        <property name="vexpand">False</property>
+                        <style>
+                          <class name="resume-carousel-poster"/>
+                        </style>
+                        <property name="child">
+                          <object class="AdwBin">
+                            <property name="overflow">hidden</property>
+                            <property name="hexpand">True</property>
+                            <property name="vexpand">True</property>
+                            <style>
+                              <class name="resume-carousel-poster-inner"/>
+                            </style>
+                            <property name="child">
+                              <object class="GtkPicture" id="poster_picture">
+                                <property name="content-fit">cover</property>
+                                <property name="hexpand">True</property>
+                                <property name="vexpand">True</property>
+                                <property name="can-target">False</property>
+                              </object>
+                            </property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkBox">
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">8</property>
+                    <property name="valign">end</property>
+                    <property name="hexpand">True</property>
+                    <child>
+                      <object class="GtkBox" id="eyebrow_box">
+                        <property name="orientation">horizontal</property>
+                        <property name="spacing">8</property>
+                        <property name="valign">center</property>
+                        <child>
+                          <object class="GtkBox" id="rating_box">
+                            <property name="orientation">horizontal</property>
+                            <property name="spacing">4</property>
+                            <property name="valign">center</property>
+                            <property name="visible">False</property>
+                            <style>
+                              <class name="resume-carousel-chip"/>
+                            </style>
+                            <child>
+                              <object class="GtkImage">
+                                <property name="icon-name">starred-symbolic</property>
+                                <property name="pixel-size">12</property>
+                                <style>
+                                  <class name="resume-carousel-star"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkLabel" id="rating_label">
+                                <property name="valign">center</property>
+                                <style>
+                                  <class name="caption-heading"/>
+                                  <class name="numeric"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="meta_label">
+                            <property name="valign">center</property>
+                            <style>
+                              <class name="resume-carousel-meta"/>
+                              <class name="caption"/>
+                              <class name="numeric"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox">
+                        <property name="orientation">horizontal</property>
+                        <property name="spacing">12</property>
+                        <property name="valign">center</property>
+                        <child>
+                          <object class="CircularProgressBin" id="play_progress">
+                            <property name="halign">start</property>
+                            <property name="valign">center</property>
+                            <property name="line-width">3.0</property>
+                            <property name="ring-gap">2.0</property>
+                            <property name="show-track">True</property>
+                            <style>
+                              <class name="accent"/>
+                            </style>
+                            <property name="child">
+                              <object class="GtkButton" id="play_button">
+                                <property name="icon-name">media-playback-start-symbolic</property>
+                                <property name="width-request">44</property>
+                                <property name="height-request">44</property>
+                                <signal name="clicked" handler="on_play_clicked" swapped="yes"/>
+                                <style>
+                                  <class name="circular"/>
+                                  <class name="osd"/>
+                                </style>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel" id="hero_subtitle">
+                            <property name="halign">start</property>
+                            <property name="valign">center</property>
+                            <property name="xalign">0</property>
+                            <property name="ellipsize">end</property>
+                            <property name="lines">1</property>
+                            <style>
+                              <class name="title-4"/>
+                              <class name="resume-carousel-subtitle"/>
+                            </style>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel" id="hero_overview">
+                        <property name="halign">start</property>
+                        <property name="xalign">0</property>
+                        <property name="wrap">True</property>
+                        <property name="wrap-mode">word-char</property>
+                        <property name="ellipsize">end</property>
+                        <property name="lines">2</property>
+                        <property name="max-width-chars">58</property>
+                        <property name="visible">False</property>
+                        <style>
+                          <class name="resume-carousel-overview"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkLabel" id="hero_title">
+                        <property name="halign">start</property>
+                        <property name="xalign">0</property>
+                        <property name="ellipsize">end</property>
+                        <property name="lines">1</property>
+                        <style>
+                          <class name="title-1"/>
+                          <class name="resume-carousel-title"/>
+                        </style>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

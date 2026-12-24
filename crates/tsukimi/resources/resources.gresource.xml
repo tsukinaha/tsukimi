@@ -69,6 +69,7 @@
     <file compressed="true" preprocess="xml-stripblanks">ui/player_toolbar.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/mpvpage.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/hortu_scrolled.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">ui/resume_carousel.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/horbu_scrolled.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/metadata_dialog.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/item_actions.ui</file>

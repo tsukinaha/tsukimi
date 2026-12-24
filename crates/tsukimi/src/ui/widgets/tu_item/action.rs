@@ -115,6 +115,13 @@ where
                     #[weak(rename_to = obj)]
                     self,
                     async move {
+                        if let Some(carousel) = obj
+                            .upcast_ref::<gtk::Widget>()
+                            .downcast_ref::<crate::ui::widgets::resume_carousel::ResumeCarousel>(
+                        ) {
+                            carousel.remove_item(&carousel.item().id());
+                            return;
+                        }
                         let Some(parent) = obj.parent().and_then(|p| p.parent()) else {
                             return;
                         };

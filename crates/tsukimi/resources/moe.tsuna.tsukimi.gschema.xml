@@ -328,10 +328,5 @@
       <summary>Whether the rec2100 PQ is enabled</summary>
       <default>false</default>
     </key>
-
-    <key name="home-top-sections-order" type="as">
-      <summary>Local order of top home sections</summary>
-      <default>['library', 'resume', 'nextup']</default>
-    </key>
   </schema>
 </schemalist>
