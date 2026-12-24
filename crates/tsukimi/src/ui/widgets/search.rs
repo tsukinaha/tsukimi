@@ -1,88 +1,54 @@
-use glib::Object;
-use gtk::{
-    gio,
-    glib,
+use std::{
+    cell::Cell,
+    sync::atomic::Ordering,
+};
+
+use adw::{
     prelude::*,
     subclass::prelude::*,
+};
+use gtk::{
+    CompositeTemplate,
+    glib,
     template_callbacks,
 };
 
-use adw::prelude::*;
-
+use super::{
+    search_bar::{
+        HeaderSearchBar,
+        SearchQuery,
+    },
+    tuview_scrolled::TuViewScrolled,
+    utils::GlobalToast,
+};
 use crate::{
     client::{
         error::UserFacingError,
         jellyfin_client::JELLYFIN_CLIENT,
-        structs::*,
+        structs::List,
     },
-    ui::provider::tu_item::TuItem,
     utils::{
         spawn,
         spawn_tokio,
     },
 };
 
-use super::{
-    filter_panel::FilterPanelDialog,
-    utils::GlobalToast,
-};
-
 mod imp {
-
-    use std::{
-        cell::OnceCell,
-        sync::atomic::Ordering,
-    };
-
     use glib::subclass::InitializingObject;
-    use gtk::{
-        CompositeTemplate,
-        glib,
-        subclass::prelude::*,
-    };
 
-    use crate::{
-        ui::widgets::{
-            filter_panel::FilterPanelDialog,
-            tuview_scrolled::TuViewScrolled,
-        },
-        utils::spawn,
-    };
+    use super::*;
 
-    // Object holding the state
     #[derive(CompositeTemplate, Default)]
     #[template(resource = "/moe/tsuna/tsukimi/ui/search.ui")]
     pub struct SearchPage {
         #[template_child]
-        pub searchentry: TemplateChild<gtk::SearchEntry>,
+        pub search_bar: TemplateChild<HeaderSearchBar>,
         #[template_child]
         pub searchscrolled: TemplateChild<TuViewScrolled>,
         #[template_child]
-        pub recommend_group: TemplateChild<gtk::ListBox>,
-        #[template_child]
-        pub movie: TemplateChild<adw::SwitchRow>,
-        #[template_child]
-        pub series: TemplateChild<adw::SwitchRow>,
-        #[template_child]
-        pub boxset: TemplateChild<adw::SwitchRow>,
-        #[template_child]
-        pub person: TemplateChild<adw::SwitchRow>,
-        #[template_child]
-        pub music: TemplateChild<adw::SwitchRow>,
-        #[template_child]
-        pub audio: TemplateChild<adw::SwitchRow>,
-        #[template_child]
-        pub video: TemplateChild<adw::SwitchRow>,
-        #[template_child]
-        pub episode: TemplateChild<adw::SwitchRow>,
-        #[template_child]
         pub stack: TemplateChild<gtk::Stack>,
 
-        #[template_child]
-        pub filter: TemplateChild<gtk::Button>,
-
-        pub filter_panel: OnceCell<FilterPanelDialog>,
-        pub selection: gtk::SingleSelection,
+        pub search_generation: Cell<u64>,
     }
 
     #[glib::object_subclass]
@@ -92,6 +58,8 @@ mod imp {
         type ParentType = adw::NavigationPage;
 
         fn class_init(klass: &mut Self::Class) {
+            HeaderSearchBar::ensure_type();
+            TuViewScrolled::ensure_type();
             klass.bind_template();
             klass.bind_template_instance_callbacks();
         }
@@ -115,37 +83,32 @@ mod imp {
                         #[weak]
                         scrolled,
                         async move {
+                            let generation = obj.imp().search_generation.get();
                             scrolled.reveal_spinner(true);
 
                             let search_results = obj.get_search_results::<true>().await;
 
-                            scrolled.set_store::<false>(search_results.items);
+                            if obj.imp().search_generation.get() == generation {
+                                scrolled.set_store::<false>(search_results.items);
+                            }
 
                             scrolled.reveal_spinner(false);
-
                             lock.store(false, Ordering::SeqCst);
                         },
-                    ))
+                    ));
                 }
             ));
-            obj.update();
         }
     }
 
     impl WidgetImpl for SearchPage {}
-
-    impl WindowImpl for SearchPage {}
-
-    impl ApplicationWindowImpl for SearchPage {}
-
-    impl adw::subclass::navigation_page::NavigationPageImpl for SearchPage {}
+    impl NavigationPageImpl for SearchPage {}
 }
 
 glib::wrapper! {
     pub struct SearchPage(ObjectSubclass<imp::SearchPage>)
-        @extends gtk::ApplicationWindow, gtk::Window, gtk::Widget ,adw::NavigationPage,
-        @implements gio::ActionGroup, gio::ActionMap, gtk::Accessible, gtk::Buildable,
-                    gtk::ConstraintTarget, gtk::Native, gtk::Root, gtk::ShortcutManager;
+        @extends gtk::Widget, adw::NavigationPage,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
 impl Default for SearchPage {
@@ -157,145 +120,72 @@ impl Default for SearchPage {
 #[template_callbacks]
 impl SearchPage {
     pub fn new() -> Self {
-        Object::builder().build()
+        glib::Object::new()
     }
 
-    pub fn update(&self) {
+    pub fn new_with_query(query: SearchQuery) -> Self {
+        let page = Self::new();
+        page.imp().search_bar.apply_query(&query);
+        page.run_search();
+        page
+    }
+
+    pub fn focus_search(&self) {
+        self.imp().search_bar.focus_entry();
+    }
+
+    pub fn run_search(&self) {
         spawn(glib::clone!(
             #[weak(rename_to = obj)]
             self,
             async move {
-                obj.setup_recommend().await;
+                obj.on_search_activate().await;
             }
         ));
-    }
-
-    pub async fn setup_recommend(&self) {
-        let recommend =
-            match spawn_tokio(async { JELLYFIN_CLIENT.get_search_recommend().await }).await {
-                Ok(list) => list,
-                Err(e) => {
-                    self.toast(e.to_user_facing());
-                    List::default()
-                }
-            };
-
-        let imp = self.imp();
-        imp.recommend_group.remove_all();
-
-        for item in recommend.items {
-            let action_row = adw::ActionRow::builder()
-                .use_markup(false)
-                .subtitle_lines(2)
-                .activatable(true)
-                .build();
-
-            action_row.set_title(&item.name);
-            action_row.set_subtitle(
-                &item
-                    .overview
-                    .to_owned()
-                    .unwrap_or_else(|| gettextrs::gettext("No overview"))
-                    .replace("\n", " "),
-            );
-
-            let icon = gtk::Image::new();
-
-            if item.item_type == "Movie" {
-                icon.set_icon_name(Some("display-projector-symbolic"));
-            } else {
-                icon.set_icon_name(Some("video-reel-symbolic"));
-            }
-
-            action_row.add_prefix(&icon);
-
-            action_row.connect_activated(glib::clone!(
-                #[weak(rename_to = obj)]
-                self,
-                move |_| {
-                    let tu_item = TuItem::from_simple(item.to_owned());
-                    tu_item.activate(&obj);
-                }
-            ));
-
-            imp.recommend_group.append(&action_row);
-        }
-
-        imp.stack.set_visible_child_name("recommend");
     }
 
     #[template_callback]
     async fn on_search_activate(&self) {
         let imp = self.imp();
+        let generation = imp.search_generation.get().wrapping_add(1);
+        imp.search_generation.set(generation);
 
         let search_results = self.get_search_results::<false>().await;
+        if imp.search_generation.get() != generation {
+            return;
+        }
 
         if search_results.items.is_empty() {
             imp.stack.set_visible_child_name("fallback");
             return;
-        };
+        }
 
         imp.searchscrolled.set_store::<true>(search_results.items);
-
         imp.stack.set_visible_child_name("result");
     }
 
-    pub async fn get_search_results<const F: bool>(&self) -> List {
+    pub async fn get_search_results<const LOAD_MORE: bool>(&self) -> List {
         let imp = self.imp();
+        let query = imp.search_bar.search_query();
 
-        let search_content = imp.searchentry.text().to_string();
-        if search_content.len() < 2 {
+        if query.text.len() < 2 {
             return List::default();
         }
-        let search_filter = {
-            let mut filter = Vec::new();
-            if imp.movie.is_active() {
-                filter.push("Movie");
-            }
-            if imp.series.is_active() {
-                filter.push("Series");
-            }
-            if imp.boxset.is_active() {
-                filter.push("BoxSet");
-            }
-            if imp.person.is_active() {
-                filter.push("Person");
-            }
-            if imp.music.is_active() {
-                filter.push("MusicAlbum");
-            }
-            if imp.audio.is_active() {
-                filter.push("Audio");
-            }
-            if imp.video.is_active() {
-                filter.push("Video");
-            }
-            if imp.episode.is_active() {
-                filter.push("Episode");
-            }
-            if filter.is_empty() {
-                return List::default();
-            }
-            filter
-        };
-        let n_items = if F {
+
+        let search_filter = query.types.to_api_types();
+        if search_filter.is_empty() {
+            return List::default();
+        }
+
+        let n_items = if LOAD_MORE {
             imp.searchscrolled.n_items()
         } else {
             imp.stack.set_visible_child_name("loading");
             0
         };
 
-        let filters_list = imp
-            .filter_panel
-            .get()
-            .map(|f| f.filters_list())
-            .unwrap_or_default();
-
-        if !filters_list.is_empty() {
-            imp.filter.add_css_class("accent");
-        } else {
-            imp.filter.remove_css_class("accent");
-        }
+        let search_content = query.text;
+        let filters_list = query.filters;
 
         match spawn_tokio(async move {
             JELLYFIN_CLIENT
@@ -315,34 +205,5 @@ impl SearchPage {
                 List::default()
             }
         }
-    }
-
-    #[template_callback]
-    fn filter_panel_cb(&self, _btn: &gtk::Button) {
-        let panel = self.imp().filter_panel.get_or_init(|| {
-            let dialog = FilterPanelDialog::new();
-            dialog.connect_applied(glib::clone!(
-                #[weak(rename_to = obj)]
-                self,
-                #[weak]
-                dialog,
-                move |_| {
-                    dialog.close();
-                    obj.on_filter_applied();
-                }
-            ));
-            dialog
-        });
-        panel.present(Some(self));
-    }
-
-    pub fn on_filter_applied(&self) {
-        spawn(glib::clone!(
-            #[weak(rename_to = obj)]
-            self,
-            async move {
-                obj.on_search_activate().await;
-            }
-        ));
     }
 }

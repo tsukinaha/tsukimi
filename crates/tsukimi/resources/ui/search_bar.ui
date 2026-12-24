@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <menu id="search-type-menu">
+    <item>
+      <attribute name="custom">search-type-panel</attribute>
+    </item>
+  </menu>
+  <template parent="AdwBin" class="HeaderSearchBar">
+    <property name="halign">start</property>
+    <property name="valign">center</property>
+    <child>
+      <object class="GtkBox" id="container">
+        <property name="orientation">horizontal</property>
+        <property name="valign">center</property>
+        <child>
+          <object class="GtkEventControllerFocus">
+            <signal name="enter" handler="on_focus_enter" swapped="yes"/>
+            <signal name="leave" handler="on_focus_leave" swapped="yes"/>
+          </object>
+        </child>
+        <child>
+          <object class="GtkSearchEntry" id="searchentry">
+            <property name="placeholder-text" translatable="yes">Search</property>
+            <property name="width-request">240</property>
+            <property name="valign">center</property>
+            <signal name="activate" handler="on_search_activate" swapped="yes"/>
+            <signal name="stop-search" handler="on_stop_search" swapped="yes"/>
+          </object>
+        </child>
+        <child>
+          <object class="GtkRevealer" id="controls_revealer">
+            <property name="transition-type">slide-right</property>
+            <property name="transition-duration">200</property>
+            <property name="reveal-child">False</property>
+            <child>
+              <object class="GtkBox">
+                <property name="orientation">horizontal</property>
+                <property name="valign">center</property>
+                <property name="margin-start">6</property>
+                <style>
+                  <class name="linked"/>
+                </style>
+                <child>
+                  <object class="GtkButton" id="filter">
+                    <property name="icon-name">funnel-outline-symbolic</property>
+                    <property name="tooltip-text" translatable="yes">Filter Panel</property>
+                    <property name="valign">center</property>
+                    <signal name="clicked" handler="on_filter_clicked" swapped="yes"/>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkMenuButton" id="type_button">
+                    <property name="icon-name">view-more-symbolic</property>
+                    <property name="tooltip-text" translatable="yes">Search Types</property>
+                    <property name="valign">center</property>
+                    <property name="popover">
+                      <object class="GtkPopoverMenu" id="type_popover">
+                        <property name="menu-model">search-type-menu</property>
+                        <property name="width-request">250</property>
+                        <child type="search-type-panel">
+                          <object class="GtkListBox">
+                            <property name="selection-mode">none</property>
+                            <child>
+                              <object class="AdwSwitchRow" id="series">
+                                <property name="title" translatable="yes">Series</property>
+                                <property name="active">True</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="movie">
+                                <property name="title" translatable="yes">Movie</property>
+                                <property name="active">True</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="boxset">
+                                <property name="title" translatable="yes">BoxSet</property>
+                                <property name="active">True</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="person">
+                                <property name="title" translatable="yes">Person</property>
+                                <property name="active">True</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="music">
+                                <property name="title" translatable="yes">Music Album</property>
+                                <property name="active">True</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="audio">
+                                <property name="title" translatable="yes">Audio</property>
+                                <property name="active">False</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="video">
+                                <property name="title" translatable="yes">Video</property>
+                                <property name="active">False</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="episode">
+                                <property name="title" translatable="yes">Episode</property>
+                                <property name="active">False</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

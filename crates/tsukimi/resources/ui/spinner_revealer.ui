@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <template parent="AdwBin" class="SpinnerRevealer">
+    <property name="halign">center</property>
+    <property name="valign">end</property>
+    <property name="can-target">False</property>
+    <child>
+      <object class="GtkRevealer" id="revealer">
+        <property name="transition-type">slide-up</property>
+        <child>
+          <object class="AdwBin" id="spinner_bin">
+            <property name="margin-bottom">50</property>
+            <child>
+              <object class="AdwSpinner">
+                <property name="height-request">30</property>
+                <property name="width-request">30</property>
+                <style>
+                  <class name="accent"/>
+                </style>
+              </object>
+            </child>
+            <style>
+              <class name="scroll-spinner"/>
+            </style>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

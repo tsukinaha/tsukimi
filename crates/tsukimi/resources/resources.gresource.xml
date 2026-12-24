@@ -52,6 +52,7 @@
     <file compressed="true">style.css</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/window.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/search.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">ui/search_bar.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/item.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/item_playback_selectors.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/liked.ui</file>
@@ -84,6 +85,7 @@
     <file compressed="true" preprocess="xml-stripblanks">ui/identify_dialog_search_page.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/server_panel.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/picture_loader.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">ui/spinner_revealer.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/tuview_scrolled.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/single_grid.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/action_row.ui</file>

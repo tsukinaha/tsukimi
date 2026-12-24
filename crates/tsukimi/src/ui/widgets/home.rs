@@ -30,8 +30,7 @@ use crate::{
         jellyfin_client::JELLYFIN_CLIENT,
         structs::*,
     },
-    fraction,
-    fraction_reset,
+    reveal_spinner,
     ui::{
         SETTINGS,
         provider::tu_item::{
@@ -406,7 +405,7 @@ impl HomePage {
     }
 
     pub async fn setup(&self, enable_cache: bool) {
-        fraction_reset!(self);
+        reveal_spinner!(self, true);
         let merge_resume_and_next_up = SETTINGS.merge_resume_and_next_up();
         let merge_resume_and_next_up_changed = self
             .imp()
@@ -419,7 +418,7 @@ impl HomePage {
             self.setup_next_up(enable_cache, merge_resume_and_next_up_changed),
             self.setup_library(enable_cache)
         );
-        fraction!(self);
+        reveal_spinner!(self, false);
     }
 
     pub async fn setup_history(&self, enable_cache: bool, force_cache_emit: bool) {

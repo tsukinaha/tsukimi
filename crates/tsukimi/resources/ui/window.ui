@@ -197,12 +197,8 @@
                             <property name="content">
                               <object class="GtkOverlay">
                                 <child type="overlay">
-                                  <object class="GtkProgressBar" id="progressbar">
-                                    <property name="hexpand">True</property>
-                                    <property name="valign">start</property>
-                                    <style>
-                                      <class name="osd"/>
-                                    </style>
+                                  <object class="SpinnerRevealer" id="spinner_revealer">
+                                    <property name="top-edge">True</property>
                                   </object>
                                 </child>
                                 <child>
@@ -296,12 +292,6 @@
                                                                 <property name="icon-name">emote-love-symbolic</property>
                                                               </object>
                                                             </child>
-                                                            <child>
-                                                              <object class="AdwSidebarItem">
-                                                                <property name="title" translatable="yes">Search</property>
-                                                                <property name="icon-name">system-search-symbolic</property>
-                                                              </object>
-                                                            </child>
                                                           </object>
                                                         </child>
                                                         <child>
@@ -327,6 +317,11 @@
                                                           <object class="GtkToggleButton" id="sidebar">
                                                             <property name="icon-name">sidebar-show-symbolic</property>
                                                             <property name="action-name">win.sidebar</property>
+                                                          </object>
+                                                        </child>
+                                                        <child type="start">
+                                                          <object class="HeaderSearchBar" id="header_search_bar">
+                                                            <signal name="search-activated" handler="on_header_search_activated" swapped="yes"/>
                                                           </object>
                                                         </child>
                                                         <child type="end">
@@ -362,14 +357,6 @@
                                                             <property name="name">likedpage</property>
                                                             <property name="child">
                                                               <object class="AdwBin" id="likedpage"/>
-                                                            </property>
-                                                          </object>
-                                                        </child>
-                                                        <child>
-                                                          <object class="GtkStackPage">
-                                                            <property name="name">searchpage</property>
-                                                            <property name="child">
-                                                              <object class="AdwBin" id="searchpage"/>
                                                             </property>
                                                           </object>
                                                         </child>

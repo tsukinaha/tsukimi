@@ -14,8 +14,7 @@ use crate::{
         jellyfin_client::JELLYFIN_CLIENT,
         structs::*,
     },
-    fraction,
-    fraction_reset,
+    reveal_spinner,
     utils::{
         spawn,
         spawn_tokio,
@@ -114,7 +113,7 @@ impl LikedPage {
     }
 
     pub async fn set_lists(&self) {
-        fraction_reset!(self);
+        reveal_spinner!(self, true);
         self.sets("Movie").await;
         self.sets("Series").await;
         self.sets("Episode").await;
@@ -123,7 +122,7 @@ impl LikedPage {
         self.sets("BoxSet").await;
         self.sets("TvChannel").await;
         self.ensure_items();
-        fraction!(self);
+        reveal_spinner!(self, false);
     }
 
     fn ensure_items(&self) {

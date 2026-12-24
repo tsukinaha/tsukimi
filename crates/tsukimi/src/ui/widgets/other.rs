@@ -15,8 +15,7 @@ use crate::{
         jellyfin_client::JELLYFIN_CLIENT,
         structs::*,
     },
-    fraction,
-    fraction_reset,
+    reveal_spinner,
     ui::provider::{
         tu_item::TuItem,
         tu_object::TuObject,
@@ -227,7 +226,7 @@ impl OtherPage {
     pub async fn get_item(&self) {
         let id = self.item().id();
 
-        fraction_reset!(self);
+        reveal_spinner!(self, true);
         let mut events = fetch_with_cache(
             &format!("list_{id}"),
             CachePolicy::ReadCacheAndRefresh,
@@ -239,14 +238,16 @@ impl OtherPage {
             match event {
                 CacheEvent::Data { data, .. } => {
                     self.set_list(data).await;
-                    fraction!(self);
+                    reveal_spinner!(self, false);
                 }
                 CacheEvent::Error(e) => {
+                    reveal_spinner!(self, false);
                     self.toast(e.to_user_facing());
                     return;
                 }
             }
         }
+        reveal_spinner!(self, false);
     }
 
     pub async fn set_list(&self, item: SimpleListItem) {

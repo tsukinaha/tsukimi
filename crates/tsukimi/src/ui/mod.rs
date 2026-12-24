@@ -45,6 +45,8 @@ pub fn init() {
     widgets::episode_panel::EpisodePanel::ensure_type();
     widgets::episode_switcher::EpisodeSwitcher::ensure_type();
     widgets::smooth_scale::SmoothScale::ensure_type();
+    widgets::search_bar::HeaderSearchBar::ensure_type();
+    widgets::spinner_revealer::SpinnerRevealer::ensure_type();
     widgets::tuview_scrolled::TuViewScrolled::ensure_type();
     widgets::picture_loader::PictureLoader::ensure_type();
     widgets::hortu_scrolled::HortuScrolled::ensure_type();

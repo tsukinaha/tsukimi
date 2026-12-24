@@ -41,6 +41,8 @@ mod imp {
                 media_viewer::MediaViewer,
                 player_toolbar::PlayerToolbarBox,
                 reorder_box::ReorderBox,
+                search_bar::HeaderSearchBar,
+                spinner_revealer::SpinnerRevealer,
                 tu_overview_item::imp::ViewGroup,
                 utils::TuItemBuildExt,
             },
@@ -85,7 +87,7 @@ mod imp {
         #[template_child]
         pub player_toolbar_box: TemplateChild<PlayerToolbarBox>,
         #[template_child]
-        pub progressbar: TemplateChild<gtk::ProgressBar>,
+        pub spinner_revealer: TemplateChild<SpinnerRevealer>,
         #[template_child]
         pub mpvpage: TemplateChild<gtk::StackPage>,
         #[template_child]
@@ -110,7 +112,7 @@ mod imp {
         #[template_child]
         pub likedpage: TemplateChild<adw::Bin>,
         #[template_child]
-        pub searchpage: TemplateChild<adw::Bin>,
+        pub header_search_bar: TemplateChild<HeaderSearchBar>,
         #[template_child]
         pub mpv_playlist: TemplateChild<gtk::ListView>,
         #[template_child]
@@ -123,9 +125,6 @@ mod imp {
 
         #[template_child]
         pub avatar: TemplateChild<adw::Avatar>,
-
-        pub progress_bar_animation: OnceCell<adw::TimedAnimation>,
-        pub progress_bar_fade_animation: OnceCell<adw::TimedAnimation>,
 
         pub last_content_list_selection: Cell<Option<i32>>,
 
@@ -149,6 +148,8 @@ mod imp {
         fn class_init(klass: &mut Self::Class) {
             HeroStage::ensure_type();
             ReorderBox::ensure_type();
+            HeaderSearchBar::ensure_type();
+            SpinnerRevealer::ensure_type();
             klass.bind_template();
             klass.bind_template_instance_callbacks();
             klass.install_action("win.relogin", None, move |window, _action, _parameter| {
@@ -283,7 +284,6 @@ use super::{
     search::SearchPage,
     server_action_row,
     server_panel::ServerPanel,
-    tu_item::PROGRESSBAR_ANIMATION_DURATION,
     utils::GlobalToast,
 };
 use crate::{
@@ -321,8 +321,6 @@ glib::wrapper! {
         @implements gio::ActionGroup, gio::ActionMap, gtk::Accessible, gtk::Buildable,
                     gtk::ConstraintTarget, gtk::Native, gtk::Root, gtk::ShortcutManager;
 }
-
-pub const PROGRESSBAR_FADE_ANIMATION_DURATION: u32 = 500;
 
 #[template_callbacks]
 impl Window {
@@ -387,16 +385,25 @@ impl Window {
 
     pub fn searchpage(&self) {
         let imp = self.imp();
-        if imp.searchpage.child().is_none() {
-            imp.searchpage.set_child(Some(&SearchPage::new()));
+        if let Some(page) = imp.mainview.visible_page().and_downcast::<SearchPage>() {
+            page.focus_search();
+            return;
         }
-        let title = gettext("Search");
-        imp.navipage.set_title(&title);
-        imp.mainpage.set_title(&title);
         imp.mainview.pop_to_tag("mainpage");
-        imp.insidestack.set_visible_child_name("searchpage");
-        imp.selectlist.set_selected(2);
-        imp.last_content_list_selection.replace(Some(2));
+        imp.header_search_bar.focus_entry();
+    }
+
+    #[template_callback]
+    fn on_header_search_activated(&self) {
+        let imp = self.imp();
+        let query = imp.header_search_bar.search_query();
+        if query.text.len() < 2 {
+            return;
+        }
+        imp.header_search_bar.clear_focus();
+        let page = SearchPage::new_with_query(query);
+        page.set_title(&gettext("Search"));
+        imp.mainview.push(&page);
     }
 
     #[template_callback]
@@ -585,10 +592,8 @@ impl Window {
         ));
     }
 
-    pub fn hard_set_fraction(&self, to_value: f64) {
-        let progressbar = &self.imp().progressbar;
-        self.progressbar_animation().pause();
-        progressbar.set_fraction(to_value);
+    pub fn reveal_spinner(&self, reveal: bool) {
+        self.imp().spinner_revealer.reveal(reveal);
     }
 
     pub async fn account_setup(&self) {
@@ -679,10 +684,6 @@ impl Window {
             .to_string()
     }
 
-    pub fn set_progressbar_opacity(&self, opacity: f64) {
-        self.imp().progressbar.set_opacity(opacity);
-    }
-
     pub fn set_rootpic(&self, file: gio::File) {
         let settings = Settings::new(APP_ID);
 
@@ -752,54 +753,6 @@ impl Window {
     pub fn new_account(&self) {
         let dialog = crate::ui::widgets::account_add::AccountWindow::new();
         dialog.present(Some(self));
-    }
-
-    pub fn set_fraction(&self, to_value: f64) {
-        let progressbar = &self.imp().progressbar;
-        self.progressbar_animation()
-            .set_value_from(progressbar.fraction());
-        self.progressbar_animation().set_value_to(to_value);
-        self.progressbar_animation().play();
-    }
-
-    pub fn set_progressbar_fade(&self) {
-        let progressbar = &self.imp().progressbar;
-        self.progressbar_fade_animation()
-            .set_value_from(progressbar.opacity());
-        self.progressbar_fade_animation().play();
-    }
-
-    fn progressbar_animation(&self) -> &adw::TimedAnimation {
-        self.imp().progress_bar_animation.get_or_init(|| {
-            let target = adw::CallbackAnimationTarget::new(glib::clone!(
-                #[weak(rename_to = obj)]
-                self,
-                move |fraction| obj.imp().progressbar.set_fraction(fraction)
-            ));
-
-            adw::TimedAnimation::builder()
-                .duration(PROGRESSBAR_ANIMATION_DURATION)
-                .widget(&self.imp().progressbar.get())
-                .target(&target)
-                .build()
-        })
-    }
-
-    fn progressbar_fade_animation(&self) -> &adw::TimedAnimation {
-        self.imp().progress_bar_fade_animation.get_or_init(|| {
-            let target = adw::CallbackAnimationTarget::new(glib::clone!(
-                #[weak(rename_to = obj)]
-                self,
-                move |opacity| obj.imp().progressbar.set_opacity(opacity)
-            ));
-
-            adw::TimedAnimation::builder()
-                .duration(PROGRESSBAR_FADE_ANIMATION_DURATION)
-                .widget(&self.imp().progressbar.get())
-                .target(&target)
-                .value_to(0.)
-                .build()
-        })
     }
 
     pub fn reveal_image(&self, source_widget: &impl IsA<gtk::Widget>) {
@@ -888,7 +841,7 @@ impl Window {
     pub fn remove_all(&self) {
         self.imp().homepage.set_child(None::<&Widget>);
         self.imp().likedpage.set_child(None::<&Widget>);
-        self.imp().searchpage.set_child(None::<&Widget>);
+        self.imp().header_search_bar.reset();
         self.imp().player_toolbar_box.on_stop_button_clicked();
     }
 
@@ -984,7 +937,6 @@ impl Window {
         match pos {
             0 => self.homepage(),
             1 => self.likedpage(),
-            2 => self.searchpage(),
             _ => {}
         }
     }

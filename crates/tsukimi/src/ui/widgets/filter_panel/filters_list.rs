@@ -1,6 +1,6 @@
 use crate::client::structs::FilterItem;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct FiltersList {
     pub playback_status: u32,
     pub favourite: bool,
