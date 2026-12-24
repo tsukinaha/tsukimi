@@ -755,6 +755,11 @@ impl Window {
         dialog.present(Some(self));
     }
 
+    pub fn new_account_with_type(&self, server_type: crate::client::account::ServerType) {
+        let dialog = crate::ui::widgets::account_add::AccountWindow::with_server_type(server_type);
+        dialog.present(Some(self));
+    }
+
     pub fn reveal_image(&self, source_widget: &impl IsA<gtk::Widget>) {
         let imp = self.imp();
         imp.media_viewer.reveal(source_widget);
@@ -771,6 +776,16 @@ impl Window {
     #[template_callback]
     fn on_add_server(&self) {
         self.new_account();
+    }
+
+    #[template_callback]
+    fn on_add_emby_server(&self) {
+        self.new_account_with_type(crate::client::account::ServerType::Emby);
+    }
+
+    #[template_callback]
+    fn on_add_jellyfin_server(&self) {
+        self.new_account_with_type(crate::client::account::ServerType::Jellyfin);
     }
 
     pub async fn bind_song_model(&self, active_model: gio::ListStore, active_core_song: CoreSong) {

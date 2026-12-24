@@ -4135,6 +4135,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+ "webpki-root-certs",
  "windows",
  "xxhash-rust",
  "yzlm",

@@ -127,6 +127,12 @@ impl AccountWindow {
         Object::builder().build()
     }
 
+    pub fn with_server_type(server_type: ServerType) -> Self {
+        let dialog = Self::new();
+        dialog.imp().server_type.set_selected(server_type.index());
+        dialog
+    }
+
     #[template_callback]
     async fn on_password_entry_activated(&self) {
         self.add().await;

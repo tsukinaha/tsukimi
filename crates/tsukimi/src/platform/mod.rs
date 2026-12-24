@@ -51,3 +51,25 @@ pub fn env_proxy() -> Option<String> {
         .or_else(|_| std::env::var("https_proxy"))
         .ok()
 }
+
+#[cfg(target_os = "android")]
+pub fn configure_reqwest_builder(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    android::configure_reqwest_builder(builder)
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn configure_reqwest_builder(builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+    builder
+}
+
+#[cfg(target_os = "android")]
+pub fn android_log_writer() -> android::AndroidLogMakeWriter {
+    android::log_writer()
+}
+
+pub fn log_panic(msg: &str) {
+    #[cfg(target_os = "android")]
+    android::log_panic(msg);
+    #[cfg(not(target_os = "android"))]
+    eprintln!("{msg}");
+}

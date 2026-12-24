@@ -583,3 +583,60 @@ headerbar.item-floating-header {
     border-radius: 999px;
     color: @accent_bg_color;
 }
+
+.welcome-page {
+    background-image: radial-gradient(
+        circle,
+        color-mix(in srgb, @accent_bg_color 15%, transparent) 0%,
+        color-mix(in srgb, @accent_bg_color 5%, transparent) 42%,
+        transparent 70%
+    );
+    background-size: 560px 560px;
+    background-position: 50% calc(50% - 120px);
+    background-repeat: no-repeat;
+}
+
+button.card.welcome-server-card {
+    padding: 20px 16px;
+    border-radius: 16px;
+    background-color: @card_bg_color;
+    box-shadow: inset 0 0 0 1px @card_shade_color;
+    transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+
+button.card.welcome-server-card:hover {
+    background-color: color-mix(in srgb, @card_bg_color 90%, @accent_bg_color 10%);
+    box-shadow: inset 0 0 0 1px alpha(@accent_color, 0.45);
+}
+
+button.card.welcome-server-card:active {
+    background-color: color-mix(in srgb, @card_bg_color 82%, @accent_bg_color 18%);
+}
+
+.welcome-server-badge {
+    min-width: 48px;
+    min-height: 48px;
+    border-radius: 14px;
+}
+
+.welcome-server-badge.emby {
+    background-color: alpha(#52b54b, 0.16);
+    color: #3f9c38;
+}
+
+.welcome-server-badge.jellyfin {
+    background-color: alpha(#9a6ce8, 0.16);
+    color: #7c4fd4;
+}
+
+@media (prefers-color-scheme: dark) {
+    .welcome-server-badge.emby {
+        background-color: alpha(#52b54b, 0.18);
+        color: #6cd665;
+    }
+
+    .welcome-server-badge.jellyfin {
+        background-color: alpha(#9a6ce8, 0.2);
+        color: #b48eff;
+    }
+}

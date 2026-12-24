@@ -44,13 +44,26 @@ def main(argv: list[str]) -> int:
         print(f"copy_android_libs: libmpv.so missing in {android_libdir}", file=sys.stderr)
         return 1
 
+    has_libcpp = False
     for so in so_files:
+        if so.name == "libc++_shared.so":
+            has_libcpp = True
         copy_lib(so, destination)
 
-    if not libcpp_path.is_file():
-        print(f"copy_android_libs: missing {libcpp_path}", file=sys.stderr)
-        return 1
-    copy_lib(libcpp_path, destination)
+    # Prefer the libc++_shared.so bundled with prebuilt libmpv (which may be built
+    # against a newer NDK libc++ ABI, e.g. NDK r29's __from_chars_floating_point);
+    # only fall back to the local NDK sysroot copy when libmpv does not ship one.
+    if not has_libcpp:
+        if not libcpp_path.is_file():
+            print(f"copy_android_libs: missing {libcpp_path}", file=sys.stderr)
+            return 1
+        copy_lib(libcpp_path, destination)
+    else:
+        print(
+            "copy_android_libs: keeping libc++_shared.so bundled with libmpv "
+            "(skipping older NDK sysroot copy)",
+            flush=True,
+        )
 
     return 0
 

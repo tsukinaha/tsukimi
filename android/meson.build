@@ -109,7 +109,9 @@ assert(
 )
 android_libdir = android_sysroot / 'lib' / android_abi
 
-# Ship prebuilt libmpv.so (+ any sibling libs) and NDK libc++_shared.so into jniLibs.
+# Ship prebuilt libmpv.so (+ sibling libs, including its matching libc++_shared.so
+# built with 16KB ELF alignment) into jniLibs, falling back to the NDK copy only
+# when libmpv does not provide libc++_shared.so.
 libcpp_path = meson.get_external_property('sys_root') / 'usr/lib' / android_triple / 'libc++_shared.so'
 meson.add_install_script(
     'scripts/copy_android_libs.py',

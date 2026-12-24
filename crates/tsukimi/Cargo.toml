@@ -74,6 +74,9 @@ gdk-wayland = { workspace = true, features = [
   "wayland_crate",
 ] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-root-certs.workspace = true
+
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { workspace = true, features = ["Win32_System_Power"] }
 

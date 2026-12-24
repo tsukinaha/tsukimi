@@ -21,7 +21,9 @@ impl DanmakuClient {
                 if DanDanClient::init(X_APPID.to_string(), yzlm::yzlm()).is_err() {
                     tracing::warn!("DanDanClient already initialized, using existing instance...");
                 }
-                Some(Self(DanDanClient::instance()))
+                Some(Self(DanDanClient::with_client(
+                    crate::client::ReqClient::build(),
+                )))
             })
             .clone()
     }
