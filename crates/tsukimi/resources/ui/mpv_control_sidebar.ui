@@ -84,7 +84,6 @@
                 <property name="title" translatable="yes">Cache</property>
                 <child>
                   <object class="AdwSwitchRow" id="buffer_switchrow">
-                    <signal name="notify::active" handler="on_buffer_speed" swapped="yes"/>
                     <child type="prefix">
                       <object class="GtkImage">
                         <property name="icon-name">speedometer5-symbolic</property>
@@ -342,6 +341,38 @@
                         <property name="title" translatable="yes">Stretch Image Subtitles to Screen</property>
                       </object>
                     </child>
+                    <child>
+                      <object class="AdwComboRow" id="sub_ass_override_combo">
+                        <property name="title" translatable="yes">ASS Style Override</property>
+                        <property name="subtitle" translatable="yes">Control whether user style overrides should be applied.</property>
+                        <signal name="notify::selected" handler="on_sub_ass_override" swapped="yes"/>
+                        <property name="model">
+                          <object class="GtkStringList">
+                            <items>
+                              <item>scale</item>
+                              <item>yes</item>
+                              <item>no</item>
+                              <item>force</item>
+                              <item>strip</item>
+                            </items>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSwitchRow" id="sub_use_margins_switchrow">
+                        <property name="title" translatable="yes">Render in Black Bars</property>
+                        <property name="subtitle" translatable="yes">Enables placing toptitles and subtitles in black borders when they are available, if the subtitles are in a plain text format (or ASS if --sub-ass-override is set high enough).</property>
+                        <signal name="notify::active" handler="on_sub_use_margins" swapped="yes"/>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSwitchRow" id="sub_ass_force_margins_switchrow">
+                        <property name="title" translatable="yes">Render ASS in Black Bars</property>
+                        <property name="subtitle" translatable="yes">Enables placing toptitles and subtitles in black borders when they are available, if the subtitles are in the ASS format.</property>
+                        <signal name="notify::active" handler="on_sub_ass_force_margins" swapped="yes"/>
+                      </object>
+                    </child>
                   </object>
                 </child>
                 <child>
@@ -506,6 +537,20 @@
                         </items>
                       </object>
                     </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwSwitchRow" id="audio_pitch_correction_switchrow">
+                    <property name="title" translatable="yes">Audio Pitch Correction</property>
+                    <property name="subtitle" translatable="yes">If this is enabled (default), playing with a speed different from normal automatically inserts the scaletempo2 audio filter.</property>
+                    <signal name="notify::active" handler="on_audio_pitch_correction" swapped="yes"/>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwSwitchRow" id="audio_normalize_downmix_switchrow">
+                    <property name="title" translatable="yes">Normalize Downmix</property>
+                    <property name="subtitle" translatable="yes">Enable/disable normalization if surround audio is downmixed to stereo (default: no). If this is disabled, downmix can cause clipping. If it's enabled, the output might be too quiet.</property>
+                    <signal name="notify::active" handler="on_audio_normalize_downmix" swapped="yes"/>
                   </object>
                 </child>
               </object>
@@ -709,24 +754,568 @@
                   </object>
                 </child>
                 <child>
-                  <object class="AdwComboRow" id="video_upsacle_filter_combo">
-                    <property name="title" translatable="yes">Video Upscale</property>
-                    <signal name="notify::selected" handler="on_video_upscale" swapped="yes"/>
+                  <object class="AdwExpanderRow">
+                    <property name="title" translatable="yes">Scaling/Dithering</property>
+                    <child type="suffix">
+                      <object class="GtkButton">
+                        <property name="icon-name">large-brush-symbolic</property>
+                        <property name="valign">3</property>
+                        <signal name="clicked" handler="on_video_scaling_clear" swapped="yes"/>
+                        <style>
+                          <class name="flat"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwComboRow" id="video_upsacle_filter_combo">
+                        <property name="title" translatable="yes">Video Upscale</property>
+                        <property name="subtitle" translatable="yes">The filter function to use when upscaling video.</property>
+                        <signal name="notify::selected" handler="on_video_upscale" swapped="yes"/>
+                        <property name="model">
+                          <object class="GtkStringList">
+                            <items>
+                              <item>lanczos</item>
+                              <item>bilinear</item>
+                              <item>ewa_lanczos</item>
+                              <item>mitchell</item>
+                              <item>hermite</item>
+                              <item>oversample</item>
+                              <item>linear</item>
+                              <item>ewa_hanning</item>
+                              <item>ewa_lanczossharp</item>
+                            </items>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwComboRow" id="video_downscale_filter_combo">
+                        <property name="title" translatable="yes">Video Downscale</property>
+                        <property name="subtitle" translatable="yes">Like --scale, but apply these filters on downscaling instead.</property>
+                        <signal name="notify::selected" handler="on_video_downscale" swapped="yes"/>
+                        <property name="model">
+                          <object class="GtkStringList">
+                            <items>
+                              <item>hermite</item>
+                              <item>mitchell</item>
+                              <item>lanczos</item>
+                              <item>bilinear</item>
+                              <item>ewa_lanczos</item>
+                              <item>catmull_rom</item>
+                              <item>spline36</item>
+                            </items>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwComboRow" id="video_cscale_filter_combo">
+                        <property name="title" translatable="yes">Chroma Scaler</property>
+                        <property name="subtitle" translatable="yes">As --scale, but for interpolating chroma information. If the image is not subsampled, this option is ignored entirely. If this option is unset, the filter implied by --scale will be applied.</property>
+                        <signal name="notify::selected" handler="on_video_cscale" swapped="yes"/>
+                        <property name="model">
+                          <object class="GtkStringList">
+                            <items>
+                              <item translatable="yes">Auto (same as scale)</item>
+                              <item>bilinear</item>
+                              <item>lanczos</item>
+                              <item>ewa_lanczos</item>
+                              <item>mitchell</item>
+                              <item>spline36</item>
+                              <item>catmull_rom</item>
+                              <item>ewa_lanczossharp</item>
+                            </items>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSwitchRow" id="correct_downscaling_switchrow">
+                        <property name="title" translatable="yes">Correct Downscaling</property>
+                        <property name="subtitle" translatable="yes">When using convolution based filters, extend the filter size when downscaling. Increases quality, but reduces performance while downscaling. Enabled by default.</property>
+                        <signal name="notify::active" handler="on_correct_downscaling" swapped="yes"/>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSwitchRow" id="sigmoid_upscaling_switchrow">
+                        <property name="title" translatable="yes">Sigmoid Upscaling</property>
+                        <property name="subtitle" translatable="yes">When upscaling, use a sigmoidal color transform to avoid emphasizing ringing artifacts. Enabled by default.</property>
+                        <signal name="notify::active" handler="on_sigmoid_upscaling" swapped="yes"/>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">Scale Antiring</property>
+                        <property name="subtitle" translatable="yes">Set the antiringing strength. This option tries to eliminate ringing, but can introduce other artifacts in the process. The value must be a floating-point number between 0.0 and 1.0.</property>
+                        <property name="digits">2</property>
+                        <signal name="notify::value" handler="on_scale_antiring" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="scale_antiring_adj">
+                            <property name="lower">0.00</property>
+                            <property name="upper">1.00</property>
+                            <property name="value">0.00</property>
+                            <property name="page-increment">0.10</property>
+                            <property name="step-increment">0.05</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">Sharpen</property>
+                        <property name="subtitle" translatable="yes">If set to a value other than 0, enable an unsharp masking filter. Positive values will sharpen the image (but add more ringing and aliasing). Negative values will blur the image. (Only for --vo=gpu)</property>
+                        <property name="digits">2</property>
+                        <signal name="notify::value" handler="on_video_sharpen" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="video_sharpen_adj">
+                            <property name="lower">-2.00</property>
+                            <property name="upper">2.00</property>
+                            <property name="value">0.00</property>
+                            <property name="page-increment">0.20</property>
+                            <property name="step-increment">0.05</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwComboRow" id="dither_combo">
+                        <property name="title" translatable="yes">Dithering</property>
+                        <property name="subtitle" translatable="yes">Select dithering algorithm (default: fruit). (Normally, the --dither-depth option controls whether dithering is enabled.)</property>
+                        <signal name="notify::selected" handler="on_dither" swapped="yes"/>
+                        <property name="model">
+                          <object class="GtkStringList">
+                            <items>
+                              <item>fruit</item>
+                              <item>ordered</item>
+                              <item>error-diffusion</item>
+                              <item>no</item>
+                            </items>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSwitchRow" id="temporal_dither_switchrow">
+                        <property name="title" translatable="yes">Temporal Dithering</property>
+                        <property name="subtitle" translatable="yes">Enable temporal dithering. (Only active if dithering is enabled in general.) This changes between 8 different dithering patterns on each frame by changing the orientation of the tiled dithering matrix.</property>
+                        <signal name="notify::active" handler="on_temporal_dither" swapped="yes"/>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwExpanderRow">
+                    <property name="title" translatable="yes">HDR/Tone Mapping</property>
+                    <child type="suffix">
+                      <object class="GtkButton">
+                        <property name="icon-name">large-brush-symbolic</property>
+                        <property name="valign">3</property>
+                        <signal name="clicked" handler="on_hdr_clear" swapped="yes"/>
+                        <style>
+                          <class name="flat"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwComboRow" id="tone_mapping_combo">
+                        <property name="title" translatable="yes">Tone Mapping</property>
+                        <property name="subtitle" translatable="yes">Specifies the algorithm used for tone-mapping images onto the target display. This is relevant for both HDR-&gt;SDR conversion as well as gamut reduction.</property>
+                        <signal name="notify::selected" handler="on_tone_mapping" swapped="yes"/>
+                        <property name="model">
+                          <object class="GtkStringList">
+                            <items>
+                              <item>auto</item>
+                              <item>bt.2390</item>
+                              <item>spline</item>
+                              <item>st2094-40</item>
+                              <item>st2094-10</item>
+                              <item>bt.2446a</item>
+                              <item>reinhard</item>
+                              <item>hable</item>
+                              <item>mobius</item>
+                              <item>clip</item>
+                              <item>gamma</item>
+                              <item>linear</item>
+                            </items>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">Target Peak</property>
+                        <property name="subtitle" translatable="yes">Specifies the measured peak brightness of the output display, in cd/m^2 (AKA nits). (0 = auto)</property>
+                        <signal name="notify::value" handler="on_target_peak" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="target_peak_adj">
+                            <property name="lower">0</property>
+                            <property name="upper">10000</property>
+                            <property name="value">0</property>
+                            <property name="page-increment">100</property>
+                            <property name="step-increment">50</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwComboRow" id="hdr_compute_peak_combo">
+                        <property name="title" translatable="yes">HDR Compute Peak</property>
+                        <property name="subtitle" translatable="yes">Compute the HDR peak and frame average brightness per-frame instead of relying on tagged metadata. The special value auto (default) will enable HDR peak computation automatically if compute shaders and SSBOs are supported.</property>
+                        <signal name="notify::selected" handler="on_hdr_compute_peak" swapped="yes"/>
+                        <property name="model">
+                          <object class="GtkStringList">
+                            <items>
+                              <item>auto</item>
+                              <item>yes</item>
+                              <item>no</item>
+                            </items>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">HDR Contrast Recovery</property>
+                        <property name="subtitle" translatable="yes">Enables the HDR contrast recovery algorithm, which is designed to enhance contrast of HDR video after tone mapping. The strength (default: 0.0) indicates the degree of contrast recovery, with 0.0 being completely disabled and 1.0 being 100% strength. (Only for vo=gpu-next)</property>
+                        <property name="digits">2</property>
+                        <signal name="notify::value" handler="on_hdr_contrast_recovery" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="hdr_contrast_recovery_adj">
+                            <property name="lower">0.00</property>
+                            <property name="upper">2.00</property>
+                            <property name="value">0.00</property>
+                            <property name="page-increment">0.20</property>
+                            <property name="step-increment">0.10</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSwitchRow" id="inverse_tone_mapping_switchrow">
+                        <property name="title" translatable="yes">Inverse Tone Mapping</property>
+                        <property name="subtitle" translatable="yes">If set, allows inverse tone mapping (expanding dynamic range). Can be used for upscaling SDR content to HDR, or for making HDR content brighter. Not supported by all tone mapping curves. Use with caution. (--vo=gpu-next only)</property>
+                        <signal name="notify::active" handler="on_inverse_tone_mapping" swapped="yes"/>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="AdwPreferencesGroup">
+                <property name="title" translatable="yes">Frame Sync/Interpolation</property>
+                <property name="header-suffix">
+                  <object class="GtkButton">
+                    <property name="icon-name">large-brush-symbolic</property>
+                    <property name="valign">3</property>
+                    <signal name="clicked" handler="on_interpolation_clear" swapped="yes"/>
+                    <style>
+                      <class name="flat"/>
+                    </style>
+                  </object>
+                </property>
+                <child>
+                  <object class="AdwComboRow" id="video_sync_combo">
+                    <property name="title" translatable="yes">Video Sync</property>
+                    <property name="subtitle" translatable="yes">How the player synchronizes audio and video.</property>
+                    <signal name="notify::selected" handler="on_video_sync" swapped="yes"/>
                     <property name="model">
                       <object class="GtkStringList">
                         <items>
-                          <item>lanczos</item>
-                          <item>bilinear</item>
-                          <item>ewa_lanczos</item>
-                          <item>mitchell</item>
-                          <item>hermite</item>
-                          <item>oversample</item>
-                          <item>linear</item>
-                          <item>ewa_hanning</item>
-                          <item>ewa_lanczossharp</item>
+                          <item>audio</item>
+                          <item>display-resample</item>
+                          <item>display-resample-vdrop</item>
+                          <item>display-resample-desync</item>
+                          <item>display-tempo</item>
+                          <item>display-adrop</item>
+                          <item>display-vdrop</item>
+                          <item>display-desync</item>
+                          <item>desync</item>
                         </items>
                       </object>
                     </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwComboRow" id="interpolation_combo">
+                    <property name="title" translatable="yes">Interpolation</property>
+                    <property name="subtitle" translatable="yes">Reduce stuttering caused by mismatches in the video fps and display refresh rate (also known as judder). Requires setting --video-sync to one of the display- modes, or it will be silently disabled. With motion, the missing frames are interpolated along the motion estimated between two video frames instead. (--vo=gpu-next only)</property>
+                    <signal name="notify::selected" handler="on_interpolation" swapped="yes"/>
+                    <property name="model">
+                      <object class="GtkStringList">
+                        <items>
+                          <item>no</item>
+                          <item>yes</item>
+                          <item>motion</item>
+                        </items>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwComboRow" id="tscale_combo">
+                    <property name="title" translatable="yes">Temporal Scaler</property>
+                    <property name="subtitle" translatable="yes">The filter used for interpolating the temporal axis (frames). This is only used if --interpolation is enabled. The default is oversample.</property>
+                    <signal name="notify::selected" handler="on_tscale" swapped="yes"/>
+                    <property name="model">
+                      <object class="GtkStringList">
+                        <items>
+                          <item>oversample</item>
+                          <item>linear</item>
+                          <item>catmull_rom</item>
+                          <item>mitchell</item>
+                          <item>spline16</item>
+                          <item>spline36</item>
+                          <item>bicubic</item>
+                          <item>hermite</item>
+                          <item>gaussian</item>
+                          <item>box</item>
+                          <item>nearest</item>
+                        </items>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwSpinRow">
+                    <property name="title" translatable="yes">Interpolation Threshold</property>
+                    <property name="subtitle" translatable="yes">Threshold below which frame ratio interpolation gets disabled (default: 0.01). This is calculated as abs(disphz/vfps - 1) &lt; threshold. Set this to -1 to disable this logic.</property>
+                    <property name="digits">2</property>
+                    <signal name="notify::value" handler="on_interpolation_threshold" swapped="yes"/>
+                    <property name="adjustment">
+                      <object class="GtkAdjustment" id="interpolation_threshold_adj">
+                        <property name="lower">-1.00</property>
+                        <property name="upper">1.00</property>
+                        <property name="value">0.01</property>
+                        <property name="page-increment">0.05</property>
+                        <property name="step-increment">0.01</property>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwSwitchRow" id="interpolation_preserve_switchrow">
+                    <property name="title" translatable="yes">Preserve Interpolation</property>
+                    <property name="subtitle" translatable="yes">Preserve the previous frames' interpolated results even when renderer parameters are changed - with the exception of options related to cropping and video placement, which always invalidate the cache. Defaults to on. (Only affects --vo=gpu-next)</property>
+                    <signal name="notify::active" handler="on_interpolation_preserve" swapped="yes"/>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwExpanderRow" id="motion_expander">
+                    <property name="title" translatable="yes">Motion Estimation</property>
+                    <property name="subtitle" translatable="yes">--interpolation=motion (--vo=gpu-next only)</property>
+                    <child type="suffix">
+                      <object class="GtkButton">
+                        <property name="icon-name">large-brush-symbolic</property>
+                        <property name="valign">3</property>
+                        <signal name="clicked" handler="on_motion_clear" swapped="yes"/>
+                        <style>
+                          <class name="flat"/>
+                        </style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwComboRow" id="motion_algo_combo">
+                        <property name="title" translatable="yes">Motion Algorithm</property>
+                        <property name="subtitle" translatable="yes">The algorithm used by --interpolation=motion (default: gather).</property>
+                        <signal name="notify::selected" handler="on_motion_algo" swapped="yes"/>
+                        <property name="model">
+                          <object class="GtkStringList">
+                            <items>
+                              <item>gather</item>
+                              <item>visualize</item>
+                            </items>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwComboRow" id="motion_visualize_combo">
+                        <property name="title" translatable="yes">Motion Visualization</property>
+                        <property name="subtitle" translatable="yes">What --motion-algo=visualize shows (default: flow).</property>
+                        <signal name="notify::selected" handler="on_motion_visualize" swapped="yes"/>
+                        <property name="model">
+                          <object class="GtkStringList">
+                            <items>
+                              <item>flow</item>
+                              <item>quality</item>
+                              <item>occlusion</item>
+                            </items>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSwitchRow" id="motion_bicubic_switchrow">
+                        <property name="title" translatable="yes">Bicubic Motion Sampling</property>
+                        <property name="subtitle" translatable="yes">If true, sample the frames along the main motion vector with a sharper bicubic filter instead of bilinear interpolation. Improves output sharpness and accuracy, at the cost of performance.</property>
+                        <signal name="notify::active" handler="on_motion_bicubic" swapped="yes"/>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">Motion Scale</property>
+                        <property name="subtitle" translatable="yes">Scale of the resolution the motion is estimated at (default: 1). Lower values are faster and less accurate.</property>
+                        <property name="digits">2</property>
+                        <signal name="notify::value" handler="on_motion_scale" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="motion_scale_adj">
+                            <property name="lower">0.50</property>
+                            <property name="upper">1.00</property>
+                            <property name="value">1.00</property>
+                            <property name="page-increment">0.10</property>
+                            <property name="step-increment">0.05</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">Motion Strength</property>
+                        <property name="subtitle" translatable="yes">How readily the estimated motion is trusted (default: 0). Where the quality of the estimation is too low for this value, the frames are blended instead. 1 always interpolates along the motion, -1 always blends.</property>
+                        <property name="digits">2</property>
+                        <signal name="notify::value" handler="on_motion_strength" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="motion_strength_adj">
+                            <property name="lower">-1.00</property>
+                            <property name="upper">1.00</property>
+                            <property name="value">0.00</property>
+                            <property name="page-increment">0.20</property>
+                            <property name="step-increment">0.05</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">Motion Trace Steps</property>
+                        <property name="subtitle" translatable="yes">How many steps the gather algorithm follows the motion vectors from one position to the next (default: 3). This finds fast moving small objects and costs performance. 0 disables it, odd numbers are recommended.</property>
+                        <signal name="notify::value" handler="on_motion_trace_steps" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="motion_trace_steps_adj">
+                            <property name="lower">0</property>
+                            <property name="upper">16</property>
+                            <property name="value">3</property>
+                            <property name="page-increment">2</property>
+                            <property name="step-increment">1</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">Motion Inpaint Threshold</property>
+                        <property name="subtitle" translatable="yes">Motion vectors whose quality is below this value are blended with those of higher quality around them (default: 0.35). 0 disables this.</property>
+                        <property name="digits">2</property>
+                        <signal name="notify::value" handler="on_motion_inpaint_threshold" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="motion_inpaint_threshold_adj">
+                            <property name="lower">0.00</property>
+                            <property name="upper">1.00</property>
+                            <property name="value">0.35</property>
+                            <property name="page-increment">0.10</property>
+                            <property name="step-increment">0.05</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">Motion Quality Radius</property>
+                        <property name="subtitle" translatable="yes">Radius over which the quality of the motion estimation is averaged, as a fraction of the video height (default: 0.0625). 0 disables the averaging, 1 reduces it to a single quality for the whole picture.</property>
+                        <property name="digits">4</property>
+                        <signal name="notify::value" handler="on_motion_quality_radius" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="motion_quality_radius_adj">
+                            <property name="lower">0.0000</property>
+                            <property name="upper">1.0000</property>
+                            <property name="value">0.0625</property>
+                            <property name="page-increment">0.0500</property>
+                            <property name="step-increment">0.0100</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">Coarse Block Size</property>
+                        <property name="subtitle" translatable="yes">Side length in pixels of the blocks that the motion search of --interpolation=motion works on (default: 8). Has to be even. Smaller blocks follow finer detail and are slower.</property>
+                        <signal name="notify::value" handler="on_motion_block_size_coarse" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="motion_block_size_coarse_adj">
+                            <property name="lower">2</property>
+                            <property name="upper">64</property>
+                            <property name="value">8</property>
+                            <property name="page-increment">4</property>
+                            <property name="step-increment">2</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">Fine Block Size</property>
+                        <property name="subtitle" translatable="yes">Side length in pixels of the squares that the motion vectors are refined to after the search (default: 1). The size that is used may be coarser, and is never above --motion-block-size-coarse.</property>
+                        <signal name="notify::value" handler="on_motion_block_size_fine" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="motion_block_size_fine_adj">
+                            <property name="lower">1</property>
+                            <property name="upper">64</property>
+                            <property name="value">1</property>
+                            <property name="page-increment">4</property>
+                            <property name="step-increment">1</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">Motion Pyramid Levels</property>
+                        <property name="subtitle" translatable="yes">Number of resolutions the motion is searched at, each half the size of the one before, starting with the full one (default: auto). auto derives it from the size of the video and --motion-block-size-coarse. (0 = auto)</property>
+                        <signal name="notify::value" handler="on_motion_pyramid_levels" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="motion_pyramid_levels_adj">
+                            <property name="lower">0</property>
+                            <property name="upper">16</property>
+                            <property name="value">0</property>
+                            <property name="page-increment">2</property>
+                            <property name="step-increment">1</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">Coarse Search Radius</property>
+                        <property name="subtitle" translatable="yes">Search radius of the motion search in pixels, at the smallest resolution (default: 4).</property>
+                        <signal name="notify::value" handler="on_motion_search_radius_coarse" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="motion_search_radius_coarse_adj">
+                            <property name="lower">0</property>
+                            <property name="upper">32</property>
+                            <property name="value">4</property>
+                            <property name="page-increment">4</property>
+                            <property name="step-increment">1</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSpinRow">
+                        <property name="title" translatable="yes">Fine Search Radius</property>
+                        <property name="subtitle" translatable="yes">Search radius of the motion search in pixels, at all resolutions other than the smallest (default: 1). With a single resolution only the fine radius is used.</property>
+                        <signal name="notify::value" handler="on_motion_search_radius_fine" swapped="yes"/>
+                        <property name="adjustment">
+                          <object class="GtkAdjustment" id="motion_search_radius_fine_adj">
+                            <property name="lower">0</property>
+                            <property name="upper">32</property>
+                            <property name="value">1</property>
+                            <property name="page-increment">4</property>
+                            <property name="step-increment">1</property>
+                          </object>
+                        </property>
+                      </object>
+                    </child>
                   </object>
                 </child>
               </object>
@@ -823,18 +1412,6 @@
                     </child>
                   </object>
                 </child>
-              </object>
-            </child>
-            <child>
-              <object class="GtkLabel">
-                <property name="label" translatable="yes">Not all settings will be saved</property>
-                <property name="margin-top">12</property>
-                <property name="margin-bottom">24</property>
-                <property name="justify">left</property>
-                <property name="halign">start</property>
-                <style>
-                  <class name="dimmed"/>
-                </style>
               </object>
             </child>
           </object>

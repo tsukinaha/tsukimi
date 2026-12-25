@@ -82,7 +82,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
  #define FRAME_INTERVAL ((G_NSEC_PER_SEC + 30) / 60) /* nanoseconds */
  
  typedef enum {
-@@ -56,6 +130,11 @@
+@@ -56,6 +130,12 @@
    gint64 freeze_time; /* in nanoseconds */
  
    GSource *source;
@@ -90,15 +90,17 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
 +  HANDLE hr_timer;
 +  uint64_t win32_next_target;
 +  guint hr_timer_unavailable : 1;
++  guint source_is_paced : 1;
 +#endif
  
    guint paint_is_thaw : 1;
  };
-@@ -77,10 +156,31 @@
+@@ -77,10 +157,32 @@
    GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
  
    g_clear_pointer (&priv->source, g_source_destroy);
 +#ifdef G_OS_WIN32
++  priv->source_is_paced = FALSE;
 +  if (priv->hr_timer != NULL)
 +    CancelWaitableTimer (priv->hr_timer);
 +#endif
@@ -126,24 +128,27 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
  /* Note: This is never called on first frame, so
   * smoothed_frame_time_base != 0 and we have a valid frame_interval. */
  static uint64_t
-@@ -170,10 +270,29 @@
+@@ -170,10 +272,32 @@
  static inline gint
  get_source_priority (GdkFrameClockIdle *self)
  {
 +#ifdef G_OS_WIN32
++  GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
 +  GdkFrameClock *clock = GDK_FRAME_CLOCK (self);
++
++  if (gdk_frame_clock_get_requested (clock) & GDK_FRAME_CLOCK_PHASE_FLUSH_EVENTS)
++    return GDK_PRIORITY_EVENTS + 1;
 +
 +  /* On Windows, GLib's g_poll() (MsgWaitForMultipleObjectsEx) returns only the
 +   * lowest-index signaled handle (context->wakeup) when waiting with a non-zero
-+   * timeout. Because background IO completions (GIO/GTask/Tokio/timers) wake
-+   * the main loop at G_PRIORITY_DEFAULT (0), leaving an active animation frame
-+   * clock at GDK_PRIORITY_REDRAW (120) starves frames across VBlanks during IO
-+   * bursts. Running the paced waitable-timer source at GDK_PRIORITY_EVENTS (0)
-+   * lets IO callbacks run freely while now < target_time, while guaranteeing
-+   * the animation frame fires on time the instant target_time is reached.
++   * timeout. Running a paced waitable-timer source at GDK_PRIORITY_EVENTS (0)
++   * lets IO, resize (110), and idle (200) callbacks run freely while
++   * now < target_time, while guaranteeing the animation frame fires on time the
++   * instant target_time is reached. Never elevate an unpaced (interval == 0)
++   * immediate timeout source to priority 0, or it will starve resize and idle
++   * sources across the entire animation.
 +   */
-+  if (gdk_frame_clock_is_updating (clock) ||
-+      (gdk_frame_clock_get_requested (clock) & GDK_FRAME_CLOCK_PHASE_FLUSH_EVENTS))
++  if (priv->source_is_paced && gdk_frame_clock_is_updating (clock))
 +    return GDK_PRIORITY_EVENTS;
 +  else
 +    return GDK_PRIORITY_REDRAW;
@@ -156,7 +161,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
  }
  
  static gboolean gdk_frame_clock_source_cb (void *data);
-@@ -187,18 +306,61 @@
+@@ -187,18 +311,71 @@
    if (should_run_source (self) && priv->source == NULL)
      {
        uint64_t interval = 0;
@@ -172,14 +177,21 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
          }
  
 +#ifdef G_OS_WIN32
-+      /* Leave a 1ms wake margin before the deadline so Windows waitable timer
-+       * scheduler jitter (0.5-1ms) never misses a 240Hz (4.17ms) VBlank; D3D12
-+       * Present1(SyncInterval=1) performs the final hardware VSync lock.
++      priv->source_is_paced = FALSE;
++
++      /* Leave up to a 1ms wake margin before the deadline so Windows waitable
++       * timer scheduler jitter (0.5-1ms) never misses a 240Hz (4.17ms) VBlank;
++       * D3D12 Present1(SyncInterval=1) performs the final hardware VSync lock.
 +       */
-+      if (interval > 1000000)
-+        interval -= 1000000;
-+      else
-+        interval = 0;
++      {
++        uint64_t period = priv->smoothed_frame_time_period ? priv->smoothed_frame_time_period : FRAME_INTERVAL;
++        uint64_t wake_margin = MIN ((uint64_t) 1000000, period / 4);
++
++        if (interval > wake_margin)
++          interval -= wake_margin;
++        else
++          interval = 0;
++      }
 +
 +      if (interval > 0 && priv->hr_timer == NULL && !priv->hr_timer_unavailable)
 +        {
@@ -202,7 +214,10 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
 +          due_time.QuadPart = -ticks_100ns;
 +
 +          if (SetWaitableTimer (priv->hr_timer, &due_time, 0, NULL, NULL, FALSE))
-+            priv->source = gdk_win32_timer_source_new (priv->hr_timer, now + interval);
++            {
++              priv->source = gdk_win32_timer_source_new (priv->hr_timer, now + interval);
++              priv->source_is_paced = TRUE;
++            }
 +        }
 +
 +      if (priv->source == NULL)
@@ -219,7 +234,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
        g_source_set_static_name (priv->source, "[gtk] gdk_frame_clock_frame");
        g_source_set_callback (priv->source,
                               gdk_frame_clock_source_cb, 
-@@ -218,7 +380,13 @@
+@@ -218,7 +395,14 @@
    GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
  
    if (!should_run_source (self))
@@ -227,6 +242,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
 +    {
 +      g_clear_pointer (&priv->source, g_source_destroy);
 +#ifdef G_OS_WIN32
++      priv->source_is_paced = FALSE;
 +      if (priv->hr_timer != NULL)
 +        CancelWaitableTimer (priv->hr_timer);
 +#endif
@@ -234,7 +250,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
  }
  
  static uint64_t
-@@ -230,6 +398,23 @@
+@@ -230,6 +414,23 @@
  
    frame_interval = gdk_frame_clock_get_refresh_interval (GDK_FRAME_CLOCK (self));
  
@@ -258,7 +274,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
    /*
     * The first clock cycle of an animation might have been triggered by some external event. An external
     * event can be an input event, an expired timer, data arriving over the network etc. This can happen at
-@@ -339,6 +524,15 @@
+@@ -339,6 +540,15 @@
        return now;
      }
  
@@ -274,7 +290,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
    /* Since time is monotonic this is <= what we will pick for the next cycle, but
       more likely than not it will be equal if we're doing a constant animation. */
    new_smoothed_time = compute_smooth_frame_time (self, now, FALSE,
-@@ -377,8 +571,23 @@
+@@ -377,8 +587,35 @@
         * simply advanced in increments of the refresh interval, but this time we are in sync with the vsync. If we start
         * receiving "frame drawn" events shortly after losing them, then we should still be in sync.
         */
@@ -282,12 +298,24 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
 +      {
 +        uint64_t period = priv->smoothed_frame_time_period;
 +        uint64_t now = g_get_monotonic_time_ns ();
++        uint64_t wake_margin;
 +
-+        if (priv->win32_next_target == 0 ||
-+            now >= priv->win32_next_target + period * 2)
++        if (period == 0)
++          period = FRAME_INTERVAL;
++        wake_margin = MIN ((uint64_t) 1000000, period / 4);
++
++        if (priv->win32_next_target == 0)
 +          priv->win32_next_target = priv->smoothed_frame_time_base + period;
 +        else
 +          priv->win32_next_target += period;
++
++        /* If we already passed (or are within the wake margin of) the target
++         * due to frame overrun or Present1(SyncInterval=1) blocking until
++         * VBlank, pace forward from now so the waitable timer actually sleeps
++         * and gives resize/idle callbacks a window between frames.
++         */
++        if (priv->win32_next_target <= now + wake_margin)
++          priv->win32_next_target = now + period;
 +
 +        priv->min_next_frame_time = priv->win32_next_target;
 +      }
@@ -298,7 +326,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
  
        maybe_start_idle (self, FALSE);
      }
-@@ -413,6 +622,15 @@
+@@ -413,6 +650,15 @@
    GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
  
    priv->smooth_phase_state = SMOOTH_PHASE_STATE_AWAIT_FIRST;
@@ -314,7 +342,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
    maybe_start_idle (self, FALSE);
  }
  
-@@ -423,6 +641,15 @@
+@@ -423,6 +669,15 @@
    GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
  
    maybe_stop_idle (self);
@@ -330,7 +358,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
    priv->smooth_phase_state = SMOOTH_PHASE_STATE_VALID;
  }
  
-@@ -435,6 +662,9 @@
+@@ -435,6 +690,9 @@
    if (GDK_PROFILER_IS_RUNNING)
      priv->freeze_time = GDK_PROFILER_CURRENT_TIME;
  
@@ -340,7 +368,7 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
    maybe_stop_idle (self);
  }
  
-@@ -463,6 +693,9 @@
+@@ -463,6 +721,9 @@
    GdkFrameClockClass *frame_clock_class = (GdkFrameClockClass *)klass;
  
    gobject_class->dispose = gdk_frame_clock_idle_dispose;

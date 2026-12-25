@@ -67,22 +67,39 @@ jobs:
       - name: Install NSIS
         run: choco install nsis -y
 
-      - name: Install latest libmpv
+      - name: Install nightly libmpv
         shell: pwsh
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $headers = @{ Authorization = "Bearer $env:TOKEN" }
-          $json = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers $headers
-          $asset = $json.assets | Where-Object { $_.name -match "mpv-dev-x86_64-\d{8}-git" } | Select-Object -First 1
-          if (-not $asset) {
-            throw "Failed to locate mpv-dev-x86_64 asset in latest shinchiro/mpv-winbuild-cmake release"
+          $headers = @{
+            Authorization = "Bearer $env:TOKEN"
+            Accept = "application/vnd.github+json"
           }
+          $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/zhongfly/mpv-winbuild/releases?per_page=10" -Headers $headers
+          $release = $null
+          $asset = $null
+          foreach ($rel in $releases) {
+            if ($rel.draft) { continue }
+            $match = $rel.assets | Where-Object { $_.name -match "^mpv-dev-x86_64-\d{8}-git-[0-9a-f]+\.7z$" } | Select-Object -First 1
+            if ($match) {
+              $release = $rel
+              $asset = $match
+              break
+            }
+          }
+          if (-not $asset) {
+            throw "Failed to locate mpv-dev-x86_64 asset in recent zhongfly/mpv-winbuild releases"
+          }
+          Write-Host "Installing libmpv nightly from zhongfly/mpv-winbuild $($release.tag_name): $($asset.name)"
           curl.exe -fsSL -o $asset.name $asset.browser_download_url
           7z x -y $asset.name -olibmpv
           $implib = Get-ChildItem -Path libmpv -Recurse -Filter "libmpv.dll.a" | Select-Object -First 1
           $dll = Get-ChildItem -Path libmpv -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
           $incDir = Get-ChildItem -Path libmpv -Recurse -Directory -Filter "mpv" | Where-Object { Test-Path (Join-Path $_.FullName "client.h") } | Select-Object -First 1
+          if (-not $implib -or -not $dll -or -not $incDir) {
+            throw "Extracted libmpv archive is missing libmpv.dll.a, libmpv-2.dll, or include/mpv/client.h"
+          }
           Copy-Item -Force $implib.FullName "C:/msys64/${{ matrix.msystem }}/lib/"
           Copy-Item -Force $dll.FullName "C:/msys64/${{ matrix.msystem }}/bin/"
           Copy-Item -Force -Recurse $incDir.FullName "C:/msys64/${{ matrix.msystem }}/include/"

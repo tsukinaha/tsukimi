@@ -59,7 +59,6 @@ impl Settings {
     const KEY_MPV_AUDIO_PREFERRED_LANG: &'static str = "mpv-audio-preferred-lang"; // i32
     const KEY_MPV_SUBTITLE_PREFERRED_LANG: &'static str = "mpv-subtitle-preferred-lang"; // i32
     const KEY_MPV_DEFAULT_VOLUME: &'static str = "mpv-default-volume"; // i32
-    const KEY_MPV_SHOW_BUFFER_SPEED: &'static str = "mpv-show-buffer-speed"; // bool
     const KEY_MPV_ACTION_AFTER_VIDEO_END: &'static str = "mpv-action-after-video-end"; // i32
     const KEY_MPV_HWDEC: &'static str = "mpv-hwdec"; // i32
     const KEY_MPV_RENDERER: &'static str = "mpv-renderer"; // i32
@@ -89,6 +88,58 @@ impl Settings {
     const KEY_MPV_DANMAKU_SHADOW_OFFSET: &'static str = "mpv-danmaku-shadow-offset";
     const KEY_REC2100_PQ_ENABLED: &'static str = "is-rec2100-pq-enabled";
     const KEY_DANMAKU_CACHE_MAP: &'static str = "danmaku-cache-map";
+    const KEY_MPV_PLAYBACK_SPEED: &'static str = "mpv-playback-speed";
+    const KEY_MPV_SUBTITLE_DELAY: &'static str = "mpv-subtitle-delay";
+    const KEY_MPV_SUBTITLE_SPEED: &'static str = "mpv-subtitle-speed";
+    const KEY_MPV_SUBTITLE_ASS_OVERRIDE: &'static str = "mpv-subtitle-ass-override";
+    const KEY_MPV_SUBTITLE_USE_MARGINS: &'static str = "mpv-subtitle-use-margins";
+    const KEY_MPV_SUBTITLE_ASS_FORCE_MARGINS: &'static str = "mpv-subtitle-ass-force-margins";
+    const KEY_MPV_AUDIO_DELAY: &'static str = "mpv-audio-delay";
+    const KEY_MPV_AUDIO_PITCH_CORRECTION: &'static str = "mpv-audio-pitch-correction";
+    const KEY_MPV_AUDIO_NORMALIZE_DOWNMIX: &'static str = "mpv-audio-normalize-downmix";
+    const KEY_MPV_VIDEO_ASPECT: &'static str = "mpv-video-aspect";
+    const KEY_MPV_VIDEO_BRIGHTNESS: &'static str = "mpv-video-brightness";
+    const KEY_MPV_VIDEO_CONTRAST: &'static str = "mpv-video-contrast";
+    const KEY_MPV_VIDEO_SATURATION: &'static str = "mpv-video-saturation";
+    const KEY_MPV_VIDEO_HUE: &'static str = "mpv-video-hue";
+    const KEY_MPV_VIDEO_GAMMA: &'static str = "mpv-video-gamma";
+    const KEY_MPV_DEBAND: &'static str = "mpv-deband";
+    const KEY_MPV_DEBAND_ITERATIONS: &'static str = "mpv-deband-iterations";
+    const KEY_MPV_DEBAND_THRESHOLD: &'static str = "mpv-deband-threshold";
+    const KEY_MPV_DEBAND_RANGE: &'static str = "mpv-deband-range";
+    const KEY_MPV_DEBAND_GRAIN: &'static str = "mpv-deband-grain";
+    const KEY_MPV_VIDEO_DEINTERLACE: &'static str = "mpv-video-deinterlace";
+    const KEY_MPV_VIDEO_DSCALE: &'static str = "mpv-video-dscale";
+    const KEY_MPV_VIDEO_CSCALE: &'static str = "mpv-video-cscale";
+    const KEY_MPV_CORRECT_DOWNSCALING: &'static str = "mpv-correct-downscaling";
+    const KEY_MPV_SIGMOID_UPSCALING: &'static str = "mpv-sigmoid-upscaling";
+    const KEY_MPV_SCALE_ANTIRING: &'static str = "mpv-scale-antiring";
+    const KEY_MPV_VIDEO_SHARPEN: &'static str = "mpv-video-sharpen";
+    const KEY_MPV_DITHER: &'static str = "mpv-dither";
+    const KEY_MPV_TEMPORAL_DITHER: &'static str = "mpv-temporal-dither";
+    const KEY_MPV_TONE_MAPPING: &'static str = "mpv-tone-mapping";
+    const KEY_MPV_TARGET_PEAK: &'static str = "mpv-target-peak";
+    const KEY_MPV_HDR_COMPUTE_PEAK: &'static str = "mpv-hdr-compute-peak";
+    const KEY_MPV_HDR_CONTRAST_RECOVERY: &'static str = "mpv-hdr-contrast-recovery";
+    const KEY_MPV_INVERSE_TONE_MAPPING: &'static str = "mpv-inverse-tone-mapping";
+    const KEY_MPV_VIDEO_SYNC: &'static str = "mpv-video-sync";
+    const KEY_MPV_INTERPOLATION: &'static str = "mpv-interpolation";
+    const KEY_MPV_TSCALE: &'static str = "mpv-tscale";
+    const KEY_MPV_INTERPOLATION_THRESHOLD: &'static str = "mpv-interpolation-threshold";
+    const KEY_MPV_INTERPOLATION_PRESERVE: &'static str = "mpv-interpolation-preserve";
+    const KEY_MPV_MOTION_ALGO: &'static str = "mpv-motion-algo";
+    const KEY_MPV_MOTION_VISUALIZE: &'static str = "mpv-motion-visualize";
+    const KEY_MPV_MOTION_BICUBIC: &'static str = "mpv-motion-bicubic";
+    const KEY_MPV_MOTION_SCALE: &'static str = "mpv-motion-scale";
+    const KEY_MPV_MOTION_STRENGTH: &'static str = "mpv-motion-strength";
+    const KEY_MPV_MOTION_TRACE_STEPS: &'static str = "mpv-motion-trace-steps";
+    const KEY_MPV_MOTION_INPAINT_THRESHOLD: &'static str = "mpv-motion-inpaint-threshold";
+    const KEY_MPV_MOTION_QUALITY_RADIUS: &'static str = "mpv-motion-quality-radius";
+    const KEY_MPV_MOTION_BLOCK_SIZE_COARSE: &'static str = "mpv-motion-block-size-coarse";
+    const KEY_MPV_MOTION_BLOCK_SIZE_FINE: &'static str = "mpv-motion-block-size-fine";
+    const KEY_MPV_MOTION_PYRAMID_LEVELS: &'static str = "mpv-motion-pyramid-levels";
+    const KEY_MPV_MOTION_SEARCH_RADIUS_COARSE: &'static str = "mpv-motion-search-radius-coarse";
+    const KEY_MPV_MOTION_SEARCH_RADIUS_FINE: &'static str = "mpv-motion-search-radius-fine";
 
     fn bind_setting(&self, key: &str, object: &impl IsA<glib::Object>, property: &str) {
         self.bind(key, object, property).build();
@@ -321,6 +372,214 @@ impl Settings {
         self.int(Self::KEY_MPV_AUDIO_CHANNEL)
     }
 
+    pub fn mpv_playback_speed(&self) -> f64 {
+        self.double(Self::KEY_MPV_PLAYBACK_SPEED)
+    }
+
+    pub fn mpv_subtitle_delay(&self) -> i32 {
+        self.int(Self::KEY_MPV_SUBTITLE_DELAY)
+    }
+
+    pub fn mpv_subtitle_speed(&self) -> f64 {
+        self.double(Self::KEY_MPV_SUBTITLE_SPEED)
+    }
+
+    pub fn mpv_subtitle_ass_override(&self) -> i32 {
+        self.int(Self::KEY_MPV_SUBTITLE_ASS_OVERRIDE)
+    }
+
+    pub fn mpv_subtitle_use_margins(&self) -> bool {
+        self.boolean(Self::KEY_MPV_SUBTITLE_USE_MARGINS)
+    }
+
+    pub fn mpv_subtitle_ass_force_margins(&self) -> bool {
+        self.boolean(Self::KEY_MPV_SUBTITLE_ASS_FORCE_MARGINS)
+    }
+
+    pub fn mpv_audio_delay(&self) -> i32 {
+        self.int(Self::KEY_MPV_AUDIO_DELAY)
+    }
+
+    pub fn mpv_audio_pitch_correction(&self) -> bool {
+        self.boolean(Self::KEY_MPV_AUDIO_PITCH_CORRECTION)
+    }
+
+    pub fn mpv_audio_normalize_downmix(&self) -> bool {
+        self.boolean(Self::KEY_MPV_AUDIO_NORMALIZE_DOWNMIX)
+    }
+
+    pub fn mpv_video_aspect(&self) -> i32 {
+        self.int(Self::KEY_MPV_VIDEO_ASPECT)
+    }
+
+    pub fn mpv_video_brightness(&self) -> i32 {
+        self.int(Self::KEY_MPV_VIDEO_BRIGHTNESS)
+    }
+
+    pub fn mpv_video_contrast(&self) -> i32 {
+        self.int(Self::KEY_MPV_VIDEO_CONTRAST)
+    }
+
+    pub fn mpv_video_saturation(&self) -> i32 {
+        self.int(Self::KEY_MPV_VIDEO_SATURATION)
+    }
+
+    pub fn mpv_video_hue(&self) -> i32 {
+        self.int(Self::KEY_MPV_VIDEO_HUE)
+    }
+
+    pub fn mpv_video_gamma(&self) -> i32 {
+        self.int(Self::KEY_MPV_VIDEO_GAMMA)
+    }
+
+    pub fn mpv_deband(&self) -> bool {
+        self.boolean(Self::KEY_MPV_DEBAND)
+    }
+
+    pub fn mpv_deband_iterations(&self) -> i32 {
+        self.int(Self::KEY_MPV_DEBAND_ITERATIONS)
+    }
+
+    pub fn mpv_deband_threshold(&self) -> i32 {
+        self.int(Self::KEY_MPV_DEBAND_THRESHOLD)
+    }
+
+    pub fn mpv_deband_range(&self) -> i32 {
+        self.int(Self::KEY_MPV_DEBAND_RANGE)
+    }
+
+    pub fn mpv_deband_grain(&self) -> i32 {
+        self.int(Self::KEY_MPV_DEBAND_GRAIN)
+    }
+
+    pub fn mpv_video_deinterlace(&self) -> bool {
+        self.boolean(Self::KEY_MPV_VIDEO_DEINTERLACE)
+    }
+
+    pub fn mpv_video_dscale(&self) -> i32 {
+        self.int(Self::KEY_MPV_VIDEO_DSCALE)
+    }
+
+    pub fn mpv_video_cscale(&self) -> i32 {
+        self.int(Self::KEY_MPV_VIDEO_CSCALE)
+    }
+
+    pub fn mpv_correct_downscaling(&self) -> bool {
+        self.boolean(Self::KEY_MPV_CORRECT_DOWNSCALING)
+    }
+
+    pub fn mpv_sigmoid_upscaling(&self) -> bool {
+        self.boolean(Self::KEY_MPV_SIGMOID_UPSCALING)
+    }
+
+    pub fn mpv_scale_antiring(&self) -> f64 {
+        self.double(Self::KEY_MPV_SCALE_ANTIRING)
+    }
+
+    pub fn mpv_video_sharpen(&self) -> f64 {
+        self.double(Self::KEY_MPV_VIDEO_SHARPEN)
+    }
+
+    pub fn mpv_dither(&self) -> i32 {
+        self.int(Self::KEY_MPV_DITHER)
+    }
+
+    pub fn mpv_temporal_dither(&self) -> bool {
+        self.boolean(Self::KEY_MPV_TEMPORAL_DITHER)
+    }
+
+    pub fn mpv_tone_mapping(&self) -> i32 {
+        self.int(Self::KEY_MPV_TONE_MAPPING)
+    }
+
+    pub fn mpv_target_peak(&self) -> i32 {
+        self.int(Self::KEY_MPV_TARGET_PEAK)
+    }
+
+    pub fn mpv_hdr_compute_peak(&self) -> i32 {
+        self.int(Self::KEY_MPV_HDR_COMPUTE_PEAK)
+    }
+
+    pub fn mpv_hdr_contrast_recovery(&self) -> f64 {
+        self.double(Self::KEY_MPV_HDR_CONTRAST_RECOVERY)
+    }
+
+    pub fn mpv_inverse_tone_mapping(&self) -> bool {
+        self.boolean(Self::KEY_MPV_INVERSE_TONE_MAPPING)
+    }
+
+    pub fn mpv_video_sync(&self) -> i32 {
+        self.int(Self::KEY_MPV_VIDEO_SYNC)
+    }
+
+    pub fn mpv_interpolation(&self) -> i32 {
+        self.int(Self::KEY_MPV_INTERPOLATION)
+    }
+
+    pub fn mpv_tscale(&self) -> i32 {
+        self.int(Self::KEY_MPV_TSCALE)
+    }
+
+    pub fn mpv_interpolation_threshold(&self) -> f64 {
+        self.double(Self::KEY_MPV_INTERPOLATION_THRESHOLD)
+    }
+
+    pub fn mpv_interpolation_preserve(&self) -> bool {
+        self.boolean(Self::KEY_MPV_INTERPOLATION_PRESERVE)
+    }
+
+    pub fn mpv_motion_algo(&self) -> i32 {
+        self.int(Self::KEY_MPV_MOTION_ALGO)
+    }
+
+    pub fn mpv_motion_visualize(&self) -> i32 {
+        self.int(Self::KEY_MPV_MOTION_VISUALIZE)
+    }
+
+    pub fn mpv_motion_bicubic(&self) -> bool {
+        self.boolean(Self::KEY_MPV_MOTION_BICUBIC)
+    }
+
+    pub fn mpv_motion_scale(&self) -> f64 {
+        self.double(Self::KEY_MPV_MOTION_SCALE)
+    }
+
+    pub fn mpv_motion_strength(&self) -> f64 {
+        self.double(Self::KEY_MPV_MOTION_STRENGTH)
+    }
+
+    pub fn mpv_motion_trace_steps(&self) -> i32 {
+        self.int(Self::KEY_MPV_MOTION_TRACE_STEPS)
+    }
+
+    pub fn mpv_motion_inpaint_threshold(&self) -> f64 {
+        self.double(Self::KEY_MPV_MOTION_INPAINT_THRESHOLD)
+    }
+
+    pub fn mpv_motion_quality_radius(&self) -> f64 {
+        self.double(Self::KEY_MPV_MOTION_QUALITY_RADIUS)
+    }
+
+    pub fn mpv_motion_block_size_coarse(&self) -> i32 {
+        self.int(Self::KEY_MPV_MOTION_BLOCK_SIZE_COARSE)
+    }
+
+    pub fn mpv_motion_block_size_fine(&self) -> i32 {
+        self.int(Self::KEY_MPV_MOTION_BLOCK_SIZE_FINE)
+    }
+
+    pub fn mpv_motion_pyramid_levels(&self) -> i32 {
+        self.int(Self::KEY_MPV_MOTION_PYRAMID_LEVELS)
+    }
+
+    pub fn mpv_motion_search_radius_coarse(&self) -> i32 {
+        self.int(Self::KEY_MPV_MOTION_SEARCH_RADIUS_COARSE)
+    }
+
+    pub fn mpv_motion_search_radius_fine(&self) -> i32 {
+        self.int(Self::KEY_MPV_MOTION_SEARCH_RADIUS_FINE)
+    }
+
     pub fn accounts(&self) -> Vec<Account> {
         serde_json::from_str(self.string(Self::ACCOUNTS).as_ref()).unwrap_or_default()
     }
@@ -462,16 +721,6 @@ impl Settings {
 
     pub fn mpv_default_volume(&self) -> i32 {
         self.int(Self::KEY_MPV_DEFAULT_VOLUME)
-    }
-
-    pub fn mpv_show_buffer_speed(&self) -> bool {
-        self.boolean(Self::KEY_MPV_SHOW_BUFFER_SPEED)
-    }
-
-    pub fn set_mpv_show_buffer_speed(
-        &self, mpv_show_buffer_speed: bool,
-    ) -> Result<(), glib::BoolError> {
-        self.set_boolean(Self::KEY_MPV_SHOW_BUFFER_SPEED, mpv_show_buffer_speed)
     }
 
     pub fn set_mpv_action_after_video_end(

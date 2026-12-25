@@ -137,7 +137,33 @@
 +G_END_DECLS
 --- a/gdk/gdkmemoryformat.c	2026-12-22 23:37:43.036827571 +0800
 +++ b/gdk/gdkmemoryformat.c	2026-12-22 23:40:10.593401007 +0800
-@@ -6826,6 +6826,31 @@
+@@ -6814,19 +6814,66 @@
+ gdk_memory_format_get_dxgi_format (GdkMemoryFormat  format,
+                                    guint           *out_shader_4_component_mapping)
+ {
++  DXGI_FORMAT dxgi_format = memory_formats[format].win32.dxgi_format;
++
+   if (out_shader_4_component_mapping)
+-    *out_shader_4_component_mapping = gdk_swizzle_to_d3d12 (memory_formats[format].shader[0].swizzle);
+-  return memory_formats[format].win32.dxgi_format;
++    {
++      GdkSwizzle swizzle = memory_formats[format].shader[0].swizzle;
++
++      /* DXGI_FORMAT_A8_UNORM stores its single channel in memory component 3 (A),
++       * whereas shader[0].swizzle (R, R, R, R) assumes GL_R8 / VK_FORMAT_R8_UNORM. */
++      if (dxgi_format == DXGI_FORMAT_A8_UNORM)
++        swizzle = GDK_SWIZZLE (A, A, A, A);
++
++      *out_shader_4_component_mapping = gdk_swizzle_to_d3d12 (swizzle);
++    }
++  return dxgi_format;
+ }
+ 
+ /* Gets the matching SRGB version of a DXGI_FORMAT
+  * Returns DXGI_FORMAT_UNKNOWN if none exists */
+ DXGI_FORMAT
+ gdk_memory_format_get_dxgi_srgb_format (GdkMemoryFormat format)
+ {
    return memory_formats[format].win32.dxgi_srgb_format;
  }
  
@@ -146,24 +172,35 @@
 +                                       gsize            nth,
 +                                       guint           *out_shader_4_component_mapping)
 +{
-+  *out_shader_4_component_mapping = gdk_swizzle_to_d3d12 (memory_formats[format].shader[nth].swizzle);
++  DXGI_FORMAT dxgi_format;
++  GdkSwizzle swizzle = memory_formats[format].shader[nth].swizzle;
 +
 +  switch (format)
 +    {
 +    case GDK_MEMORY_G8_B8R8_420:
 +    case GDK_MEMORY_G8_R8B8_420:
-+      return nth == 0 ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_R8G8_UNORM;
++      dxgi_format = nth == 0 ? DXGI_FORMAT_R8_UNORM : DXGI_FORMAT_R8G8_UNORM;
++      break;
 +
 +    case GDK_MEMORY_G10X6_B10X6R10X6_420:
 +    case GDK_MEMORY_G16_B16R16_420:
-+      return nth == 0 ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R16G16_UNORM;
++      dxgi_format = nth == 0 ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R16G16_UNORM;
++      break;
 +
 +    case GDK_MEMORY_G8B8G8R8_422:
-+      return nth == 0 ? DXGI_FORMAT_R8G8_B8G8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
++      dxgi_format = nth == 0 ? DXGI_FORMAT_R8G8_B8G8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM;
++      break;
 +
 +    default:
-+      return memory_formats[format].win32.dxgi_format;
++      dxgi_format = memory_formats[format].win32.dxgi_format;
++      break;
 +    }
++
++  if (dxgi_format == DXGI_FORMAT_A8_UNORM)
++    swizzle = GDK_SWIZZLE (A, A, A, A);
++
++  *out_shader_4_component_mapping = gdk_swizzle_to_d3d12 (swizzle);
++  return dxgi_format;
 +}
 +
  gboolean
@@ -3243,7 +3280,7 @@
 +G_END_DECLS
 --- a/gsk/gpu/gskd3d12image.c	1970-01-01 08:00:00.000000000 +0800
 +++ b/gsk/gpu/gskd3d12image.c	2026-12-22 23:41:58.943249849 +0800
-@@ -0,0 +1,611 @@
+@@ -0,0 +1,625 @@
 +#include "config.h"
 +
 +#include "gskd3d12imageprivate.h"
@@ -3330,6 +3367,22 @@
 +  return TRUE;
 +}
 +
++static gboolean
++gsk_d3d12_device_check_format (GskD3d12Device   *device,
++                               DXGI_FORMAT       format,
++                               guint             swizzle,
++                               GskGpuImageFlags  required_flags,
++                               GskGpuImageFlags *out_flags)
++{
++  if (!gsk_d3d12_device_supports_format (device, format, out_flags))
++    return FALSE;
++
++  if (!swizzle_is_framebuffer_compatible (swizzle))
++    *out_flags &= ~GSK_GPU_IMAGE_RENDERABLE;
++
++  return (*out_flags & required_flags) == required_flags;
++}
++
 +static void
 +gsk_d3d12_device_find_format (GskD3d12Device   *device,
 +                              GdkMemoryFormat   format,
@@ -3349,15 +3402,13 @@
 +  dxgi_format = gdk_memory_format_get_dxgi_format (format, out_swizzle);
 +  if (try_srgb)
 +    dxgi_srgb_format = gdk_memory_format_get_dxgi_srgb_format (format);
-+  if (gsk_d3d12_device_supports_format (device, dxgi_srgb_format, out_flags) &&
-+      (*out_flags & required_flags) == required_flags)
++  if (gsk_d3d12_device_check_format (device, dxgi_srgb_format, *out_swizzle, required_flags, out_flags))
 +    {
 +      *out_dxgi_format = dxgi_srgb_format;
 +      *out_format = format;
 +      *out_conv = GSK_GPU_CONVERSION_SRGB;
 +    }
-+  else if (gsk_d3d12_device_supports_format (device, dxgi_format, out_flags) &&
-+           (*out_flags & required_flags) == required_flags)
++  else if (gsk_d3d12_device_check_format (device, dxgi_format, *out_swizzle, required_flags, out_flags))
 +    {
 +      *out_dxgi_format = dxgi_format;
 +      *out_format = format;
@@ -3380,15 +3431,13 @@
 +      else if (try_srgb)
 +        dxgi_srgb_format = gdk_memory_format_get_dxgi_srgb_format (rgba_format);
 +
-+      if (gsk_d3d12_device_supports_format (device, dxgi_srgb_format, out_flags) &&
-+          (*out_flags & required_flags) == required_flags)
++      if (gsk_d3d12_device_check_format (device, dxgi_srgb_format, *out_swizzle, required_flags, out_flags))
 +        {
 +          *out_dxgi_format = dxgi_srgb_format;
 +          *out_format = format;
 +          *out_conv = GSK_GPU_CONVERSION_SRGB;
 +        }
-+      else if (gsk_d3d12_device_supports_format (device, dxgi_format, out_flags) &&
-+               (*out_flags & required_flags) == required_flags)
++      else if (gsk_d3d12_device_check_format (device, dxgi_format, *out_swizzle, required_flags, out_flags))
 +        {
 +          *out_dxgi_format = dxgi_format;
 +          *out_format = format;
@@ -3405,16 +3454,14 @@
 +              dxgi_format = gdk_memory_format_get_dxgi_format (fallbacks[i], out_swizzle);
 +              if (try_srgb)
 +                dxgi_srgb_format = gdk_memory_format_get_dxgi_srgb_format (fallbacks[i]);
-+              if (gsk_d3d12_device_supports_format (device, dxgi_srgb_format, out_flags) &&
-+                  (*out_flags & required_flags) == required_flags)
++              if (gsk_d3d12_device_check_format (device, dxgi_srgb_format, *out_swizzle, required_flags, out_flags))
 +                {
 +                  *out_dxgi_format = dxgi_srgb_format;
 +                  *out_format = fallbacks[i];
 +                  *out_conv = GSK_GPU_CONVERSION_SRGB;
 +                  break;
 +                }
-+              else if (gsk_d3d12_device_supports_format (device, dxgi_format, out_flags) &&
-+                       (*out_flags & required_flags) == required_flags)
++              else if (gsk_d3d12_device_check_format (device, dxgi_format, *out_swizzle, required_flags, out_flags))
 +                {
 +                  *out_dxgi_format = dxgi_format;
 +                  *out_format = fallbacks[i];
@@ -3425,9 +3472,6 @@
 +          g_assert (fallbacks[i] != -1);
 +        }
 +    }
-+
-+  if (!swizzle_is_framebuffer_compatible (*out_swizzle))
-+    *out_flags &= ~GSK_GPU_IMAGE_RENDERABLE;
 +}
 +
 +GskGpuImage *
@@ -3832,6 +3876,13 @@
 +}
 +
 +void
++gsk_d3d12_image_set_poolable (GskD3d12Image *self,
++                              gboolean       poolable)
++{
++  self->poolable = !!poolable;
++}
++
++void
 +gsk_d3d12_image_transition (GskD3d12Image             *self,
 +                            ID3D12GraphicsCommandList *command_list,
 +                            D3D12_RESOURCE_STATES      state)
@@ -3857,7 +3908,7 @@
 +}
 --- a/gsk/gpu/gskd3d12imageprivate.h	1970-01-01 08:00:00.000000000 +0800
 +++ b/gsk/gpu/gskd3d12imageprivate.h	2026-12-22 23:40:10.595105671 +0800
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,49 @@
 +#pragma once
 +
 +#include "gskgpuimageprivate.h"
@@ -3900,6 +3951,8 @@
 +const D3D12_GPU_DESCRIPTOR_HANDLE *
 +                        gsk_d3d12_image_get_srv                         (GskD3d12Image                  *self);
 +
++void                    gsk_d3d12_image_set_poolable                    (GskD3d12Image                  *self,
++                                                                         gboolean                        poolable);
 +void                    gsk_d3d12_image_transition                      (GskD3d12Image                  *self,
 +                                                                         ID3D12GraphicsCommandList      *command_list,
 +                                                                         D3D12_RESOURCE_STATES           state);
@@ -4346,7 +4399,7 @@
  
  #include <glib/gstdio.h>
  
-@@ -381,6 +390,124 @@
+@@ -381,6 +390,129 @@
    return op->next;
  }
  
@@ -4438,6 +4491,11 @@
 +                              state->command_list,
 +                              D3D12_RESOURCE_STATE_COMMON);
 +
++  /* The exported GdkD3D12Texture shares ownership of this ID3D12Resource
++   * beyond self->image's lifetime, so never recycle it into offscreen_pool.
++   */
++  gsk_d3d12_image_set_poolable (GSK_D3D12_IMAGE (self->image), FALSE);
++
 +  resource = gsk_d3d12_image_get_resource (GSK_D3D12_IMAGE (self->image));
 +  ID3D12Resource_AddRef (resource);
 +
@@ -4471,7 +4529,7 @@
  static const GskGpuOpClass GSK_GPU_DOWNLOAD_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuDownloadOp),
    GSK_GPU_STAGE_COMMAND,
-@@ -389,7 +516,10 @@
+@@ -389,7 +521,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_download_op_vk_command,
  #endif
@@ -4483,7 +4541,7 @@
  };
  
  void
-@@ -516,6 +646,45 @@
+@@ -516,6 +651,45 @@
    return op->next;
  }
  
@@ -4529,7 +4587,7 @@
  static const GskGpuOpClass GSK_GPU_DOWNLOAD_INTO_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuDownloadIntoOp),
    GSK_GPU_STAGE_COMMAND,
-@@ -524,7 +693,10 @@
+@@ -524,7 +698,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_download_into_op_vk_command,
  #endif

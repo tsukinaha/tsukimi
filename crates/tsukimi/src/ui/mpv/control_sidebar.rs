@@ -12,8 +12,21 @@ use gtk::{
 
 use super::options_matcher::{
     match_audio_channels,
+    match_dither,
+    match_hdr_compute_peak,
     match_hwdec_interop,
+    match_interpolation,
+    match_motion_algo,
+    match_motion_pyramid_levels,
+    match_motion_visualize,
+    match_sub_ass_override,
     match_sub_border_style,
+    match_target_peak,
+    match_tone_mapping,
+    match_tscale,
+    match_video_cscale,
+    match_video_downscale,
+    match_video_sync,
     match_video_upscale,
 };
 use crate::ui::{
@@ -50,6 +63,8 @@ mod imp {
         pub cache_time_adj: TemplateChild<gtk::Adjustment>,
 
         #[template_child]
+        pub panscan_combo: TemplateChild<adw::ComboRow>,
+        #[template_child]
         pub brightness_adj: TemplateChild<gtk::Adjustment>,
         #[template_child]
         pub contrast_adj: TemplateChild<gtk::Adjustment>,
@@ -78,6 +93,14 @@ mod imp {
         pub sub_border_size_adj: TemplateChild<gtk::Adjustment>,
         #[template_child]
         pub sub_shadow_offset_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub stretch_image_subs_to_screen_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub sub_ass_override_combo: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub sub_use_margins_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub sub_ass_force_margins_switchrow: TemplateChild<adw::SwitchRow>,
 
         #[template_child]
         pub sub_text_color: TemplateChild<gtk::ColorDialogButton>,
@@ -95,13 +118,13 @@ mod imp {
         pub audio_offset_adj: TemplateChild<gtk::Adjustment>,
         #[template_child]
         pub audio_channel_combo: TemplateChild<adw::ComboRow>,
-
         #[template_child]
-        pub video_upsacle_filter_combo: TemplateChild<adw::ComboRow>,
+        pub audio_pitch_correction_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub audio_normalize_downmix_switchrow: TemplateChild<adw::SwitchRow>,
 
         #[template_child]
         pub deband_switch: TemplateChild<gtk::Switch>,
-
         #[template_child]
         pub deband_iterations_adj: TemplateChild<gtk::Adjustment>,
         #[template_child]
@@ -112,7 +135,75 @@ mod imp {
         pub deband_grain_adj: TemplateChild<gtk::Adjustment>,
 
         #[template_child]
-        pub stretch_image_subs_to_screen_switchrow: TemplateChild<adw::SwitchRow>,
+        pub video_deinterlace_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub video_upsacle_filter_combo: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub video_downscale_filter_combo: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub video_cscale_filter_combo: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub correct_downscaling_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub sigmoid_upscaling_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub scale_antiring_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub video_sharpen_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub dither_combo: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub temporal_dither_switchrow: TemplateChild<adw::SwitchRow>,
+
+        #[template_child]
+        pub tone_mapping_combo: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub target_peak_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub hdr_compute_peak_combo: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub hdr_contrast_recovery_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub inverse_tone_mapping_switchrow: TemplateChild<adw::SwitchRow>,
+
+        #[template_child]
+        pub video_sync_combo: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub interpolation_combo: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub tscale_combo: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub interpolation_threshold_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub interpolation_preserve_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub motion_expander: TemplateChild<adw::ExpanderRow>,
+        #[template_child]
+        pub motion_algo_combo: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub motion_visualize_combo: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub motion_bicubic_switchrow: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub motion_scale_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub motion_strength_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub motion_trace_steps_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub motion_inpaint_threshold_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub motion_quality_radius_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub motion_block_size_coarse_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub motion_block_size_fine_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub motion_pyramid_levels_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub motion_search_radius_coarse_adj: TemplateChild<gtk::Adjustment>,
+        #[template_child]
+        pub motion_search_radius_fine_adj: TemplateChild<gtk::Adjustment>,
     }
 
     #[glib::object_subclass]
@@ -199,16 +290,20 @@ impl MPVControlSidebar {
         let action_video_end = gio::ActionEntry::builder("video-end")
             .parameter_type(Some(&i32::static_variant_type()))
             .state(SETTINGS.mpv_action_after_video_end().to_variant())
-            .activate(move |_, action, parameter| {
-                let parameter = parameter
-                    .expect("Could not get parameter.")
-                    .get::<i32>()
-                    .expect("The variant needs to be of type `i32`.");
+            .activate(glib::clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move |_, action, parameter| {
+                    let parameter = parameter
+                        .expect("Could not get parameter.")
+                        .get::<i32>()
+                        .expect("The variant needs to be of type `i32`.");
 
-                SETTINGS.set_mpv_action_after_video_end(parameter).unwrap();
-
-                action.set_state(&parameter.to_variant());
-            })
+                    obj.set_mpv_property("loop-file", if parameter == 1 { "inf" } else { "no" });
+                    SETTINGS.set_mpv_action_after_video_end(parameter).unwrap();
+                    action.set_state(&parameter.to_variant());
+                }
+            ))
             .build();
 
         let action_hwdec = gio::ActionEntry::builder("hwdec")
@@ -227,7 +322,6 @@ impl MPVControlSidebar {
                     obj.set_mpv_property("hwdec", option);
 
                     SETTINGS.set_mpv_hwdec(parameter).unwrap();
-
                     action.set_state(&parameter.to_variant());
                 }
             ))
@@ -238,6 +332,10 @@ impl MPVControlSidebar {
 
         let imp = self.imp();
 
+        // Playback & seek
+        SETTINGS
+            .bind("mpv-playback-speed", &imp.playback_speed_adj.get(), "value")
+            .build();
         SETTINGS
             .bind(
                 "mpv-seek-backward-step",
@@ -252,8 +350,23 @@ impl MPVControlSidebar {
                 "value",
             )
             .build();
-        imp.buffer_switchrow
-            .set_active(SETTINGS.mpv_show_buffer_speed());
+
+        // Cache
+        SETTINGS
+            .bind(
+                "mpv-show-buffer-speed",
+                &imp.buffer_switchrow.get(),
+                "active",
+            )
+            .build();
+        SETTINGS
+            .bind("mpv-cache-size", &imp.cache_size_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind("mpv-cache-time", &imp.cache_time_adj.get(), "value")
+            .build();
+
+        // Subtitles
         imp.sub_font_button
             .set_font_desc(&gtk::pango::FontDescription::from_string(
                 &SETTINGS.mpv_subtitle_font(),
@@ -270,29 +383,6 @@ impl MPVControlSidebar {
             SETTINGS.mpv_subtitle_background_color(),
             gtk::gdk::RGBA::new(0.0, 0.0, 0.0, 0.0),
         ));
-        SETTINGS
-            .bind(
-                "mpv-show-buffer-speed",
-                &imp.buffer_switchrow.get(),
-                "active",
-            )
-            .build();
-        SETTINGS
-            .bind("mpv-cache-size", &imp.cache_size_adj.get(), "value")
-            .build();
-        SETTINGS
-            .bind("mpv-cache-time", &imp.cache_time_adj.get(), "value")
-            .build();
-        SETTINGS
-            .bind("mpv-deband", &imp.deband_switch.get(), "active")
-            .build();
-        SETTINGS
-            .bind(
-                "mpv-audio-channel",
-                &imp.audio_channel_combo.get(),
-                "selected",
-            )
-            .build();
         SETTINGS
             .bind("mpv-subtitle-bold", &imp.sub_bold_toggle.get(), "active")
             .build();
@@ -346,11 +436,308 @@ impl MPVControlSidebar {
             .build();
         SETTINGS
             .bind(
+                "mpv-subtitle-ass-override",
+                &imp.sub_ass_override_combo.get(),
+                "selected",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-subtitle-use-margins",
+                &imp.sub_use_margins_switchrow.get(),
+                "active",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-subtitle-ass-force-margins",
+                &imp.sub_ass_force_margins_switchrow.get(),
+                "active",
+            )
+            .build();
+        SETTINGS
+            .bind("mpv-subtitle-delay", &imp.sub_offset_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind("mpv-subtitle-speed", &imp.sub_speed_adj.get(), "value")
+            .build();
+
+        // Audio
+        SETTINGS
+            .bind("mpv-audio-delay", &imp.audio_offset_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-audio-channel",
+                &imp.audio_channel_combo.get(),
+                "selected",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-audio-pitch-correction",
+                &imp.audio_pitch_correction_switchrow.get(),
+                "active",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-audio-normalize-downmix",
+                &imp.audio_normalize_downmix_switchrow.get(),
+                "active",
+            )
+            .build();
+
+        // Video
+        SETTINGS
+            .bind("mpv-video-aspect", &imp.panscan_combo.get(), "selected")
+            .build();
+        SETTINGS
+            .bind("mpv-video-brightness", &imp.brightness_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind("mpv-video-contrast", &imp.contrast_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind("mpv-video-saturation", &imp.saturation_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind("mpv-video-hue", &imp.hue_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind("mpv-video-gamma", &imp.gamma_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind("mpv-deband", &imp.deband_switch.get(), "active")
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-deband-iterations",
+                &imp.deband_iterations_adj.get(),
+                "value",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-deband-threshold",
+                &imp.deband_threshold_adj.get(),
+                "value",
+            )
+            .build();
+        SETTINGS
+            .bind("mpv-deband-range", &imp.deband_range_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind("mpv-deband-grain", &imp.deband_grain_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-video-deinterlace",
+                &imp.video_deinterlace_switchrow.get(),
+                "active",
+            )
+            .build();
+        SETTINGS
+            .bind(
                 "mpv-video-scale",
                 &imp.video_upsacle_filter_combo.get(),
                 "selected",
             )
             .build();
+        SETTINGS
+            .bind(
+                "mpv-video-dscale",
+                &imp.video_downscale_filter_combo.get(),
+                "selected",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-video-cscale",
+                &imp.video_cscale_filter_combo.get(),
+                "selected",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-correct-downscaling",
+                &imp.correct_downscaling_switchrow.get(),
+                "active",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-sigmoid-upscaling",
+                &imp.sigmoid_upscaling_switchrow.get(),
+                "active",
+            )
+            .build();
+        SETTINGS
+            .bind("mpv-scale-antiring", &imp.scale_antiring_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind("mpv-video-sharpen", &imp.video_sharpen_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind("mpv-dither", &imp.dither_combo.get(), "selected")
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-temporal-dither",
+                &imp.temporal_dither_switchrow.get(),
+                "active",
+            )
+            .build();
+
+        // HDR & tone mapping
+        SETTINGS
+            .bind(
+                "mpv-tone-mapping",
+                &imp.tone_mapping_combo.get(),
+                "selected",
+            )
+            .build();
+        SETTINGS
+            .bind("mpv-target-peak", &imp.target_peak_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-hdr-compute-peak",
+                &imp.hdr_compute_peak_combo.get(),
+                "selected",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-hdr-contrast-recovery",
+                &imp.hdr_contrast_recovery_adj.get(),
+                "value",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-inverse-tone-mapping",
+                &imp.inverse_tone_mapping_switchrow.get(),
+                "active",
+            )
+            .build();
+
+        // Frame sync & interpolation
+        SETTINGS
+            .bind("mpv-video-sync", &imp.video_sync_combo.get(), "selected")
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-interpolation",
+                &imp.interpolation_combo.get(),
+                "selected",
+            )
+            .build();
+        SETTINGS
+            .bind("mpv-tscale", &imp.tscale_combo.get(), "selected")
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-interpolation-threshold",
+                &imp.interpolation_threshold_adj.get(),
+                "value",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-interpolation-preserve",
+                &imp.interpolation_preserve_switchrow.get(),
+                "active",
+            )
+            .build();
+        SETTINGS
+            .bind("mpv-motion-algo", &imp.motion_algo_combo.get(), "selected")
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-motion-visualize",
+                &imp.motion_visualize_combo.get(),
+                "selected",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-motion-bicubic",
+                &imp.motion_bicubic_switchrow.get(),
+                "active",
+            )
+            .build();
+        SETTINGS
+            .bind("mpv-motion-scale", &imp.motion_scale_adj.get(), "value")
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-motion-strength",
+                &imp.motion_strength_adj.get(),
+                "value",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-motion-trace-steps",
+                &imp.motion_trace_steps_adj.get(),
+                "value",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-motion-inpaint-threshold",
+                &imp.motion_inpaint_threshold_adj.get(),
+                "value",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-motion-quality-radius",
+                &imp.motion_quality_radius_adj.get(),
+                "value",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-motion-block-size-coarse",
+                &imp.motion_block_size_coarse_adj.get(),
+                "value",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-motion-block-size-fine",
+                &imp.motion_block_size_fine_adj.get(),
+                "value",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-motion-pyramid-levels",
+                &imp.motion_pyramid_levels_adj.get(),
+                "value",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-motion-search-radius-coarse",
+                &imp.motion_search_radius_coarse_adj.get(),
+                "value",
+            )
+            .build();
+        SETTINGS
+            .bind(
+                "mpv-motion-search-radius-fine",
+                &imp.motion_search_radius_fine_adj.get(),
+                "value",
+            )
+            .build();
+
+        imp.motion_expander
+            .set_expanded(imp.interpolation_combo.selected() == 2);
+        imp.motion_visualize_combo
+            .set_sensitive(imp.motion_algo_combo.selected() == 1);
     }
 
     pub fn set_mpv_property<V>(&self, property: &str, value: V)
@@ -359,6 +746,26 @@ impl MPVControlSidebar {
     {
         if let Some(player) = self.player() {
             player.set_property(property, value)
+        }
+    }
+
+    fn set_libplacebo_opt(&self, key: &str, value: Option<&str>) {
+        if let Some(player) = self.player() {
+            match value {
+                Some(val) => {
+                    let entry = format!("{key}={val}");
+                    player
+                        .mpv()
+                        .mpv
+                        .command("change-list", &["libplacebo-opts", "add", entry.as_str()]);
+                }
+                None => {
+                    player
+                        .mpv()
+                        .mpv
+                        .command("change-list", &["libplacebo-opts", "remove", key]);
+                }
+            }
         }
     }
 
@@ -403,7 +810,6 @@ impl MPVControlSidebar {
 
     #[template_callback]
     pub fn on_sub_position(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
-        // Default: 100
         self.set_mpv_property("sub-pos", spin.value());
     }
 
@@ -433,13 +839,6 @@ impl MPVControlSidebar {
     }
 
     #[template_callback]
-    pub fn on_buffer_speed(&self, _param: glib::ParamSpec, switch: adw::SwitchRow) {
-        SETTINGS
-            .set_mpv_show_buffer_speed(switch.is_active())
-            .unwrap();
-    }
-
-    #[template_callback]
     pub fn on_border_size(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
         self.set_mpv_property("sub-border-size", spin.value());
     }
@@ -465,12 +864,28 @@ impl MPVControlSidebar {
     }
 
     #[template_callback]
+    fn on_sub_ass_override(&self, _param: glib::ParamSpec, combo: adw::ComboRow) {
+        let mode = match_sub_ass_override(combo.selected() as i32);
+        self.set_mpv_property("sub-ass-override", mode);
+    }
+
+    #[template_callback]
+    fn on_sub_use_margins(&self, _param: glib::ParamSpec, switch: adw::SwitchRow) {
+        self.set_mpv_property("sub-use-margins", switch.is_active());
+    }
+
+    #[template_callback]
+    fn on_sub_ass_force_margins(&self, _param: glib::ParamSpec, switch: adw::SwitchRow) {
+        self.set_mpv_property("sub-ass-force-margins", switch.is_active());
+    }
+
+    #[template_callback]
     pub fn on_sub_font(&self, _param: glib::ParamSpec, button: gtk::FontDialogButton) {
-        let font_desc = button.font_desc().unwrap();
-        SETTINGS
-            .set_mpv_subtitle_font(font_desc.to_string())
-            .unwrap();
-        self.set_mpv_property("sub-font", font_desc.to_string());
+        if let Some(font_desc) = button.font_desc() {
+            let font = font_desc.to_string();
+            let _ = SETTINGS.set_mpv_subtitle_font(font.clone());
+            self.set_mpv_property("sub-font", font);
+        }
     }
 
     #[template_callback]
@@ -551,6 +966,9 @@ impl MPVControlSidebar {
         imp.sub_border_size_adj.set_value(3.0);
         imp.sub_shadow_offset_adj.set_value(0.0);
         imp.stretch_image_subs_to_screen_switchrow.set_active(false);
+        imp.sub_ass_override_combo.set_selected(0);
+        imp.sub_use_margins_switchrow.set_active(true);
+        imp.sub_ass_force_margins_switchrow.set_active(false);
 
         self.toast(gettext("Subtitle settings cleared."));
     }
@@ -572,7 +990,7 @@ impl MPVControlSidebar {
     fn on_sub_offset_clear(&self, _button: gtk::Button) {
         let imp = self.imp();
         imp.sub_offset_adj.set_value(0.0);
-        imp.sub_speed_adj.set_value(0.0);
+        imp.sub_speed_adj.set_value(1.0);
 
         self.toast(gettext("Subtitle offset settings cleared."));
     }
@@ -583,29 +1001,278 @@ impl MPVControlSidebar {
     }
 
     #[template_callback]
+    fn on_audio_pitch_correction(&self, _param: glib::ParamSpec, switch: adw::SwitchRow) {
+        self.set_mpv_property("audio-pitch-correction", switch.is_active());
+    }
+
+    #[template_callback]
+    fn on_audio_normalize_downmix(&self, _param: glib::ParamSpec, switch: adw::SwitchRow) {
+        self.set_mpv_property("audio-normalize-downmix", switch.is_active());
+    }
+
+    #[template_callback]
     fn on_deband_iterations_spinrow(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
         self.set_mpv_property("deband-iterations", spin.value() as i64);
     }
 
     #[template_callback]
     fn on_deband_threshold_spinrow(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
-        self.set_mpv_property("deband-threshold", spin.value() as i64);
+        self.set_mpv_property("deband-threshold", spin.value());
     }
 
     #[template_callback]
     fn on_deband_range_spinrow(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
-        self.set_mpv_property("deband-range", spin.value() as i64);
+        self.set_mpv_property("deband-range", spin.value());
     }
 
     #[template_callback]
     fn on_deband_grain_spinrow(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
-        self.set_mpv_property("deband-grain", spin.value() as i64);
+        self.set_mpv_property("deband-grain", spin.value());
     }
 
     #[template_callback]
     fn on_video_upscale(&self, _param: glib::ParamSpec, combo: adw::ComboRow) {
         let upscaler = match_video_upscale(combo.selected() as i32);
         self.set_mpv_property("scale", upscaler);
+    }
+
+    #[template_callback]
+    fn on_video_downscale(&self, _param: glib::ParamSpec, combo: adw::ComboRow) {
+        let downscaler = match_video_downscale(combo.selected() as i32);
+        self.set_mpv_property("dscale", downscaler);
+    }
+
+    #[template_callback]
+    fn on_video_cscale(&self, _param: glib::ParamSpec, combo: adw::ComboRow) {
+        let cscaler = match_video_cscale(combo.selected() as i32);
+        self.set_mpv_property("cscale", cscaler);
+    }
+
+    #[template_callback]
+    fn on_correct_downscaling(&self, _param: glib::ParamSpec, switch: adw::SwitchRow) {
+        self.set_mpv_property("correct-downscaling", switch.is_active());
+    }
+
+    #[template_callback]
+    fn on_sigmoid_upscaling(&self, _param: glib::ParamSpec, switch: adw::SwitchRow) {
+        self.set_mpv_property("sigmoid-upscaling", switch.is_active());
+    }
+
+    #[template_callback]
+    fn on_scale_antiring(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        self.set_mpv_property("scale-antiring", spin.value());
+    }
+
+    #[template_callback]
+    fn on_video_sharpen(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        self.set_mpv_property("sharpen", spin.value());
+    }
+
+    #[template_callback]
+    fn on_dither(&self, _param: glib::ParamSpec, combo: adw::ComboRow) {
+        let dither = match_dither(combo.selected() as i32);
+        self.set_mpv_property("dither", dither);
+    }
+
+    #[template_callback]
+    fn on_temporal_dither(&self, _param: glib::ParamSpec, switch: adw::SwitchRow) {
+        self.set_mpv_property("temporal-dither", switch.is_active());
+    }
+
+    #[template_callback]
+    fn on_video_scaling_clear(&self, _button: gtk::Button) {
+        let imp = self.imp();
+        imp.video_upsacle_filter_combo.set_selected(0);
+        imp.video_downscale_filter_combo.set_selected(0);
+        imp.video_cscale_filter_combo.set_selected(0);
+        imp.correct_downscaling_switchrow.set_active(true);
+        imp.sigmoid_upscaling_switchrow.set_active(true);
+        imp.scale_antiring_adj.set_value(0.0);
+        imp.video_sharpen_adj.set_value(0.0);
+        imp.dither_combo.set_selected(0);
+        imp.temporal_dither_switchrow.set_active(false);
+
+        self.toast(gettext("Scaling and dithering settings cleared."));
+    }
+
+    #[template_callback]
+    fn on_tone_mapping(&self, _param: glib::ParamSpec, combo: adw::ComboRow) {
+        let tm = match_tone_mapping(combo.selected() as i32);
+        self.set_mpv_property("tone-mapping", tm);
+    }
+
+    #[template_callback]
+    fn on_target_peak(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        let peak = match_target_peak(spin.value().round() as i32);
+        self.set_mpv_property("target-peak", peak);
+    }
+
+    #[template_callback]
+    fn on_hdr_compute_peak(&self, _param: glib::ParamSpec, combo: adw::ComboRow) {
+        let mode = match_hdr_compute_peak(combo.selected() as i32);
+        self.set_mpv_property("hdr-compute-peak", mode);
+    }
+
+    #[template_callback]
+    fn on_hdr_contrast_recovery(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        self.set_mpv_property("hdr-contrast-recovery", spin.value());
+    }
+
+    #[template_callback]
+    fn on_inverse_tone_mapping(&self, _param: glib::ParamSpec, switch: adw::SwitchRow) {
+        self.set_mpv_property("inverse-tone-mapping", switch.is_active());
+    }
+
+    #[template_callback]
+    fn on_hdr_clear(&self, _button: gtk::Button) {
+        let imp = self.imp();
+        imp.tone_mapping_combo.set_selected(0);
+        imp.target_peak_adj.set_value(0.0);
+        imp.hdr_compute_peak_combo.set_selected(0);
+        imp.hdr_contrast_recovery_adj.set_value(0.0);
+        imp.inverse_tone_mapping_switchrow.set_active(false);
+
+        self.toast(gettext("HDR tone-mapping settings cleared."));
+    }
+
+    #[template_callback]
+    fn on_video_sync(&self, _param: glib::ParamSpec, combo: adw::ComboRow) {
+        let sync = match_video_sync(combo.selected() as i32);
+        self.set_mpv_property("video-sync", sync);
+    }
+
+    #[template_callback]
+    fn on_interpolation(&self, _param: glib::ParamSpec, combo: adw::ComboRow) {
+        let selected = combo.selected() as i32;
+        self.imp().motion_expander.set_expanded(selected == 2);
+        let mode = match_interpolation(selected);
+        self.set_mpv_property("interpolation", mode);
+    }
+
+    #[template_callback]
+    fn on_tscale(&self, _param: glib::ParamSpec, combo: adw::ComboRow) {
+        let tscale = match_tscale(combo.selected() as i32);
+        self.set_mpv_property("tscale", tscale);
+    }
+
+    #[template_callback]
+    fn on_interpolation_threshold(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        self.set_mpv_property("interpolation-threshold", spin.value());
+    }
+
+    #[template_callback]
+    fn on_interpolation_preserve(&self, _param: glib::ParamSpec, switch: adw::SwitchRow) {
+        self.set_mpv_property("interpolation-preserve", switch.is_active());
+    }
+
+    #[template_callback]
+    fn on_motion_algo(&self, _param: glib::ParamSpec, combo: adw::ComboRow) {
+        let selected = combo.selected() as i32;
+        self.imp()
+            .motion_visualize_combo
+            .set_sensitive(selected == 1);
+        let algo = match_motion_algo(selected);
+        self.set_mpv_property("motion-algo", algo);
+    }
+
+    #[template_callback]
+    fn on_motion_visualize(&self, _param: glib::ParamSpec, combo: adw::ComboRow) {
+        let mode = match_motion_visualize(combo.selected() as i32);
+        self.set_mpv_property("motion-visualize", mode);
+    }
+
+    #[template_callback]
+    fn on_motion_bicubic(&self, _param: glib::ParamSpec, switch: adw::SwitchRow) {
+        self.set_libplacebo_opt("frame_interp_bicubic", switch.is_active().then_some("yes"));
+    }
+
+    #[template_callback]
+    fn on_motion_scale(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        self.set_mpv_property("motion-scale", spin.value());
+    }
+
+    #[template_callback]
+    fn on_motion_strength(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        self.set_mpv_property("motion-strength", spin.value());
+    }
+
+    #[template_callback]
+    fn on_motion_trace_steps(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        self.set_mpv_property("motion-trace-steps", spin.value().round() as i64);
+    }
+
+    #[template_callback]
+    fn on_motion_inpaint_threshold(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        self.set_mpv_property("motion-inpaint-threshold", spin.value());
+    }
+
+    #[template_callback]
+    fn on_motion_quality_radius(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        self.set_mpv_property("motion-quality-radius", spin.value());
+    }
+
+    #[template_callback]
+    fn on_motion_block_size_coarse(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        // mpv requires an even block side length in [2, 64].
+        let v = ((spin.value().round() as i64) / 2 * 2).clamp(2, 64);
+        self.set_mpv_property("motion-block-size-coarse", v);
+    }
+
+    #[template_callback]
+    fn on_motion_block_size_fine(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        self.set_mpv_property("motion-block-size-fine", spin.value().round() as i64);
+    }
+
+    #[template_callback]
+    fn on_motion_pyramid_levels(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        let levels = match_motion_pyramid_levels(spin.value().round() as i32);
+        self.set_mpv_property("motion-pyramid-levels", levels);
+    }
+
+    #[template_callback]
+    fn on_motion_search_radius_coarse(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        self.set_mpv_property("motion-search-radius-coarse", spin.value().round() as i64);
+    }
+
+    #[template_callback]
+    fn on_motion_search_radius_fine(&self, _param: glib::ParamSpec, spin: adw::SpinRow) {
+        self.set_mpv_property("motion-search-radius-fine", spin.value().round() as i64);
+    }
+
+    fn reset_motion_controls(&self) {
+        let imp = self.imp();
+        imp.motion_algo_combo.set_selected(0);
+        imp.motion_visualize_combo.set_selected(0);
+        imp.motion_bicubic_switchrow.set_active(false);
+        imp.motion_scale_adj.set_value(1.0);
+        imp.motion_strength_adj.set_value(0.0);
+        imp.motion_trace_steps_adj.set_value(3.0);
+        imp.motion_inpaint_threshold_adj.set_value(0.35);
+        imp.motion_quality_radius_adj.set_value(0.0625);
+        imp.motion_block_size_coarse_adj.set_value(8.0);
+        imp.motion_block_size_fine_adj.set_value(1.0);
+        imp.motion_pyramid_levels_adj.set_value(0.0);
+        imp.motion_search_radius_coarse_adj.set_value(4.0);
+        imp.motion_search_radius_fine_adj.set_value(1.0);
+    }
+
+    #[template_callback]
+    fn on_motion_clear(&self, _button: gtk::Button) {
+        self.reset_motion_controls();
+        self.toast(gettext("Motion estimation settings cleared."));
+    }
+
+    #[template_callback]
+    fn on_interpolation_clear(&self, _button: gtk::Button) {
+        let imp = self.imp();
+        imp.video_sync_combo.set_selected(0);
+        imp.interpolation_combo.set_selected(0);
+        imp.tscale_combo.set_selected(0);
+        imp.interpolation_threshold_adj.set_value(0.01);
+        imp.interpolation_preserve_switchrow.set_active(true);
+        self.reset_motion_controls();
+
+        self.toast(gettext("Frame sync and interpolation settings cleared."));
     }
 
     #[template_callback]
@@ -649,6 +1316,8 @@ impl MPVControlSidebar {
         let imp = self.imp();
         imp.audio_offset_adj.set_value(0.0);
         imp.audio_channel_combo.set_selected(1);
+        imp.audio_pitch_correction_switchrow.set_active(true);
+        imp.audio_normalize_downmix_switchrow.set_active(false);
     }
 }
 
