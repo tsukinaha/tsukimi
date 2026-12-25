@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: https://hosted.weblate.org/projects/tsukimi/main/\n"
-"POT-Creation-Date: 2026-12-04 04:25+0000\n"
+"POT-Creation-Date: 2026-12-25 09:36+0100\n"
 "PO-Revision-Date: 2026-07-23 19:01+0000\n"
 "Last-Translator: Oğuz Ersen <oguz@ersen.moe>\n"
 "Language-Team: Turkish <https://hosted.weblate.org/projects/tsukimi/main/tr/"
@@ -28,7 +28,6 @@ msgstr "Aşağıya sunucu bilgilerini girin."
 
 #: crates/tsukimi/resources/ui/account.ui:48
 #: crates/tsukimi/resources/ui/identify_dialog.ui:75
-#: crates/tsukimi/resources/ui/other.ui:73
 msgid "Name"
 msgstr "İsim"
 
@@ -172,7 +171,7 @@ msgid "Excessive thread counts may exhaust the system's connection pool"
 msgstr "Aşırı iş parçacığı sayısı sistem bağlantı havuzunu tüketebilir"
 
 #: crates/tsukimi/resources/ui/account_settings.ui:203
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:398
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:429
 msgid "Background"
 msgstr "Arka Plan"
 
@@ -276,7 +275,7 @@ msgid "GPU Context"
 msgstr "İçerikler"
 
 #: crates/tsukimi/resources/ui/account_settings.ui:408
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:501
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:532
 msgid "Auto"
 msgstr "Otomatik"
 
@@ -322,8 +321,8 @@ msgstr "Bir tanımlayıcı ekle"
 #: crates/tsukimi/src/ui/widgets/identify/search_page.rs:130
 #: crates/tsukimi/src/ui/widgets/image_dialog/search_page.rs:151
 #: crates/tsukimi/src/ui/widgets/metadata_dialog.rs:289
-#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:499
-#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:559
+#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:506
+#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:566
 msgid "Cancel"
 msgstr "İptal"
 
@@ -384,16 +383,6 @@ msgstr "Klasörü değiştir"
 msgid "Select new mpv config folder"
 msgstr "Yeni mpv yapılandırma klasörü seçin"
 
-#: crates/tsukimi/resources/ui/album_widget.ui:94
-#: crates/tsukimi/resources/ui/item.ui:193
-#: crates/tsukimi/resources/ui/mpv_menu_actions.ui:27
-#: crates/tsukimi/resources/ui/other.ui:95
-#: crates/tsukimi/resources/ui/player_toolbar.ui:116
-#: crates/tsukimi/src/ui/mpv/page.rs:392 crates/tsukimi/src/ui/mpv/page.rs:394
-#: crates/tsukimi/src/ui/widgets/item.rs:700
-msgid "Play"
-msgstr "Oynat"
-
 #: crates/tsukimi/resources/ui/danmaku_popover.ui:14
 #: crates/tsukimi/resources/ui/danmaku_popover.ui:23
 #: crates/tsukimi/resources/ui/mpvpage.ui:397
@@ -417,7 +406,7 @@ msgid "Danmaku Settings"
 msgstr "Gelişmiş Ayarlar"
 
 #: crates/tsukimi/resources/ui/danmaku_popover.ui:141
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:447
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:478
 msgid "Speed"
 msgstr "Hız"
 
@@ -516,7 +505,7 @@ msgid "px"
 msgstr ""
 
 #: crates/tsukimi/resources/ui/danmaku_popover.ui:243
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:326
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:325
 msgid "Shadow Offset"
 msgstr "Gölge Uzaklığı"
 
@@ -533,9 +522,9 @@ msgid "Search Danmaku"
 msgstr "Ara"
 
 #: crates/tsukimi/resources/ui/danmaku_search_dialog.ui:32
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:91
-#: crates/tsukimi/resources/ui/single_grid.ui:105
-#: crates/tsukimi/src/ui/widgets/item.rs:1142
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:106
+#: crates/tsukimi/resources/ui/single_grid.ui:110
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:454
 msgid "Title"
 msgstr "Başlık"
 
@@ -559,8 +548,8 @@ msgid "OVA"
 msgstr ""
 
 #: crates/tsukimi/resources/ui/danmaku_search_dialog.ui:45
-#: crates/tsukimi/resources/ui/other.ui:134
-#: crates/tsukimi/resources/ui/search.ui:54
+#: crates/tsukimi/resources/ui/search_bar.ui:71
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:1280
 msgid "Movie"
 msgstr "Film"
 
@@ -598,10 +587,10 @@ msgstr "Film"
 #: crates/tsukimi/resources/ui/danmaku_search_dialog.ui:70
 #: crates/tsukimi/resources/ui/identify_dialog.ui:95
 #: crates/tsukimi/resources/ui/image_info_card.ui:127
-#: crates/tsukimi/resources/ui/search.ui:23
+#: crates/tsukimi/resources/ui/search.ui:4
+#: crates/tsukimi/resources/ui/search_bar.ui:23
 #: crates/tsukimi/resources/ui/window.ui:21
-#: crates/tsukimi/resources/ui/window.ui:261
-#: crates/tsukimi/src/ui/widgets/window.rs:365
+#: crates/tsukimi/src/ui/widgets/window.rs:435
 msgid "Search"
 msgstr "Ara"
 
@@ -615,10 +604,28 @@ msgstr "Bölüm"
 msgid "Disc"
 msgstr "Disk"
 
+#: crates/tsukimi/resources/ui/episode_panel.ui:71
+#, fuzzy
+#| msgid "Select an episode"
+msgid "Search episodes..."
+msgstr "Bölüm seçin"
+
+#: crates/tsukimi/resources/ui/episode_panel.ui:117
+#: crates/tsukimi/resources/ui/liked.ui:69
+#: crates/tsukimi/resources/ui/single_grid.ui:169
+msgid "Nothing Here"
+msgstr "Burada Hiçbir Şey Yok"
+
+#: crates/tsukimi/resources/ui/episode_panel.ui:126
+#, fuzzy
+#| msgid "Filters"
+msgid "Reset Filters"
+msgstr "Filtreler"
+
 #: crates/tsukimi/resources/ui/filter.ui:6
 #: crates/tsukimi/resources/ui/filter.ui:21
-#: crates/tsukimi/resources/ui/search.ui:31
-#: crates/tsukimi/resources/ui/single_grid.ui:47
+#: crates/tsukimi/resources/ui/search_bar.ui:46
+#: crates/tsukimi/resources/ui/single_grid.ui:52
 msgid "Filter Panel"
 msgstr "Filtre Paneli"
 
@@ -648,16 +655,14 @@ msgid "Continue Play"
 msgstr "Oynatmaya Devam Et"
 
 #: crates/tsukimi/resources/ui/filter.ui:78
-#: crates/tsukimi/resources/ui/item.ui:497
-#: crates/tsukimi/resources/ui/other.ui:174
-#: crates/tsukimi/src/ui/widgets/list.rs:135
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:1592
+#: crates/tsukimi/src/ui/widgets/list.rs:136
 msgid "Genres"
 msgstr "Türler"
 
 #: crates/tsukimi/resources/ui/filter.ui:85
-#: crates/tsukimi/resources/ui/item.ui:502
-#: crates/tsukimi/resources/ui/other.ui:169
-#: crates/tsukimi/src/ui/widgets/list.rs:134
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:1589
+#: crates/tsukimi/src/ui/widgets/list.rs:135
 msgid "Tags"
 msgstr "Etiketler"
 
@@ -670,8 +675,7 @@ msgid "Official Ratings"
 msgstr "Resmi Değerlendirmeler"
 
 #: crates/tsukimi/resources/ui/filter.ui:106
-#: crates/tsukimi/resources/ui/item.ui:492
-#: crates/tsukimi/resources/ui/other.ui:164
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:1583
 msgid "Studios"
 msgstr "Stüdyolar"
 
@@ -700,28 +704,25 @@ msgid "Clear"
 msgstr "Temizle"
 
 #: crates/tsukimi/resources/ui/filter.ui:179
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:231
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:248
 #: crates/tsukimi/src/ui/widgets/metadata_dialog.rs:284
 msgid "Apply"
 msgstr "Uygula"
 
-#: crates/tsukimi/resources/ui/home.ui:16
+#: crates/tsukimi/resources/ui/home.ui:19
 msgid "Library"
 msgstr "Kitaplık"
 
-#. if merged, next up will contain resume items, so change title to continue watching
-#: crates/tsukimi/resources/ui/home.ui:21
-#: crates/tsukimi/resources/ui/item.ui:312
-#: crates/tsukimi/src/ui/widgets/home.rs:248
-#: crates/tsukimi/src/ui/widgets/home.rs:326
-msgid "Continue Watching"
-msgstr "İzlemeye Devam Et"
-
-#: crates/tsukimi/resources/ui/home.ui:29
-#: crates/tsukimi/src/ui/widgets/home.rs:250
-#: crates/tsukimi/src/ui/widgets/home.rs:336
+#: crates/tsukimi/resources/ui/home.ui:24
+#: crates/tsukimi/src/ui/widgets/home.rs:362
+#: crates/tsukimi/src/ui/widgets/home.rs:425
 msgid "Next Up"
 msgstr "Sıradaki"
+
+#: crates/tsukimi/resources/ui/hortu_scrolled.ui:34
+#: crates/tsukimi/resources/ui/server_action_row.ui:34
+msgid "Drag to reorder"
+msgstr "Yeniden sıralamak için sürükleyin"
 
 #: crates/tsukimi/resources/ui/identify_dialog.ui:6
 #: crates/tsukimi/resources/ui/identify_dialog.ui:14
@@ -740,14 +741,13 @@ msgstr ""
 "kriterleri kaldırın."
 
 #: crates/tsukimi/resources/ui/identify_dialog.ui:61
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:81
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:96
 msgid "Path"
 msgstr "Yol"
 
 #: crates/tsukimi/resources/ui/identify_dialog.ui:62
 #: crates/tsukimi/resources/ui/image_dialog_search_page.ui:54
-#: crates/tsukimi/resources/ui/item.ui:108
-#: crates/tsukimi/resources/ui/item.ui:156
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:347
 msgid "Loading..."
 msgstr "Yükleniyor..."
 
@@ -796,7 +796,7 @@ msgid "Pick Image"
 msgstr "Görsel Seç"
 
 #: crates/tsukimi/resources/ui/image_drop_row.ui:113
-#: crates/tsukimi/resources/ui/images_dialog.ui:69
+#: crates/tsukimi/resources/ui/images_dialog.ui:78
 msgid "Images"
 msgstr "Görseller"
 
@@ -814,14 +814,14 @@ msgstr "Görseli Görüntüle"
 
 #: crates/tsukimi/resources/ui/image_info_card.ui:109
 #: crates/tsukimi/resources/ui/image_info_card.ui:133
-#: crates/tsukimi/resources/ui/server_action_row.ui:30
+#: crates/tsukimi/resources/ui/server_action_row.ui:90
 msgid "Edit"
 msgstr "Düzenle"
 
 #: crates/tsukimi/resources/ui/image_info_card.ui:139
 #: crates/tsukimi/resources/ui/pop-menu.ui:93
-#: crates/tsukimi/resources/ui/server_action_row.ui:52
-#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:500
+#: crates/tsukimi/resources/ui/server_action_row.ui:101
+#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:507
 msgid "Delete"
 msgstr "Sil"
 
@@ -833,68 +833,20 @@ msgstr "Sil"
 msgid "Edit Images"
 msgstr "Görselleri Düzenle"
 
-#: crates/tsukimi/resources/ui/images_dialog.ui:59
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:70
+#: crates/tsukimi/resources/ui/images_dialog.ui:66
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:79
 msgid "Not Available"
 msgstr "Kullanılamıyor"
 
-#: crates/tsukimi/resources/ui/images_dialog.ui:60
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:71
+#: crates/tsukimi/resources/ui/images_dialog.ui:67
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:80
 msgid "This page is READ-ONLY, because you have no permission to modify it."
 msgstr ""
 "Değişiklik yapma izniniz olmadığı için bu sayfa SALT OKUNUR durumdadır."
 
-#: crates/tsukimi/resources/ui/images_dialog.ui:157
+#: crates/tsukimi/resources/ui/images_dialog.ui:166
 msgid "BackDrops"
 msgstr "Arka Planlar"
-
-#: crates/tsukimi/resources/ui/item.ui:232
-msgid "Video: "
-msgstr "Video: "
-
-#: crates/tsukimi/resources/ui/item.ui:252
-msgid "Subtitle: "
-msgstr "Altyazı: "
-
-#: crates/tsukimi/resources/ui/item.ui:326
-msgid "View this season"
-msgstr "Bu sezonu görüntüle"
-
-#: crates/tsukimi/resources/ui/item.ui:435
-#: crates/tsukimi/resources/ui/liked.ui:69
-#: crates/tsukimi/resources/ui/single_grid.ui:164
-msgid "Nothing Here"
-msgstr "Burada Hiçbir Şey Yok"
-
-#: crates/tsukimi/resources/ui/item.ui:461
-msgid "Included In"
-msgstr "Dahil Olduğu Yerler"
-
-#: crates/tsukimi/resources/ui/item.ui:466
-msgid "Additional Parts"
-msgstr "Ek Parçalar"
-
-#: crates/tsukimi/resources/ui/item.ui:471
-msgid "Seasons"
-msgstr "Sezonlar"
-
-#: crates/tsukimi/resources/ui/item.ui:476
-#: crates/tsukimi/resources/ui/other.ui:158
-msgid "Actors"
-msgstr "Oyuncular"
-
-#: crates/tsukimi/resources/ui/item.ui:482
-msgid "Recommend"
-msgstr "Önerilenler"
-
-#: crates/tsukimi/resources/ui/item.ui:487
-#: crates/tsukimi/resources/ui/other.ui:179
-msgid "Links"
-msgstr "Bağlantılar"
-
-#: crates/tsukimi/resources/ui/item.ui:520
-msgid "MediaInfo"
-msgstr "Medya Bilgisi"
 
 #: crates/tsukimi/resources/ui/item_actions.ui:40
 #: crates/tsukimi/resources/ui/pop-menu.ui:29
@@ -913,6 +865,14 @@ msgstr "İzlenmedi Olarak İşaretle"
 #: crates/tsukimi/resources/ui/song_widget.ui:156
 msgid "Edit Metadata"
 msgstr "Üst Verileri Düzenle"
+
+#: crates/tsukimi/resources/ui/item_playback_selectors.ui:31
+msgid "Video: "
+msgstr "Video: "
+
+#: crates/tsukimi/resources/ui/item_playback_selectors.ui:53
+msgid "Subtitle: "
+msgstr "Altyazı: "
 
 #: crates/tsukimi/resources/ui/liked.ui:70
 msgid "Your favorite items will be placed here"
@@ -943,48 +903,48 @@ msgstr "Tam Ekran"
 msgid "Exit Fullscreen"
 msgstr "Tam Ekrandan Çık"
 
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:82
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:97
 msgid "No data."
 msgstr "Veri yok."
 
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:96
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:111
 msgid "Sort Title"
 msgstr "Sıralama Başlığı"
 
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:101
-#: crates/tsukimi/resources/ui/single_grid.ui:107
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:116
+#: crates/tsukimi/resources/ui/single_grid.ui:112
 msgid "Date Created"
 msgstr "Oluşturulma Tarihi"
 
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:107
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:122
 msgid "Pick Date"
 msgstr "Tarih Seç"
 
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:127
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:142
 msgid "Pick Time"
 msgstr "Saat Seç"
 
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:180
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:197
 msgid "Overview"
 msgstr "Özet"
 
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:197
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:214
 msgid "External Ids"
 msgstr "Harici Kimlikler"
 
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:203
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:220
 msgid "TheMovieDb Id"
 msgstr "TheMovieDb Kimliği"
 
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:208
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:225
 msgid "TheTVDb Id"
 msgstr "TheTVDb Kimliği"
 
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:213
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:230
 msgid "IMDb Id"
 msgstr "IMDb Kimliği"
 
-#: crates/tsukimi/resources/ui/metadata_dialog.ui:221
+#: crates/tsukimi/resources/ui/metadata_dialog.ui:238
 msgid "Lock The Item"
 msgstr "Öğeyi Kilitle"
 
@@ -1002,7 +962,7 @@ msgid "Upcoming"
 msgstr "Yaklaşan"
 
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:5
-#: crates/tsukimi/resources/ui/window.ui:451
+#: crates/tsukimi/resources/ui/window.ui:628
 msgid "Advanced Settings"
 msgstr "Gelişmiş Ayarlar"
 
@@ -1020,7 +980,7 @@ msgstr "Geriye Atla"
 
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:43
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:63
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:115
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:114
 msgid "Unit: Seconds"
 msgstr "Birim: Saniye"
 
@@ -1028,56 +988,56 @@ msgstr "Birim: Saniye"
 msgid "Seek Forward"
 msgstr "İleriye Atla"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:93
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:92
 msgid "Show Buffer Speed"
 msgstr "Arabellek Hızını Göster"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:98
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:97
 msgid "Cache Size"
 msgstr "Önbellek Boyutu"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:99
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:98
 msgid "Unit: MB"
 msgstr "Birim: MB"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:114
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:113
 msgid "Cache Time"
 msgstr "Önbellek Süresi"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:132
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:131
 #: crates/tsukimi/resources/ui/mpvpage.ui:373
 msgid "Subtitle"
 msgstr "Altyazı"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:135
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:134
 msgid "Subtitle Composing"
 msgstr "Altyazı Oluşturma (Composing)"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:206
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:205
 msgid "Position"
 msgstr "Konum"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:226
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:225
 msgid "Subtitle Text Size"
 msgstr "Altyazı Metin Boyutu"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:227
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:226
 msgid "This option only takes effect for srt subtitles"
 msgstr "Bu seçenek yalnızca srt altyazıları için geçerlidir"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:247
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:246
 msgid "Subtitle Text Scale"
 msgstr "Altyazı Metin Ölçeği"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:248
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:247
 msgid "This affects ASS subtitles as well"
 msgstr "Bu, ASS altyazılarını da etkiler"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:269
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:268
 msgid "Subtitle Text Font"
 msgstr "Altyazı Metin Tipi"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:271
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:270
 msgid ""
 "Specify font to use for subtitles that do not themselves specify a "
 "particular font"
@@ -1085,182 +1045,599 @@ msgstr ""
 "Belirli bir yazı tipi belirtmeyen altyazılar için kullanılacak yazı tipini "
 "belirleyin"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:296
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:295
 msgid "Border Style"
 msgstr "Kenarlık Biçimi"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:301
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:300
 msgid "Outline and shadow"
 msgstr "Dış çizgi ve gölge"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:302
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:301
 msgid "Opaque box"
 msgstr "Opak kutu"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:303
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:302
 msgid "Background box"
 msgstr "Arka plan kutusu"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:311
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:310
 msgid "Border Size"
 msgstr "Kenarlık Boyutu"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:342
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:341
 msgid "Stretch Image Subtitles to Screen"
 msgstr "Görsel Altyazıları Ekrana Sığdır"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:349
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:346
+msgid "ASS Style Override"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:347
+msgid "Control whether user style overrides should be applied."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:364
+msgid "Render in Black Bars"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:365
+msgid ""
+"Enables placing toptitles and subtitles in black borders when they are "
+"available, if the subtitles are in a plain text format (or ASS if --sub-ass-"
+"override is set high enough)."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:371
+msgid "Render ASS in Black Bars"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:372
+msgid ""
+"Enables placing toptitles and subtitles in black borders when they are "
+"available, if the subtitles are in the ASS format."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:380
 msgid "Subtitle Color"
 msgstr "Altyazı Rengi"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:362
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:393
 msgid "Text"
 msgstr "Metin"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:380
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:411
 msgid "Border"
 msgstr "Kenarlık"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:418
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:449
 msgid "Subtitle Offset"
 msgstr "Altyazı Gecikmesi"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:431
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:462
 msgid "Offset"
 msgstr "Gecikme (Offset)"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:432
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:481
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:463
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:512
 msgid "Unit: ms"
 msgstr "Birim: ms"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:467
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:498
 #: crates/tsukimi/resources/ui/mpvpage.ui:361
-#: crates/tsukimi/resources/ui/search.ui:78
+#: crates/tsukimi/resources/ui/search_bar.ui:95
 msgid "Audio"
 msgstr "Ses"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:480
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:511
 msgid "Audio Offset"
 msgstr "Ses Gecikmesi"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:496
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:527
 msgid "Audio Channel"
 msgstr "Ses Kanalı"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:502
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:533
 msgid "Auto (Safety)"
 msgstr "Otomatik (Güvenli)"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:503
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:534
 msgid "Mono"
 msgstr "Mono"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:504
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:535
 msgid "Dual Channel"
 msgstr "Çift Kanal"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:505
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:536
 msgid "Dual Channel (Invert)"
 msgstr "Çift Kanal (Ters)"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:515
-#: crates/tsukimi/resources/ui/other.ui:152
-#: crates/tsukimi/resources/ui/search.ui:84
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:544
+msgid "Audio Pitch Correction"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:545
+msgid ""
+"If this is enabled (default), playing with a speed different from normal "
+"automatically inserts the scaletempo2 audio filter."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:551
+msgid "Normalize Downmix"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:552
+msgid ""
+"Enable/disable normalization if surround audio is downmixed to stereo "
+"(default: no). If this is disabled, downmix can cause clipping. If it's "
+"enabled, the output might be too quiet."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:560
+#: crates/tsukimi/resources/ui/search_bar.ui:101
 msgid "Video"
 msgstr "Video"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:518
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:563
 msgid "Video Aspect"
 msgstr "Video En Boy Oranı"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:523
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:568
 msgid "Fit"
 msgstr "Sığdır"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:524
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:569
 msgid "Crop"
 msgstr "Kırp"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:532
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:577
 msgid "Video color grading"
 msgstr "Video renk derecelendirme"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:545
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:590
 msgid "Brightness"
 msgstr "Parlaklık"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:560
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:605
 msgid "Contrast"
 msgstr "Kontrast"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:575
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:620
 msgid "Saturation"
 msgstr "Doygunluk"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:590
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:635
 msgid "Hue"
 msgstr "Ton"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:605
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:650
 msgid "Gamma"
 msgstr "Gama"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:622
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:667
 msgid "Video Deband"
 msgstr "Video Deband (Bantlanma Giderme)"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:645
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:690
 msgid "Deband Iterations"
 msgstr "Deband Yinelemeleri"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:660
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:705
 msgid "Deband Threshold"
 msgstr "Deband Eşiği"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:675
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:720
 msgid "Deband Range"
 msgstr "Deband Aralığı"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:690
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:735
 msgid "Deband Grain"
 msgstr "Deband Greni"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:708
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:753
 msgid "Video Deinterlace"
 msgstr "Titreşim Giderme (Deinterlace)"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:713
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:758
+msgid "Scaling/Dithering"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:771
 msgid "Video Upscale"
 msgstr "Video Yükseltme (Upscale)"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:736
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:772
+msgid "The filter function to use when upscaling video."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:793
+#, fuzzy
+#| msgid "Video Upscale"
+msgid "Video Downscale"
+msgstr "Video Yükseltme (Upscale)"
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:794
+msgid "Like --scale, but apply these filters on downscaling instead."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:813
+msgid "Chroma Scaler"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:814
+msgid ""
+"As --scale, but for interpolating chroma information. If the image is not "
+"subsampled, this option is ignored entirely. If this option is unset, the "
+"filter implied by --scale will be applied."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:819
+msgid "Auto (same as scale)"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:834
+msgid "Correct Downscaling"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:835
+msgid ""
+"When using convolution based filters, extend the filter size when "
+"downscaling. Increases quality, but reduces performance while downscaling. "
+"Enabled by default."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:841
+#, fuzzy
+#| msgid "Video Upscale"
+msgid "Sigmoid Upscaling"
+msgstr "Video Yükseltme (Upscale)"
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:842
+msgid ""
+"When upscaling, use a sigmoidal color transform to avoid emphasizing ringing "
+"artifacts. Enabled by default."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:848
+#, fuzzy
+#| msgid "String"
+msgid "Scale Antiring"
+msgstr "Dize (String)"
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:849
+msgid ""
+"Set the antiringing strength. This option tries to eliminate ringing, but "
+"can introduce other artifacts in the process. The value must be a floating-"
+"point number between 0.0 and 1.0."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:865
+msgid "Sharpen"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:866
+msgid ""
+"If set to a value other than 0, enable an unsharp masking filter. Positive "
+"values will sharpen the image (but add more ringing and aliasing). Negative "
+"values will blur the image. (Only for --vo=gpu)"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:882
+#, fuzzy
+#| msgid "String"
+msgid "Dithering"
+msgstr "Dize (String)"
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:883
+msgid ""
+"Select dithering algorithm (default: fruit). (Normally, the --dither-depth "
+"option controls whether dithering is enabled.)"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:899
+msgid "Temporal Dithering"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:900
+msgid ""
+"Enable temporal dithering. (Only active if dithering is enabled in general.) "
+"This changes between 8 different dithering patterns on each frame by "
+"changing the orientation of the tiled dithering matrix."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:908
+msgid "HDR/Tone Mapping"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:921
+msgid "Tone Mapping"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:922
+msgid ""
+"Specifies the algorithm used for tone-mapping images onto the target "
+"display. This is relevant for both HDR->SDR conversion as well as gamut "
+"reduction."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:946
+msgid "Target Peak"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:947
+msgid ""
+"Specifies the measured peak brightness of the output display, in cd/m^2 (AKA "
+"nits). (0 = auto)"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:962
+msgid "HDR Compute Peak"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:963
+msgid ""
+"Compute the HDR peak and frame average brightness per-frame instead of "
+"relying on tagged metadata. The special value auto (default) will enable HDR "
+"peak computation automatically if compute shaders and SSBOs are supported."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:978
+msgid "HDR Contrast Recovery"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:979
+msgid ""
+"Enables the HDR contrast recovery algorithm, which is designed to enhance "
+"contrast of HDR video after tone mapping. The strength (default: 0.0) "
+"indicates the degree of contrast recovery, with 0.0 being completely "
+"disabled and 1.0 being 100% strength. (Only for vo=gpu-next)"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:995
+msgid "Inverse Tone Mapping"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:996
+msgid ""
+"If set, allows inverse tone mapping (expanding dynamic range). Can be used "
+"for upscaling SDR content to HDR, or for making HDR content brighter. Not "
+"supported by all tone mapping curves. Use with caution. (--vo=gpu-next only)"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1006
+msgid "Frame Sync/Interpolation"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1019
+#, fuzzy
+#| msgid "Video: "
+msgid "Video Sync"
+msgstr "Video: "
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1020
+msgid "How the player synchronizes audio and video."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1041
+#, fuzzy
+#| msgid "Saturation"
+msgid "Interpolation"
+msgstr "Doygunluk"
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1042
+msgid ""
+"Reduce stuttering caused by mismatches in the video fps and display refresh "
+"rate (also known as judder). Requires setting --video-sync to one of the "
+"display- modes, or it will be silently disabled. With motion, the missing "
+"frames are interpolated along the motion estimated between two video frames "
+"instead. (--vo=gpu-next only)"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1057
+msgid "Temporal Scaler"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1058
+msgid ""
+"The filter used for interpolating the temporal axis (frames). This is only "
+"used if --interpolation is enabled. The default is oversample."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1081
+#, fuzzy
+#| msgid "Deband Threshold"
+msgid "Interpolation Threshold"
+msgstr "Deband Eşiği"
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1082
+msgid ""
+"Threshold below which frame ratio interpolation gets disabled (default: "
+"0.01). This is calculated as abs(disphz/vfps - 1) < threshold. Set this to "
+"-1 to disable this logic."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1098
+msgid "Preserve Interpolation"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1099
+msgid ""
+"Preserve the previous frames' interpolated results even when renderer "
+"parameters are changed - with the exception of options related to cropping "
+"and video placement, which always invalidate the cache. Defaults to on. "
+"(Only affects --vo=gpu-next)"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1105
+msgid "Motion Estimation"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1106
+msgid "--interpolation=motion (--vo=gpu-next only)"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1119
+msgid "Motion Algorithm"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1120
+msgid "The algorithm used by --interpolation=motion (default: gather)."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1134
+msgid "Motion Visualization"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1135
+msgid "What --motion-algo=visualize shows (default: flow)."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1150
+msgid "Bicubic Motion Sampling"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1151
+msgid ""
+"If true, sample the frames along the main motion vector with a sharper "
+"bicubic filter instead of bilinear interpolation. Improves output sharpness "
+"and accuracy, at the cost of performance."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1157
+msgid "Motion Scale"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1158
+msgid ""
+"Scale of the resolution the motion is estimated at (default: 1). Lower "
+"values are faster and less accurate."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1174
+msgid "Motion Strength"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1175
+msgid ""
+"How readily the estimated motion is trusted (default: 0). Where the quality "
+"of the estimation is too low for this value, the frames are blended instead. "
+"1 always interpolates along the motion, -1 always blends."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1191
+msgid "Motion Trace Steps"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1192
+msgid ""
+"How many steps the gather algorithm follows the motion vectors from one "
+"position to the next (default: 3). This finds fast moving small objects and "
+"costs performance. 0 disables it, odd numbers are recommended."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1207
+#, fuzzy
+#| msgid "Deband Threshold"
+msgid "Motion Inpaint Threshold"
+msgstr "Deband Eşiği"
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1208
+msgid ""
+"Motion vectors whose quality is below this value are blended with those of "
+"higher quality around them (default: 0.35). 0 disables this."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1224
+msgid "Motion Quality Radius"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1225
+msgid ""
+"Radius over which the quality of the motion estimation is averaged, as a "
+"fraction of the video height (default: 0.0625). 0 disables the averaging, 1 "
+"reduces it to a single quality for the whole picture."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1241
+msgid "Coarse Block Size"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1242
+msgid ""
+"Side length in pixels of the blocks that the motion search of --"
+"interpolation=motion works on (default: 8). Has to be even. Smaller blocks "
+"follow finer detail and are slower."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1257
+msgid "Fine Block Size"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1258
+msgid ""
+"Side length in pixels of the squares that the motion vectors are refined to "
+"after the search (default: 1). The size that is used may be coarser, and is "
+"never above --motion-block-size-coarse."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1273
+msgid "Motion Pyramid Levels"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1274
+msgid ""
+"Number of resolutions the motion is searched at, each half the size of the "
+"one before, starting with the full one (default: auto). auto derives it from "
+"the size of the video and --motion-block-size-coarse. (0 = auto)"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1289
+msgid "Coarse Search Radius"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1290
+msgid ""
+"Search radius of the motion search in pixels, at the smallest resolution "
+"(default: 4)."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1305
+msgid "Fine Search Radius"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1306
+msgid ""
+"Search radius of the motion search in pixels, at all resolutions other than "
+"the smallest (default: 1). With a single resolution only the fine radius is "
+"used."
+msgstr ""
+
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1325
 msgid "Action after video ends"
 msgstr "Video bittikten sonraki eylem"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:739
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1328
 msgid "Play Next"
 msgstr "Sıradakini Oynat"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:752
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1341
 msgid "Loop Playback"
 msgstr "Oynatmayı Döngüye Al"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:766
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1355
 msgid "Stop"
 msgstr "Durdur"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:782
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1371
 msgid "Hardware decoding"
 msgstr "Donanımsal kod çözme"
 
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:786
-msgid "no (default)"
+#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1388
+#, fuzzy
+#| msgid "no (default)"
+msgid "auto-safe (default)"
 msgstr "hayır (varsayılan)"
-
-#: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:830
-msgid "Not all settings will be saved"
-msgstr "Tüm ayarlar kaydedilmeyecek"
 
 #: crates/tsukimi/resources/ui/mpv_menu.ui:11
 msgid "_Next"
@@ -1280,8 +1657,8 @@ msgstr "Önceki bölüm"
 
 #: crates/tsukimi/resources/ui/mpv_menu.ui:35
 #: crates/tsukimi/resources/ui/mpvpage.ui:181
-#: crates/tsukimi/resources/ui/window.ui:400
-#: crates/tsukimi/resources/ui/window.ui:422
+#: crates/tsukimi/resources/ui/window.ui:577
+#: crates/tsukimi/resources/ui/window.ui:599
 msgid "Playlist"
 msgstr "Oynatma Listesi"
 
@@ -1304,6 +1681,14 @@ msgstr "_Klavye kısayolları"
 #: crates/tsukimi/resources/ui/mpvpage.ui:257
 msgid "Backward"
 msgstr "Geri"
+
+#: crates/tsukimi/resources/ui/mpv_menu_actions.ui:27
+#: crates/tsukimi/resources/ui/player_toolbar.ui:116
+#: crates/tsukimi/src/ui/mpv/page.rs:413 crates/tsukimi/src/ui/mpv/page.rs:415
+#: crates/tsukimi/src/ui/widgets/item/hero.rs:367
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:1034
+msgid "Play"
+msgstr "Oynat"
 
 #: crates/tsukimi/resources/ui/mpv_menu_actions.ui:42
 #: crates/tsukimi/resources/ui/mpvpage.ui:300
@@ -1495,28 +1880,13 @@ msgid "Media info (MPV)"
 msgstr "Medya bilgisi (MPV)"
 
 #: crates/tsukimi/resources/ui/mpvpage.ui:281
-#: crates/tsukimi/src/ui/mpv/page.rs:397 crates/tsukimi/src/ui/mpv/page.rs:399
+#: crates/tsukimi/src/ui/mpv/page.rs:418 crates/tsukimi/src/ui/mpv/page.rs:420
 msgid "Pause"
 msgstr "Duraklat"
 
 #: crates/tsukimi/resources/ui/mpvpage.ui:385
 msgid "Adjust Volume"
 msgstr "Ses Seviyesini Ayarla"
-
-#: crates/tsukimi/resources/ui/other.ui:113
-#: crates/tsukimi/src/ui/widgets/tu_overview_item.rs:239
-msgid "No Inscriptions"
-msgstr "Yazı Yok"
-
-#: crates/tsukimi/resources/ui/other.ui:140
-#: crates/tsukimi/resources/ui/search.ui:48
-msgid "Series"
-msgstr "Dizi"
-
-#: crates/tsukimi/resources/ui/other.ui:146
-#: crates/tsukimi/resources/ui/search.ui:90
-msgid "Episode"
-msgstr "Bölüm"
 
 #: crates/tsukimi/resources/ui/player_toolbar.ui:104
 msgid "Previous"
@@ -1543,9 +1913,9 @@ msgid "Unlike"
 msgstr "Beğenmekten Vazgeç"
 
 #: crates/tsukimi/resources/ui/pop-menu.ui:63
-#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:554
-#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:555
-#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:560
+#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:561
+#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:562
+#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:567
 msgid "Remove Identification"
 msgstr "Tanımlamayı Kaldır"
 
@@ -1571,129 +1941,140 @@ msgid "Replace All Images"
 msgstr "Tüm Görselleri Değiştir"
 
 #: crates/tsukimi/resources/ui/refresh_dialog.ui:49
-#: crates/tsukimi/resources/ui/server_action_row.ui:41
 msgid "Refresh"
 msgstr "Yenile"
 
-#: crates/tsukimi/resources/ui/search.ui:60
-#: crates/tsukimi/src/ui/widgets/list.rs:133
-msgid "BoxSet"
-msgstr "Koleksiyon"
-
-#: crates/tsukimi/resources/ui/search.ui:66
-msgid "Person"
-msgstr "Kişi"
-
-#: crates/tsukimi/resources/ui/search.ui:72
-msgid "Music Album"
-msgstr "Müzik Albümü"
-
-#: crates/tsukimi/resources/ui/search.ui:166
+#: crates/tsukimi/resources/ui/search.ui:50
 msgid "Nothing Here or No type selected"
 msgstr "Burada Hiçbir Şey Yok veya Tür Seçilmedi"
 
-#: crates/tsukimi/resources/ui/search.ui:167
+#: crates/tsukimi/resources/ui/search.ui:51
 msgid "Maybe you should try using different search terms"
 msgstr "Belki farklı arama terimleri kullanmayı denemelisiniz"
 
-#: crates/tsukimi/resources/ui/server_action_row.ui:23
-msgid "Drag to reorder"
-msgstr "Yeniden sıralamak için sürükleyin"
+#: crates/tsukimi/resources/ui/search_bar.ui:54
+#, fuzzy
+#| msgid "Search"
+msgid "Search Types"
+msgstr "Ara"
 
-#: crates/tsukimi/resources/ui/server_panel.ui:47
+#: crates/tsukimi/resources/ui/search_bar.ui:65
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:1287
+msgid "Series"
+msgstr "Dizi"
+
+#: crates/tsukimi/resources/ui/search_bar.ui:77
+#: crates/tsukimi/src/ui/widgets/list.rs:134
+msgid "BoxSet"
+msgstr "Koleksiyon"
+
+#: crates/tsukimi/resources/ui/search_bar.ui:83
+msgid "Person"
+msgstr "Kişi"
+
+#: crates/tsukimi/resources/ui/search_bar.ui:89
+msgid "Music Album"
+msgstr "Müzik Albümü"
+
+#: crates/tsukimi/resources/ui/search_bar.ui:107
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:1294
+msgid "Episode"
+msgstr "Bölüm"
+
+#: crates/tsukimi/resources/ui/server_panel.ui:50
 msgid "Restart Server"
 msgstr "Sunucuyu Yeniden Başlat"
 
-#: crates/tsukimi/resources/ui/server_panel.ui:58
+#: crates/tsukimi/resources/ui/server_panel.ui:61
 msgid "Shutdown Server"
 msgstr "Sunucuyu Kapat"
 
-#: crates/tsukimi/resources/ui/server_panel.ui:78
+#: crates/tsukimi/resources/ui/server_panel.ui:81
 msgid "System Logs"
 msgstr "Sistem Günlükleri"
 
-#: crates/tsukimi/resources/ui/server_panel.ui:83
+#: crates/tsukimi/resources/ui/server_panel.ui:86
 msgid "Activity Logs"
 msgstr "Etkinlik Günlükleri"
 
-#: crates/tsukimi/resources/ui/server_panel.ui:103
+#: crates/tsukimi/resources/ui/server_panel.ui:106
 msgid "Tasks"
 msgstr "Görevler"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:32
+#: crates/tsukimi/resources/ui/single_grid.ui:37
 msgid "Change Poster"
 msgstr "Afişi Değiştir"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:38
+#: crates/tsukimi/resources/ui/single_grid.ui:43
 msgid "View"
 msgstr "Görünüm"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:65
+#: crates/tsukimi/resources/ui/single_grid.ui:70
 msgid "Grid View"
 msgstr "Izgara Görünümü"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:72
+#: crates/tsukimi/resources/ui/single_grid.ui:77
 msgid "List View"
 msgstr "Liste Görünümü"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:84
+#: crates/tsukimi/resources/ui/single_grid.ui:89
 msgid "Ascending"
 msgstr "Artan"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:91
+#: crates/tsukimi/resources/ui/single_grid.ui:96
 msgid "Descending"
 msgstr "Azalan"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:101
+#: crates/tsukimi/resources/ui/single_grid.ui:106
 msgid "Sort By"
 msgstr "Göre Sırala"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:106
-#: crates/tsukimi/src/ui/widgets/item.rs:1146
+#: crates/tsukimi/resources/ui/single_grid.ui:111
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:459
 msgid "Bitrate"
 msgstr "Bit Hızı"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:108
+#: crates/tsukimi/resources/ui/single_grid.ui:113
 msgid "Imdb Rate"
 msgstr "IMDb Puanı"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:109
+#: crates/tsukimi/resources/ui/single_grid.ui:114
 msgid "Critic Rating"
 msgstr "Eleştirmen Puanı"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:110
+#: crates/tsukimi/resources/ui/single_grid.ui:115
 msgid "Premiere Date"
 msgstr "Prömiyer Tarihi"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:111
+#: crates/tsukimi/resources/ui/single_grid.ui:116
 msgid "Offical Rating"
 msgstr "Resmi Değerlendirme"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:112
+#: crates/tsukimi/resources/ui/single_grid.ui:117
 msgid "Production Year"
 msgstr "Yapım Yılı"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:113
+#: crates/tsukimi/resources/ui/single_grid.ui:118
 msgid "Date Played"
 msgstr "Oynatılma Tarihi"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:114
+#: crates/tsukimi/resources/ui/single_grid.ui:119
 msgid "Runtime"
 msgstr "Süre"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:115
+#: crates/tsukimi/resources/ui/single_grid.ui:120
 msgid "Updated At"
 msgstr "Güncellenme Tarihi"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:179
+#: crates/tsukimi/resources/ui/single_grid.ui:186
 msgid "Poster"
 msgstr "Afiş"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:183
+#: crates/tsukimi/resources/ui/single_grid.ui:190
 msgid "Backdrop"
 msgstr "Arka Plan"
 
-#: crates/tsukimi/resources/ui/single_grid.ui:187
+#: crates/tsukimi/resources/ui/single_grid.ui:194
 msgid "Banner"
 msgstr "Afiş/Pankart"
 
@@ -1718,6 +2099,7 @@ msgstr "Oturumu kapat"
 
 #: crates/tsukimi/resources/ui/window.ui:25
 #: crates/tsukimi/resources/ui/window.ui:54
+#: crates/tsukimi/resources/ui/window.ui:342
 msgid "Preferences"
 msgstr "Tercihler"
 
@@ -1730,34 +2112,42 @@ msgstr "Hakkında"
 msgid "Add server"
 msgstr "Sunucu ekle"
 
-#: crates/tsukimi/resources/ui/window.ui:163
-msgid "No Server"
-msgstr "Sunucu Yok"
+#: crates/tsukimi/resources/ui/window.ui:239
+msgid "Welcome to Tsukimi"
+msgstr ""
 
-#: crates/tsukimi/resources/ui/window.ui:166
-msgid "Add Server"
-msgstr "Sunucu Ekle"
+#: crates/tsukimi/resources/ui/window.ui:249
+msgid "Choose a server type to connect and start watching."
+msgstr ""
 
-#: crates/tsukimi/resources/ui/window.ui:205
+#: crates/tsukimi/resources/ui/window.ui:271
+msgid "Connect to an Emby media server"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/window.ui:303
+msgid "Connect to a Jellyfin media server"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/window.ui:414
 msgid "Log Out"
 msgstr "Çıkış Yap"
 
-#: crates/tsukimi/resources/ui/window.ui:246
+#: crates/tsukimi/resources/ui/window.ui:463
 msgid "Contents"
 msgstr "İçerikler"
 
-#: crates/tsukimi/resources/ui/window.ui:249
-#: crates/tsukimi/src/ui/widgets/window.rs:341
+#: crates/tsukimi/resources/ui/window.ui:466
+#: crates/tsukimi/src/ui/widgets/window.rs:367
 msgid "Home"
 msgstr "Ana Sayfa"
 
-#: crates/tsukimi/resources/ui/window.ui:255
-#: crates/tsukimi/src/ui/widgets/list.rs:136
-#: crates/tsukimi/src/ui/widgets/window.rs:353
+#: crates/tsukimi/resources/ui/window.ui:472
+#: crates/tsukimi/src/ui/widgets/list.rs:137
+#: crates/tsukimi/src/ui/widgets/window.rs:382
 msgid "Liked"
 msgstr "Beğenilenler"
 
-#: crates/tsukimi/resources/ui/window.ui:269
+#: crates/tsukimi/resources/ui/window.ui:480
 msgid "Servers"
 msgstr "Sunucular"
 
@@ -1769,23 +2159,47 @@ msgstr "Zaman Aşımı Hatası, İnternet bağlantınızı kontrol edin"
 msgid "Connection Error, Check your internet connection"
 msgstr "Bağlantı Hatası, İnternet bağlantınızı kontrol edin"
 
-#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:531
+#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:946
 msgid "Video filter settings cleared."
 msgstr "Video filtresi ayarları temizlendi."
 
-#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:555
+#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:973
 msgid "Subtitle settings cleared."
 msgstr "Altyazı ayarları temizlendi."
 
-#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:568
+#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:986
 msgid "Subtitle color settings cleared."
 msgstr "Altyazı renk ayarları temizlendi."
 
-#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:577
+#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:995
 msgid "Subtitle offset settings cleared."
 msgstr "Altyazı gecikme (offset) ayarları temizlendi."
 
-#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:619
+#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:1095
+#, fuzzy
+#| msgid "Video filter settings cleared."
+msgid "Scaling and dithering settings cleared."
+msgstr "Video filtresi ayarları temizlendi."
+
+#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:1135
+#, fuzzy
+#| msgid "Deband settings cleared."
+msgid "HDR tone-mapping settings cleared."
+msgstr "Bantlanma giderme (deband) ayarları temizlendi."
+
+#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:1262
+#, fuzzy
+#| msgid "Deband settings cleared."
+msgid "Motion estimation settings cleared."
+msgstr "Bantlanma giderme (deband) ayarları temizlendi."
+
+#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:1275
+#, fuzzy
+#| msgid "Video filter settings cleared."
+msgid "Frame sync and interpolation settings cleared."
+msgstr "Video filtresi ayarları temizlendi."
+
+#: crates/tsukimi/src/ui/mpv/control_sidebar.rs:1286
 msgid "Deband settings cleared."
 msgstr "Bantlanma giderme (deband) ayarları temizlendi."
 
@@ -1867,29 +2281,29 @@ msgstr "Başka video bulunamadı"
 msgid "Failed to load episodes"
 msgstr "Görsel yüklenemedi"
 
-#: crates/tsukimi/src/ui/mpv/page.rs:762
+#: crates/tsukimi/src/ui/mpv/page.rs:789
 msgid "Initializing..."
 msgstr ""
 
-#: crates/tsukimi/src/ui/mpv/page.rs:800 crates/tsukimi/src/ui/mpv/page.rs:866
+#: crates/tsukimi/src/ui/mpv/page.rs:827 crates/tsukimi/src/ui/mpv/page.rs:895
 #, fuzzy
 #| msgid "No video source found"
 msgid "No media source found"
 msgstr "Video kaynağı bulunamadı"
 
-#: crates/tsukimi/src/ui/mpv/page.rs:945
+#: crates/tsukimi/src/ui/mpv/page.rs:974
 msgid "Skip Intro"
 msgstr "Girişi Atla"
 
-#: crates/tsukimi/src/ui/mpv/page.rs:946
+#: crates/tsukimi/src/ui/mpv/page.rs:975
 msgid "Skip Outro"
 msgstr "Kapanışı Atla"
 
-#: crates/tsukimi/src/ui/mpv/page.rs:1093
+#: crates/tsukimi/src/ui/mpv/page.rs:1122
 msgid "No more video found"
 msgstr "Başka video bulunamadı"
 
-#: crates/tsukimi/src/ui/mpv/page.rs:1203
+#: crates/tsukimi/src/ui/mpv/page.rs:1232
 msgid ""
 "MPV has been shutdown, Application will exit.\n"
 "Tsukimi can't restart MPV."
@@ -1908,32 +2322,32 @@ msgstr ""
 msgid "Success"
 msgstr "Başarılı"
 
-#: crates/tsukimi/src/ui/provider/tu_item.rs:648
+#: crates/tsukimi/src/ui/provider/tu_item.rs:643
 msgid "No next up video found"
 msgstr "Sıradaki video bulunamadı"
 
-#: crates/tsukimi/src/ui/provider/tu_item.rs:677
+#: crates/tsukimi/src/ui/provider/tu_item.rs:672
 #: crates/tsukimi/src/ui/widgets/tu_overview_item.rs:276
 msgid "Present"
 msgstr "Mevcut"
 
-#: crates/tsukimi/src/ui/provider/tu_item.rs:685
-#: crates/tsukimi/src/ui/provider/tu_item.rs:703
-#: crates/tsukimi/src/ui/provider/tu_item.rs:726
-#: crates/tsukimi/src/ui/provider/tu_item.rs:749
-#: crates/tsukimi/src/ui/provider/tu_item.rs:752
+#: crates/tsukimi/src/ui/provider/tu_item.rs:680
+#: crates/tsukimi/src/ui/provider/tu_item.rs:698
+#: crates/tsukimi/src/ui/provider/tu_item.rs:721
+#: crates/tsukimi/src/ui/provider/tu_item.rs:744
+#: crates/tsukimi/src/ui/provider/tu_item.rs:747
 msgid "Unknown"
 msgstr "Bilinmeyen"
 
-#: crates/tsukimi/src/ui/widgets/account_add.rs:145
+#: crates/tsukimi/src/ui/widgets/account_add.rs:151
 msgid "Fields must be filled in"
 msgstr "Alanlar doldurulmalıdır"
 
-#: crates/tsukimi/src/ui/widgets/account_add.rs:195
+#: crates/tsukimi/src/ui/widgets/account_add.rs:201
 msgid "Server edited successfully"
 msgstr "Sunucu başarıyla düzenlendi"
 
-#: crates/tsukimi/src/ui/widgets/account_add.rs:200
+#: crates/tsukimi/src/ui/widgets/account_add.rs:206
 msgid "Server added successfully"
 msgstr "Sunucu başarıyla eklendi"
 
@@ -1973,7 +2387,7 @@ msgstr "Tanımlayıcı boş olamaz!"
 msgid "Invalid regex"
 msgstr "Geçersiz düzenli ifade (regex)"
 
-#: crates/tsukimi/src/ui/widgets/home.rs:418
+#: crates/tsukimi/src/ui/widgets/home.rs:635
 msgid "Latest"
 msgstr "En Son"
 
@@ -1984,7 +2398,7 @@ msgstr "Dizin yolu alınamadı"
 #: crates/tsukimi/src/ui/widgets/identify/search_page.rs:127
 #: crates/tsukimi/src/ui/widgets/image_dialog/search_page.rs:148
 #: crates/tsukimi/src/ui/widgets/metadata_dialog.rs:286
-#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:495
+#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:502
 msgid "Are you sure you wish to continue?"
 msgstr "Devam etmek istediğinize emin misiniz?"
 
@@ -2039,92 +2453,108 @@ msgstr "Görsel yüklenirken hata oluştu"
 msgid "Replace Image"
 msgstr "Görseli Değiştir"
 
-#: crates/tsukimi/src/ui/widgets/item.rs:358
-msgid "No episode selected"
-msgstr "Bölüm seçilmedi"
-
-#: crates/tsukimi/src/ui/widgets/item.rs:359
-msgid "Select an episode"
-msgstr "Bölüm seçin"
-
-#: crates/tsukimi/src/ui/widgets/item.rs:696
-#: crates/tsukimi/src/ui/widgets/list.rs:132
-msgid "Resume"
-msgstr "Devam Et"
-
-#: crates/tsukimi/src/ui/widgets/item.rs:1048
+#: crates/tsukimi/src/ui/widgets/item/hero.rs:417
 msgid "Finishes at {time}"
 msgstr ""
 
-#: crates/tsukimi/src/ui/widgets/item.rs:1136
-msgid "Codec"
-msgstr "Kodek"
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:711
+msgid "No episode selected"
+msgstr "Bölüm seçilmedi"
 
-#: crates/tsukimi/src/ui/widgets/item.rs:1139
-msgid "Language"
-msgstr "Dil"
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:712
+msgid "Select an episode"
+msgstr "Bölüm seçin"
 
-#: crates/tsukimi/src/ui/widgets/item.rs:1151
-msgid "BitDepth"
-msgstr "Bit Derinliği"
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:1030
+#: crates/tsukimi/src/ui/widgets/list.rs:133
+msgid "Resume"
+msgstr "Devam Et"
 
-#: crates/tsukimi/src/ui/widgets/item.rs:1155
-msgid "SampleRate"
-msgstr "Örnekleme Hızı"
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:1098
+msgid "Songs"
+msgstr "Şarkılar"
 
-#: crates/tsukimi/src/ui/widgets/item.rs:1159
-msgid "Height"
-msgstr "Yükseklik"
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:1137
+msgid "More From"
+msgstr "Sanatçının Diğer Eserleri"
 
-#: crates/tsukimi/src/ui/widgets/item.rs:1162
-msgid "Width"
-msgstr "Genişlik"
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:1574
+msgid "Actors"
+msgstr "Oyuncular"
 
-#: crates/tsukimi/src/ui/widgets/item.rs:1165
-msgid "ColorSpace"
-msgstr "Renk Uzayı"
-
-#: crates/tsukimi/src/ui/widgets/item.rs:1169
-msgid "DisplayTitle"
-msgstr "Görüntüleme Başlığı"
-
-#: crates/tsukimi/src/ui/widgets/item.rs:1173
-msgid "Channel"
-msgstr "Kanal"
-
-#: crates/tsukimi/src/ui/widgets/item.rs:1177
-msgid "ChannelLayout"
-msgstr "Kanal Düzeni"
-
-#: crates/tsukimi/src/ui/widgets/item.rs:1182
-msgid "AverageFrameRate"
-msgstr "Ortalama Kare Hızı"
-
-#: crates/tsukimi/src/ui/widgets/item.rs:1186
-msgid "PixelFormat"
-msgstr "Piksel Formatı"
-
-#: crates/tsukimi/src/ui/widgets/item.rs:1295
+#: crates/tsukimi/src/ui/widgets/item/mod.rs:1684
 msgid "No video source found"
 msgstr "Video kaynağı bulunamadı"
 
-#: crates/tsukimi/src/ui/widgets/item.rs:1368
-msgid "Season not found. Is this a continue watching list?"
-msgstr "Sezon bulunamadı. Bu bir izlemeye devam et listesi mi?"
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:226
+msgid "Links"
+msgstr "Bağlantılar"
 
-#: crates/tsukimi/src/ui/widgets/liked.rs:155
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:359
+msgid "MediaInfo"
+msgstr "Medya Bilgisi"
+
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:448
+msgid "Codec"
+msgstr "Kodek"
+
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:451
+msgid "Language"
+msgstr "Dil"
+
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:464
+msgid "BitDepth"
+msgstr "Bit Derinliği"
+
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:469
+msgid "SampleRate"
+msgstr "Örnekleme Hızı"
+
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:474
+msgid "Height"
+msgstr "Yükseklik"
+
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:477
+msgid "Width"
+msgstr "Genişlik"
+
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:480
+msgid "ColorSpace"
+msgstr "Renk Uzayı"
+
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:485
+msgid "DisplayTitle"
+msgstr "Görüntüleme Başlığı"
+
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:490
+msgid "Channel"
+msgstr "Kanal"
+
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:495
+msgid "ChannelLayout"
+msgstr "Kanal Düzeni"
+
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:502
+msgid "AverageFrameRate"
+msgstr "Ortalama Kare Hızı"
+
+#: crates/tsukimi/src/ui/widgets/item/sections.rs:507
+msgid "PixelFormat"
+msgstr "Piksel Formatı"
+
+#: crates/tsukimi/src/ui/widgets/liked.rs:154
 msgid "Favourite"
 msgstr "Favori"
 
-#: crates/tsukimi/src/ui/widgets/list.rs:124
+#: crates/tsukimi/src/ui/widgets/list.rs:125
 msgid "Channels"
 msgstr "Kanallar"
 
-#: crates/tsukimi/src/ui/widgets/list.rs:131
+#: crates/tsukimi/src/ui/widgets/list.rs:132
 msgid "All"
 msgstr "Tümü"
 
-#: crates/tsukimi/src/ui/widgets/list.rs:137
+#: crates/tsukimi/src/ui/widgets/list.rs:138
 msgid "Folder"
 msgstr "Klasör"
 
@@ -2132,76 +2562,64 @@ msgstr "Klasör"
 msgid "Special"
 msgstr "Özel Bölüm"
 
-#: crates/tsukimi/src/ui/widgets/music_album.rs:241
-msgid "Songs"
-msgstr "Şarkılar"
-
-#: crates/tsukimi/src/ui/widgets/music_album.rs:343
-msgid "More From"
-msgstr "Sanatçının Diğer Eserleri"
-
 #: crates/tsukimi/src/ui/widgets/refresh_dialog.rs:94
-#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:278
+#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:285
 msgid "Scanning..."
 msgstr "Taranıyor..."
 
-#: crates/tsukimi/src/ui/widgets/search.rs:198
-msgid "No overview"
-msgstr "Özet yok"
-
-#: crates/tsukimi/src/ui/widgets/server_action_row.rs:128
+#: crates/tsukimi/src/ui/widgets/server_action_row.rs:196
 msgid "Edit Server"
 msgstr "Sunucuyu Düzenle"
 
-#: crates/tsukimi/src/ui/widgets/server_panel.rs:119
+#: crates/tsukimi/src/ui/widgets/server_panel.rs:118
 msgid "Shut down server"
 msgstr "Sunucuyu kapat"
 
-#: crates/tsukimi/src/ui/widgets/server_panel.rs:120
+#: crates/tsukimi/src/ui/widgets/server_panel.rs:119
 msgid "Are you sure you want to shut down the server?"
 msgstr "Sunucuyu kapatmak istediğinize emin misiniz?"
 
-#: crates/tsukimi/src/ui/widgets/server_panel.rs:151
+#: crates/tsukimi/src/ui/widgets/server_panel.rs:150
 msgid "Restart server"
 msgstr "Sunucuyu yeniden başlat"
 
-#: crates/tsukimi/src/ui/widgets/server_panel.rs:152
+#: crates/tsukimi/src/ui/widgets/server_panel.rs:151
 msgid "Are you sure you want to restart the server?"
 msgstr "Sunucuyu yeniden başlatmak istediğinize emin misiniz?"
 
-#: crates/tsukimi/src/ui/widgets/server_panel.rs:155
+#: crates/tsukimi/src/ui/widgets/server_panel.rs:154
 msgid "Revert"
 msgstr "Geri Al"
 
-#: crates/tsukimi/src/ui/widgets/server_panel.rs:156
+#: crates/tsukimi/src/ui/widgets/server_panel.rs:155
 msgid "Confirm"
 msgstr "Onayla"
 
-#: crates/tsukimi/src/ui/widgets/server_panel.rs:192
+#: crates/tsukimi/src/ui/widgets/server_panel.rs:191
 msgid "Server is shutting down"
 msgstr "Sunucu kapatılıyor"
 
-#: crates/tsukimi/src/ui/widgets/server_panel.rs:204
+#: crates/tsukimi/src/ui/widgets/server_panel.rs:203
 msgid "Server is restarting"
 msgstr "Sunucu yeniden başlatılıyor"
 
-#: crates/tsukimi/src/ui/widgets/server_panel.rs:291
+#: crates/tsukimi/src/ui/widgets/server_panel.rs:290
 msgid "Last execute: "
 msgstr "Son çalıştırma: "
 
-#: crates/tsukimi/src/ui/widgets/server_panel.rs:296
+#: crates/tsukimi/src/ui/widgets/server_panel.rs:295
 msgid "Duration: "
 msgstr "Süre: "
 
-#: crates/tsukimi/src/ui/widgets/server_panel.rs:301
+#: crates/tsukimi/src/ui/widgets/server_panel.rs:300
 msgid "Result: "
 msgstr "Sonuç: "
 
-#: crates/tsukimi/src/ui/widgets/server_panel.rs:347
+#: crates/tsukimi/src/ui/widgets/server_panel.rs:346
 msgid "Task started"
 msgstr "Görev başlatıldı"
 
-#: crates/tsukimi/src/ui/widgets/single_grid.rs:486
+#: crates/tsukimi/src/ui/widgets/single_grid.rs:492
 msgid "Items"
 msgstr "Öğeler"
 
@@ -2213,11 +2631,11 @@ msgstr "Favorilerden çıkar"
 msgid "Add to favorites"
 msgstr "Favorilere ekle"
 
-#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:489
+#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:496
 msgid "Delete Item"
 msgstr "Öğeyi Sil"
 
-#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:493
+#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:500
 msgid ""
 "Deleting this item will delete it from both the file system and your media "
 "library.\n"
@@ -2227,33 +2645,70 @@ msgstr ""
 "silecektir.\n"
 "Aşağıdaki dosya ve klasörler silinecek:"
 
-#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:522
-#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:582
+#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:529
+#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:589
 #, fuzzy
 #| msgid "Image deleted"
 msgid "Item deleted"
 msgstr "Görsel silindi"
 
-#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:556
+#: crates/tsukimi/src/ui/widgets/tu_item/action.rs:563
 msgid "Are you sure you wish to reset all metadata?"
 msgstr "Tüm üst verileri (metadata) sıfırlamak istediğinize emin misiniz?"
 
-#: crates/tsukimi/src/ui/widgets/window.rs:852
+#: crates/tsukimi/src/ui/widgets/tu_overview_item.rs:239
+msgid "No Inscriptions"
+msgstr "Yazı Yok"
+
+#: crates/tsukimi/src/ui/widgets/window.rs:895
 msgid "Server Panel"
 msgstr "Sunucu Paneli"
 
-#: crates/tsukimi/src/ui/widgets/window.rs:1024
+#: crates/tsukimi/src/ui/widgets/window.rs:1064
 msgid "Fatal Error"
 msgstr "Kritik Hata"
 
-#: crates/tsukimi/src/ui/widgets/window.rs:1027
+#: crates/tsukimi/src/ui/widgets/window.rs:1067
 msgid "Copy Error & Close"
 msgstr "Hatayı Kopyala ve Kapat"
 
 #. TRANSLATORS: 'Name <email@domain.com>' or 'Name https://website.example'
-#: crates/tsukimi/src/ui/widgets/window.rs:1056
+#: crates/tsukimi/src/ui/widgets/window.rs:1096
 msgid "translator-credits"
 msgstr "Çevirmen Katkıları"
+
+#~ msgid "Continue Watching"
+#~ msgstr "İzlemeye Devam Et"
+
+#~ msgid "View this season"
+#~ msgstr "Bu sezonu görüntüle"
+
+#~ msgid "Included In"
+#~ msgstr "Dahil Olduğu Yerler"
+
+#~ msgid "Additional Parts"
+#~ msgstr "Ek Parçalar"
+
+#~ msgid "Seasons"
+#~ msgstr "Sezonlar"
+
+#~ msgid "Recommend"
+#~ msgstr "Önerilenler"
+
+#~ msgid "Not all settings will be saved"
+#~ msgstr "Tüm ayarlar kaydedilmeyecek"
+
+#~ msgid "No Server"
+#~ msgstr "Sunucu Yok"
+
+#~ msgid "Add Server"
+#~ msgstr "Sunucu Ekle"
+
+#~ msgid "Season not found. Is this a continue watching list?"
+#~ msgstr "Sezon bulunamadı. Bu bir izlemeye devam et listesi mi?"
+
+#~ msgid "No overview"
+#~ msgstr "Özet yok"
 
 #~ msgid "Failed to realize GLArea"
 #~ msgstr "GLArea oluşturulamadı"
