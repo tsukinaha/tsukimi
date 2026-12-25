@@ -52,24 +52,24 @@
     <file compressed="true">style.css</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/window.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/search.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">ui/search_bar.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/item.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">ui/item_playback_selectors.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/liked.ui</file>
-    <file compressed="true" preprocess="xml-stripblanks">ui/episoderow.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/home.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/list.ui</file>
-    <file compressed="true" preprocess="xml-stripblanks">ui/other.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/account.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/listitem.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/pop-menu.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/right_menu_info.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/dropdown.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/account_settings.ui</file>
-    <file compressed="true" preprocess="xml-stripblanks">ui/album_widget.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/song_widget.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/disc_box.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/player_toolbar.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/mpvpage.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/hortu_scrolled.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">ui/resume_carousel.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/horbu_scrolled.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/metadata_dialog.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/item_actions.ui</file>
@@ -83,6 +83,7 @@
     <file compressed="true" preprocess="xml-stripblanks">ui/identify_dialog_search_page.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/server_panel.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/picture_loader.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">ui/spinner_revealer.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/tuview_scrolled.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/single_grid.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/action_row.ui</file>
@@ -91,7 +92,6 @@
     <file compressed="true" preprocess="xml-stripblanks">ui/mpv_menu_actions.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/mpv_shortcuts_window.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/tu_overview_item.ui</file>
-    <file compressed="true" preprocess="xml-stripblanks">ui/item_carousel.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/mpv_control_sidebar.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/server_action_row.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/image_drop_row.ui</file>
@@ -105,7 +105,9 @@
     <file compressed="true" preprocess="xml-stripblanks">ui/filter_label.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/filter_search_page.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/volume_bar.ui</file>
-    <file compressed="true" preprocess="xml-stripblanks">ui/episode_switcher.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">ui/episode_panel.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">ui/episode_wedge_card.ui</file>
+    <file compressed="true" preprocess="xml-stripblanks">ui/season_popover_item.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/danmaku_popover.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/danmaku_scale_row.ui</file>
     <file compressed="true" preprocess="xml-stripblanks">ui/danmaku_search_dialog.ui</file>

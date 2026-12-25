@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application" xmlns="https://specifications.freedesktop.org/metainfo/1.0">
+  <id>moe.tsuna.tsukimi</id>
+  <name>Tsukimi</name>
+  <summary>A simple third-party Jellyfin client</summary>
+  <summary xml:lang="zh_CN">一个简单的第三方 Jellyfin 客户端</summary>
+  <summary xml:lang="zh_TW">一個簡單的第三方 Jellyfin 客戶端</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="moe.tsuna">
+    <name>Inaha</name>
+  </developer>
+  <requires>
+    <internet>always</internet>
+  </requires>
+  <description>
+    <p>Tsukimi is a simple third-party Jellyfin client written in GTK4-RS, using MPV for video playback and GStreamer for music playback.</p>
+  </description>
+  <releases>
+    <release version="@VERSION@" date="@RELEASE_DATE@" />
+  </releases>
+</component>

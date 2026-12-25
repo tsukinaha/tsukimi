@@ -279,6 +279,17 @@ impl HoverScale {
     pub fn set_underlay(&self, f: impl Fn(&gtk::Snapshot) + 'static) {
         self.imp().underlay.replace(Some(Box::new(f)));
     }
+
+    pub fn reset_hover(&self) {
+        let imp = self.imp();
+        imp.pointer_inside.set(false);
+        if let Some(animation) = imp.animation.get() {
+            animation.set_value_from(0.0);
+            animation.set_value_to(0.0);
+            animation.reset();
+        }
+        self.queue_draw();
+    }
 }
 
 impl Default for HoverScale {

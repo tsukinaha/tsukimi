@@ -18,7 +18,10 @@ mod imp {
     use gtk::{
         CompositeTemplate,
         glib,
-        prelude::WidgetExt,
+        prelude::{
+            StaticTypeExt,
+            WidgetExt,
+        },
         subclass::prelude::*,
     };
 
@@ -29,16 +32,31 @@ mod imp {
                 control_sidebar::MPVControlSidebar,
                 page::MPVPage,
             },
-            provider::tu_object::TuObject,
+            provider::{
+                account_item::AccountItem,
+                tu_object::TuObject,
+            },
             widgets::{
+                hero_transition::HeroStage,
                 media_viewer::MediaViewer,
                 player_toolbar::PlayerToolbarBox,
+                reorder_box::ReorderBox,
+                search_bar::HeaderSearchBar,
+                spinner_revealer::SpinnerRevealer,
                 tu_overview_item::imp::ViewGroup,
                 utils::TuItemBuildExt,
             },
         },
         utils::spawn,
     };
+
+    pub struct AccountStore(pub gtk::gio::ListStore);
+
+    impl Default for AccountStore {
+        fn default() -> Self {
+            Self(gtk::gio::ListStore::new::<AccountItem>())
+        }
+    }
 
     // Object holding the state
     #[derive(CompositeTemplate, Default)]
@@ -53,17 +71,19 @@ mod imp {
         #[template_child]
         pub backgroundstack: TemplateChild<gtk::Stack>,
         #[template_child]
-        pub popbutton: TemplateChild<gtk::Button>,
-        #[template_child]
         pub split_view: TemplateChild<adw::OverlaySplitView>,
         #[template_child]
         pub navipage: TemplateChild<adw::NavigationPage>,
+        #[template_child]
+        pub nav_toolbar_view: TemplateChild<adw::ToolbarView>,
+        #[template_child]
+        pub nav_header_bar: TemplateChild<adw::HeaderBar>,
         #[template_child]
         pub toast: TemplateChild<adw::ToastOverlay>,
         #[template_child]
         pub rootpic: TemplateChild<gtk::Picture>,
         #[template_child]
-        pub serversbox: TemplateChild<gtk::ListBox>,
+        pub serversbox: TemplateChild<ReorderBox>,
         #[template_child]
         pub login_stack: TemplateChild<gtk::Stack>,
         #[template_child]
@@ -71,7 +91,7 @@ mod imp {
         #[template_child]
         pub player_toolbar_box: TemplateChild<PlayerToolbarBox>,
         #[template_child]
-        pub progressbar: TemplateChild<gtk::ProgressBar>,
+        pub spinner_revealer: TemplateChild<SpinnerRevealer>,
         #[template_child]
         pub mpvpage: TemplateChild<gtk::StackPage>,
         #[template_child]
@@ -80,10 +100,13 @@ mod imp {
         pub media_viewer: TemplateChild<MediaViewer>,
         #[template_child]
         pub servers_section: TemplateChild<adw::SidebarSection>,
+        pub accounts_store: AccountStore,
         pub selection: gtk::SingleSelection,
 
         #[template_child]
         pub main_toolbar_view: TemplateChild<adw::ToolbarView>,
+        #[template_child]
+        pub hero_stage: TemplateChild<HeroStage>,
         #[template_child]
         pub mainpage: TemplateChild<adw::NavigationPage>,
         #[template_child]
@@ -93,7 +116,7 @@ mod imp {
         #[template_child]
         pub likedpage: TemplateChild<adw::Bin>,
         #[template_child]
-        pub searchpage: TemplateChild<adw::Bin>,
+        pub header_search_bar: TemplateChild<HeaderSearchBar>,
         #[template_child]
         pub mpv_playlist: TemplateChild<gtk::ListView>,
         #[template_child]
@@ -107,14 +130,12 @@ mod imp {
         #[template_child]
         pub avatar: TemplateChild<adw::Avatar>,
 
-        pub progress_bar_animation: OnceCell<adw::TimedAnimation>,
-        pub progress_bar_fade_animation: OnceCell<adw::TimedAnimation>,
-
         pub last_content_list_selection: Cell<Option<i32>>,
 
         pub mpv_playlist_selection: gtk::SingleSelection,
 
         pub suspend_cookie: Cell<Option<u32>>,
+        pub reset_generation: Cell<u64>,
 
         pub player_content_inset_provider: OnceCell<gtk::CssProvider>,
 
@@ -129,6 +150,10 @@ mod imp {
         type ParentType = adw::ApplicationWindow;
 
         fn class_init(klass: &mut Self::Class) {
+            HeroStage::ensure_type();
+            ReorderBox::ensure_type();
+            HeaderSearchBar::ensure_type();
+            SpinnerRevealer::ensure_type();
             klass.bind_template();
             klass.bind_template_instance_callbacks();
             klass.install_action("win.relogin", None, move |window, _action, _parameter| {
@@ -177,6 +202,7 @@ mod imp {
                 .set_player(Some(&self.mpvnav.imp().video.get()));
 
             let obj = self.obj();
+            self.hero_stage.bind_navigation_view(&self.mainview);
 
             let player_content_inset_provider = gtk::CssProvider::new();
             gtk::style_context_add_provider_for_display(
@@ -213,14 +239,15 @@ mod imp {
             ));
 
             obj.bind_about_action();
+            obj.setup_sidebar_servers();
 
             spawn(glib::clone!(
                 #[weak(rename_to = obj)]
                 obj,
                 async move {
                     obj.setup_rootpic();
-                    obj.set_servers().await;
-                    obj.set_nav_servers();
+                    obj.reload_servers();
+                    obj.try_auto_select_server().await;
                     obj.set_shortcuts();
                 },
             ));
@@ -261,7 +288,6 @@ use super::{
     search::SearchPage,
     server_action_row,
     server_panel::ServerPanel,
-    tu_item::PROGRESSBAR_ANIMATION_DURATION,
     utils::GlobalToast,
 };
 use crate::{
@@ -274,6 +300,7 @@ use crate::{
         models::SETTINGS,
         provider::{
             IS_ADMIN,
+            account_item::AccountItem,
             core_song::CoreSong,
             tu_item::TuItem,
             tu_object::TuObject,
@@ -299,8 +326,6 @@ glib::wrapper! {
                     gtk::ConstraintTarget, gtk::Native, gtk::Root, gtk::ShortcutManager;
 }
 
-pub const PROGRESSBAR_FADE_ANIMATION_DURATION: u32 = 500;
-
 #[template_callbacks]
 impl Window {
     fn update_player_content_inset(&self) {
@@ -317,6 +342,7 @@ impl Window {
 
         const PLAYER_SCROLL_CONTENT_SELECTOR: &str = r#"
         .player-toolbar-scroll-area scrolledwindow > viewport > box.vertical,
+        .player-toolbar-scroll-area scrolledwindow > viewport > reorder-box,
         .player-toolbar-scroll-area scrolledwindow > viewport > clamp,
         .player-toolbar-scroll-area scrolledwindow > viewport > stack,
         .player-toolbar-scroll-area scrolledwindow > viewport > revealer,
@@ -338,11 +364,14 @@ impl Window {
         if imp.homepage.child().is_none() {
             imp.homepage.set_child(Some(&HomePage::new()));
         }
-        imp.navipage.set_title(&gettext("Home"));
+        let title = gettext("Home");
+        imp.navipage.set_title(&title);
+        imp.mainpage.set_title(&title);
         imp.mainview.pop_to_tag("mainpage");
         imp.insidestack.set_visible_child_name("homepage");
-        imp.popbutton.set_visible(false);
+        imp.selectlist.set_selected(0);
         imp.last_content_list_selection.replace(Some(0));
+        self.sync_home_hero_header();
     }
 
     pub fn likedpage(&self) {
@@ -350,42 +379,65 @@ impl Window {
         if imp.likedpage.child().is_none() {
             imp.likedpage.set_child(Some(&LikedPage::new()));
         }
-        imp.navipage.set_title(&gettext("Liked"));
+        let title = gettext("Liked");
+        imp.navipage.set_title(&title);
+        imp.mainpage.set_title(&title);
         imp.mainview.pop_to_tag("mainpage");
         imp.insidestack.set_visible_child_name("likedpage");
-        imp.popbutton.set_visible(false);
+        imp.selectlist.set_selected(1);
         imp.last_content_list_selection.replace(Some(1));
+        self.sync_home_hero_header();
+    }
+
+    pub fn sync_home_hero_header(&self) {
+        let imp = self.imp();
+        let on_home = imp.insidestack.visible_child_name().as_deref() == Some("homepage");
+        let (extend_to_top, transparent) =
+            if on_home && let Some(home) = imp.homepage.child().and_downcast::<HomePage>() {
+                home.hero_header_state()
+            } else {
+                (false, false)
+            };
+
+        if imp.nav_toolbar_view.is_extend_content_to_top_edge() != extend_to_top {
+            imp.nav_toolbar_view
+                .set_extend_content_to_top_edge(extend_to_top);
+        }
+        if imp.nav_header_bar.shows_title() != !transparent {
+            imp.nav_header_bar.set_show_title(!transparent);
+        }
+        if transparent {
+            imp.nav_toolbar_view.add_css_class("home-hero-header");
+        } else {
+            imp.nav_toolbar_view.remove_css_class("home-hero-header");
+        }
     }
 
     pub fn searchpage(&self) {
         let imp = self.imp();
-        if imp.searchpage.child().is_none() {
-            imp.searchpage.set_child(Some(&SearchPage::new()));
+        if let Some(page) = imp.mainview.visible_page().and_downcast::<SearchPage>() {
+            page.focus_search();
+            return;
         }
-        imp.navipage.set_title(&gettext("Search"));
         imp.mainview.pop_to_tag("mainpage");
-        imp.insidestack.set_visible_child_name("searchpage");
-        imp.popbutton.set_visible(false);
-        imp.last_content_list_selection.replace(Some(2));
+        imp.header_search_bar.focus_entry();
     }
 
     #[template_callback]
-    pub fn on_pop(&self) {
+    fn on_header_search_activated(&self) {
         let imp = self.imp();
-        imp.mainview.pop();
-        let Some(now_page) = imp.mainview.visible_page() else {
-            return;
-        };
-        let Some(tag) = now_page.tag() else {
-            return;
-        };
-        if tag != "mainpage" {
-            imp.navipage.set_title(&now_page.title());
+        let query = imp.header_search_bar.search_query();
+        if query.text.len() < 2 {
             return;
         }
+        imp.header_search_bar.clear_focus();
+        let page = SearchPage::new_with_query(query);
+        page.set_title(&gettext("Search"));
+        imp.mainview.push(&page);
+    }
 
-        imp.popbutton.set_visible(false);
-        imp.navipage.set_title("");
+    #[template_callback]
+    fn on_mainview_popped(&self, _page: &adw::NavigationPage) {
         self.refresh_homepage_if_needed();
     }
 
@@ -395,117 +447,131 @@ impl Window {
         now_page.tag().map(|s| s.to_string())
     }
 
-    pub async fn set_servers(&self) {
+    fn setup_sidebar_servers(&self) {
         let imp = self.imp();
-        let listbox = &imp.serversbox;
-        listbox.remove_all();
+        imp.servers_section
+            .bind_model(Some(&imp.accounts_store.0), |obj| {
+                let account = obj
+                    .downcast_ref::<AccountItem>()
+                    .expect("accounts_store must contain AccountItem");
+                let check = gtk::Image::builder()
+                    .icon_name("object-select-symbolic")
+                    .valign(gtk::Align::Center)
+                    .build();
+                account
+                    .bind_property("is-active", &check, "visible")
+                    .sync_create()
+                    .build();
+
+                let suffix = adw::Bin::builder().child(&check).build();
+                suffix.connect_map(|widget| {
+                    if let Some(row) = widget.ancestor(gtk::ListBoxRow::static_type()) {
+                        row.add_css_class("sidebar-server-row");
+                    }
+                });
+
+                adw::SidebarItem::builder()
+                    .title(account.servername())
+                    .subtitle(account.username())
+                    .icon_name(account.icon_name())
+                    .suffix(&suffix)
+                    .build()
+            });
+    }
+
+    pub fn reload_servers(&self) {
+        let imp = self.imp();
         let accounts = SETTINGS.accounts();
-        for account in &accounts {
-            if SETTINGS.auto_select_server()
-                && account.servername == SETTINGS.preferred_server()
-                && JELLYFIN_CLIENT.session().account.user_id.is_empty()
-            {
-                let _ = JELLYFIN_CLIENT.init(account).await;
-                self.reset();
-            }
-        }
+        let active_account = JELLYFIN_CLIENT.session().account.clone();
+
+        let store_items: Vec<AccountItem> = accounts
+            .iter()
+            .map(|account| {
+                let item = AccountItem::from_simple(account);
+                item.set_is_active(
+                    !active_account.user_id.is_empty() && *account == active_account,
+                );
+                item
+            })
+            .collect();
+        imp.accounts_store
+            .0
+            .splice(0, imp.accounts_store.0.n_items(), &store_items);
+
+        imp.serversbox.remove_all();
         if accounts.is_empty() {
             imp.login_stack.set_visible_child_name("no-server");
             return;
-        } else {
-            imp.login_stack.set_visible_child_name("servers");
         }
-        for (index, account) in accounts.iter().enumerate() {
-            let server_action_row = server_action_row::ServerActionRow::new(account.to_owned());
+        imp.login_stack.set_visible_child_name("servers");
 
-            let drag_source = gtk::DragSource::builder()
-                .name("descriptor-drag-format")
-                .actions(gtk::gdk::DragAction::MOVE)
-                .build();
-
-            drag_source.connect_prepare(glib::clone!(
-                #[weak(rename_to = widget)]
-                server_action_row,
-                #[weak]
-                listbox,
-                #[strong]
-                account,
-                #[upgrade_or]
-                None,
-                move |drag_context, _x, _y| {
-                    listbox.drag_highlight_row(&widget);
-                    let icon = gtk::WidgetPaintable::new(Some(&widget));
-                    drag_context.set_icon(Some(&icon), 0, 0);
-                    let object = glib::BoxedAnyObject::new(account.to_owned());
-                    Some(gtk::gdk::ContentProvider::for_value(&object.to_value()))
-                }
-            ));
-
-            let drop_target = gtk::DropTarget::builder()
-                .name("descriptor-drag-format")
-                .propagation_phase(gtk::PropagationPhase::Capture)
-                .actions(gtk::gdk::DragAction::MOVE)
-                .build();
-
-            drop_target.set_types(&[glib::BoxedAnyObject::static_type()]);
-
-            drop_target.connect_drop(glib::clone!(
-                #[weak(rename_to = obj)]
-                self,
-                #[strong]
-                account,
-                #[upgrade_or]
-                false,
-                move |_drop_target, value, _y, _data| {
-                    let lr_account = value
-                        .get::<glib::BoxedAnyObject>()
-                        .expect("Failed to get descriptor from drop data");
-                    let lr_account: std::cell::Ref<Account> = lr_account.borrow();
-
-                    if account == *lr_account {
-                        return false;
-                    }
-
-                    let mut accounts = SETTINGS.accounts();
-                    let lr_index = accounts.iter().position(|d| *d == *lr_account).unwrap();
-                    accounts.remove(lr_index);
-                    accounts.insert(index, lr_account.to_owned());
-                    SETTINGS
-                        .set_accounts(accounts)
-                        .expect("Failed to set accounts");
-
-                    spawn(glib::clone!(
-                        #[weak]
-                        obj,
-                        async move {
-                            obj.set_servers().await;
-                            obj.set_nav_servers();
-                        }
-                    ));
-
-                    true
-                }
-            ));
-
-            server_action_row.add_controller(drag_source);
-            server_action_row.add_controller(drop_target);
-
-            listbox.append(&server_action_row);
+        for account in accounts {
+            let row = server_action_row::ServerActionRow::new(account);
+            imp.serversbox.append(&row);
         }
     }
 
-    pub fn set_nav_servers(&self) {
-        let imp = self.imp();
-        imp.servers_section.remove_all();
-        let accounts = SETTINGS.accounts();
-        for account in accounts {
-            let item = adw::SidebarItem::new(&account.servername);
-            item.set_icon_name(Some("network-server-symbolic"));
-            imp.servers_section.append(item);
+    async fn try_auto_select_server(&self) {
+        if !SETTINGS.auto_select_server() || !JELLYFIN_CLIENT.session().account.user_id.is_empty() {
+            return;
+        }
+        let preferred = SETTINGS.preferred_server();
+        let Some(account) = SETTINGS
+            .accounts()
+            .into_iter()
+            .find(|account| account.servername == preferred)
+        else {
+            return;
+        };
+        self.switch_server(account).await;
+    }
+
+    pub async fn switch_server(&self, account: Account) {
+        let _ = SETTINGS.set_preferred_server(&account.servername);
+        let _ = JELLYFIN_CLIENT.init(&account).await;
+        self.update_active_server_indicator();
+        self.reset();
+    }
+
+    fn update_active_server_indicator(&self) {
+        let active_account = JELLYFIN_CLIENT.session().account.clone();
+        let has_active = !active_account.user_id.is_empty();
+        let store = &self.imp().accounts_store.0;
+        for i in 0..store.n_items() {
+            if let Some(item) = store.item(i).and_downcast::<AccountItem>() {
+                item.set_is_active(has_active && item.account() == active_account);
+            }
+        }
+    }
+
+    #[template_callback]
+    fn on_servers_reordered(&self, old_index: u32, new_index: u32) {
+        let old_idx = old_index as usize;
+        let new_idx = new_index as usize;
+        let mut accounts = SETTINGS.accounts();
+        if old_idx >= accounts.len() || new_idx >= accounts.len() || old_idx == new_idx {
+            return;
+        }
+
+        let moved = accounts.remove(old_idx);
+        accounts.insert(new_idx, moved);
+        if let Err(e) = SETTINGS.set_accounts(accounts) {
+            tracing::warn!("Failed to persist reordered servers: {e}");
+            return;
+        }
+
+        // Sync sidebar ListStore in-place without rebuilding serversbox so the drop animation finishes cleanly.
+        let store = &self.imp().accounts_store.0;
+        if let Some(item) = store.item(old_index) {
+            store.remove(old_index);
+            store.insert(new_index, &item);
         }
     }
 
     pub fn reset(&self) {
+        let generation = self.imp().reset_generation.get().wrapping_add(1);
+        self.imp().reset_generation.set(generation);
+
         self.mainpage();
         self.imp().selectlist.set_selected(0);
 
@@ -515,11 +581,22 @@ impl Window {
             async move {
                 obj.account_setup().await;
                 obj.remove_all();
+
+                // Yield one frame so the window transition and old-page teardown paint
+                // before mounting the new HomePage.
+                glib::timeout_future(std::time::Duration::from_millis(16)).await;
+                if obj.imp().reset_generation.get() != generation {
+                    return;
+                }
+
                 obj.homepage();
 
                 let source =
                     spawn_tokio(async move { JELLYFIN_CLIENT.get_user_avatar_source().await })
                         .await;
+                if obj.imp().reset_generation.get() != generation {
+                    return;
+                }
                 let source = match source {
                     Ok(source) => source,
                     Err(e) => {
@@ -529,10 +606,14 @@ impl Window {
                 };
                 if let Some(source) = source
                     && let Ok(avatar) = resolve_picture_file(source).await
-                    && let Ok(texture) = gtk::gdk::Texture::from_file(&avatar)
+                    && let Ok(paintable) =
+                        super::image_paintable::paintable_from_file(avatar, None).await
                 {
-                    obj.imp().avatar.set_custom_image(Some(&texture));
-                } else {
+                    if obj.imp().reset_generation.get() != generation {
+                        return;
+                    }
+                    obj.imp().avatar.set_custom_image(Some(&paintable));
+                } else if obj.imp().reset_generation.get() == generation {
                     obj.imp()
                         .avatar
                         .set_custom_image(None::<&gtk::gdk::Paintable>);
@@ -541,10 +622,8 @@ impl Window {
         ));
     }
 
-    pub fn hard_set_fraction(&self, to_value: f64) {
-        let progressbar = &self.imp().progressbar;
-        self.progressbar_animation().pause();
-        progressbar.set_fraction(to_value);
+    pub fn reveal_spinner(&self, reveal: bool) {
+        self.imp().spinner_revealer.reveal(reveal);
     }
 
     pub async fn account_setup(&self) {
@@ -560,15 +639,6 @@ impl Window {
         ac.set_transient_for(Some(self));
         ac.set_application(Some(&self.application().unwrap()));
         ac.present();
-    }
-
-    pub fn change_pop_visibility(&self) {
-        let imp = self.imp();
-        imp.popbutton.set_visible(!imp.popbutton.is_visible());
-    }
-
-    pub fn set_pop_visibility(&self, visible: bool) {
-        self.imp().popbutton.set_visible(visible);
     }
 
     pub fn save_window_state(&self) -> Result<(), glib::BoolError> {
@@ -602,6 +672,7 @@ impl Window {
 
     pub fn set_title(&self, title: &str) {
         self.imp().navipage.set_title(title);
+        self.imp().mainpage.set_title(title);
     }
 
     pub fn mainpage(&self) {
@@ -641,10 +712,6 @@ impl Window {
             .visible_child_name()
             .unwrap()
             .to_string()
-    }
-
-    pub fn set_progressbar_opacity(&self, opacity: f64) {
-        self.imp().progressbar.set_opacity(opacity);
     }
 
     pub fn set_rootpic(&self, file: gio::File) {
@@ -718,52 +785,9 @@ impl Window {
         dialog.present(Some(self));
     }
 
-    pub fn set_fraction(&self, to_value: f64) {
-        let progressbar = &self.imp().progressbar;
-        self.progressbar_animation()
-            .set_value_from(progressbar.fraction());
-        self.progressbar_animation().set_value_to(to_value);
-        self.progressbar_animation().play();
-    }
-
-    pub fn set_progressbar_fade(&self) {
-        let progressbar = &self.imp().progressbar;
-        self.progressbar_fade_animation()
-            .set_value_from(progressbar.opacity());
-        self.progressbar_fade_animation().play();
-    }
-
-    fn progressbar_animation(&self) -> &adw::TimedAnimation {
-        self.imp().progress_bar_animation.get_or_init(|| {
-            let target = adw::CallbackAnimationTarget::new(glib::clone!(
-                #[weak(rename_to = obj)]
-                self,
-                move |fraction| obj.imp().progressbar.set_fraction(fraction)
-            ));
-
-            adw::TimedAnimation::builder()
-                .duration(PROGRESSBAR_ANIMATION_DURATION)
-                .widget(&self.imp().progressbar.get())
-                .target(&target)
-                .build()
-        })
-    }
-
-    fn progressbar_fade_animation(&self) -> &adw::TimedAnimation {
-        self.imp().progress_bar_fade_animation.get_or_init(|| {
-            let target = adw::CallbackAnimationTarget::new(glib::clone!(
-                #[weak(rename_to = obj)]
-                self,
-                move |opacity| obj.imp().progressbar.set_opacity(opacity)
-            ));
-
-            adw::TimedAnimation::builder()
-                .duration(PROGRESSBAR_FADE_ANIMATION_DURATION)
-                .widget(&self.imp().progressbar.get())
-                .target(&target)
-                .value_to(0.)
-                .build()
-        })
+    pub fn new_account_with_type(&self, server_type: crate::client::account::ServerType) {
+        let dialog = crate::ui::widgets::account_add::AccountWindow::with_server_type(server_type);
+        dialog.present(Some(self));
     }
 
     pub fn reveal_image(&self, source_widget: &impl IsA<gtk::Widget>) {
@@ -780,8 +804,13 @@ impl Window {
     }
 
     #[template_callback]
-    fn on_add_server(&self) {
-        self.new_account();
+    fn on_add_emby_server(&self) {
+        self.new_account_with_type(crate::client::account::ServerType::Emby);
+    }
+
+    #[template_callback]
+    fn on_add_jellyfin_server(&self) {
+        self.new_account_with_type(crate::client::account::ServerType::Jellyfin);
     }
 
     pub async fn bind_song_model(&self, active_model: gio::ListStore, active_core_song: CoreSong) {
@@ -809,14 +838,28 @@ impl Window {
     {
         let imp = self.imp();
         page.set_title(name);
-        imp.navipage.set_title(name);
         if imp.mainview.find_page(tag).is_some() {
             imp.mainview.pop_to_tag(tag);
             return;
         }
         page.set_tag(Some(tag));
         imp.mainview.push(page);
-        imp.popbutton.set_visible(true);
+    }
+
+    pub fn push_page_with_hero(
+        &self, page: &ItemPage, tag: &str, name: &str,
+        source: crate::ui::widgets::hero_transition::HeroSource,
+    ) {
+        let imp = self.imp();
+        NavigationPageExt::set_title(page, name);
+        if imp.mainview.find_page(tag).is_some() {
+            imp.mainview.pop_to_tag(tag);
+            return;
+        }
+        NavigationPageExt::set_tag(page, Some(tag));
+        let target = page.poster_hero_target();
+        imp.hero_stage
+            .push_with_hero(&imp.mainview, source, page, &target);
     }
 
     #[template_callback]
@@ -838,7 +881,7 @@ impl Window {
     pub fn remove_all(&self) {
         self.imp().homepage.set_child(None::<&Widget>);
         self.imp().likedpage.set_child(None::<&Widget>);
-        self.imp().searchpage.set_child(None::<&Widget>);
+        self.imp().header_search_bar.reset();
         self.imp().player_toolbar_box.on_stop_button_clicked();
     }
 
@@ -896,19 +939,28 @@ impl Window {
         };
 
         if section == *imp.servers_section {
-            let section_idx = item.section_index() as usize;
-            let accounts = SETTINGS.accounts();
-            if let Some(account) = accounts.get(section_idx).cloned() {
-                spawn(glib::clone!(
-                    #[weak(rename_to = obj)]
-                    self,
-                    async move {
-                        SETTINGS.set_preferred_server(&account.servername).unwrap();
-                        let _ = JELLYFIN_CLIENT.init(&account).await;
-                        obj.reset();
-                    }
-                ));
+            let section_idx = item.section_index();
+            let Some(account_item) = imp
+                .accounts_store
+                .0
+                .item(section_idx)
+                .and_downcast::<AccountItem>()
+            else {
+                return;
+            };
+            let account = account_item.account();
+            if account == JELLYFIN_CLIENT.session().account {
+                let restore = imp.last_content_list_selection.get().unwrap_or(0).max(0) as u32;
+                imp.selectlist.set_selected(restore);
+                return;
             }
+            spawn(glib::clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    obj.switch_server(account).await;
+                }
+            ));
             return;
         }
 
@@ -925,7 +977,6 @@ impl Window {
         match pos {
             0 => self.homepage(),
             1 => self.likedpage(),
-            2 => self.searchpage(),
             _ => {}
         }
     }
@@ -993,22 +1044,11 @@ impl Window {
     }
 
     fn prevent_suspend(&self) {
-        let app = self.application().expect("No application found");
-        let cookie = app.inhibit(
-            Some(self),
-            gtk::ApplicationInhibitFlags::LOGOUT
-                | gtk::ApplicationInhibitFlags::IDLE
-                | gtk::ApplicationInhibitFlags::SUSPEND,
-            Some("Playing media"),
-        );
-        self.imp().suspend_cookie.replace(Some(cookie));
+        crate::platform::prevent_suspend(self);
     }
 
     pub fn allow_suspend(&self) {
-        let app = self.application().expect("No application found");
-        if let Some(cookie) = self.imp().suspend_cookie.take() {
-            app.uninhibit(cookie);
-        }
+        crate::platform::allow_suspend(self);
     }
 
     pub async fn update_item_page(&self, current_item: TuItem) {

@@ -200,6 +200,38 @@ fn build_base_url(url: Url, server_type: ServerType) -> Result<Url> {
     }
 }
 
+async fn write_cache_file_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    use std::sync::atomic::{
+        AtomicU64,
+        Ordering,
+    };
+
+    static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mut tmp_name = path
+        .file_name()
+        .map(|name| name.to_os_string())
+        .unwrap_or_default();
+    tmp_name.push(format!(".tmp.{seq}"));
+    let tmp_path = path.with_file_name(tmp_name);
+
+    if let Err(err) = tokio::fs::write(&tmp_path, bytes).await {
+        let _ = tokio::fs::remove_file(&tmp_path).await;
+        return Err(err.into());
+    }
+
+    if let Err(err) = tokio::fs::rename(&tmp_path, path).await {
+        // On Windows, rename fails if the destination already exists (e.g. concurrent write).
+        let _ = tokio::fs::remove_file(&tmp_path).await;
+        if tokio::fs::metadata(path).await.is_ok_and(|m| m.is_file()) {
+            return Ok(());
+        }
+        return Err(err.into());
+    }
+
+    Ok(())
+}
+
 fn generate_hash(s: &str) -> String {
     let mut hasher = fnv::FnvHasher::default();
     hasher.write(s.as_bytes());
@@ -530,7 +562,7 @@ impl JellyfinClient {
                 "Fields",
                 "Overview,BasicSyncInfo,CanDelete,PrimaryImageAspectRatio,ProductionYear,CommunityRating",
             ),
-            ("EnableImageTypes", "Primary,Backdrop,Thumb,Banner"),
+            ("EnableImageTypes", "Primary,Backdrop,Thumb,Banner,Logo"),
             ("ImageTypeLimit", "1"),
             ("MediaTypes", "Video"),
             ("Limit", &limit.to_string()),
@@ -557,7 +589,7 @@ impl JellyfinClient {
             ),
             ("UserId", &s.account.user_id),
             ("ImageTypeLimit", "1"),
-            ("EnableImageTypes", "Primary,Backdrop,Banner,Thumb"),
+            ("EnableImageTypes", "Primary,Backdrop,Banner,Thumb,Logo"),
             ("EnableTotalRecordCount", "false"),
             ("DisableFirstEpisode", "true"),
             ("NextUpDateCutoff", next_up_date_cutoff),
@@ -655,14 +687,7 @@ impl JellyfinClient {
         self.request(&path, &[]).await
     }
 
-    pub async fn get_image(&self, source: PictureSource) -> Result<PathBuf> {
-        let mut path = jellyfin_cache_path().await;
-        path.push(source.cache_key());
-
-        if tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_file()) {
-            return Ok(path);
-        }
-
+    async fn fetch_image_bytes(&self, source: PictureSource) -> Result<Vec<u8>> {
         let (request_path, max_height, max_width, tag) = match source {
             PictureSource::Item {
                 id,
@@ -701,8 +726,39 @@ impl JellyfinClient {
         if bytes.is_empty() {
             bail!("Image is empty");
         }
-        tokio::fs::write(&path, bytes).await?;
+        Ok(bytes.to_vec())
+    }
+
+    pub async fn get_image(&self, source: PictureSource) -> Result<PathBuf> {
+        let mut path = jellyfin_cache_path().await;
+        path.push(source.cache_key());
+
+        if tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_file()) {
+            return Ok(path);
+        }
+
+        let bytes = self.fetch_image_bytes(source).await?;
+        write_cache_file_atomic(&path, &bytes).await?;
         Ok(path)
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub async fn get_image_bytes(&self, source: PictureSource) -> Result<Vec<u8>> {
+        let mut path = jellyfin_cache_path().await;
+        path.push(source.cache_key());
+
+        if let Ok(bytes) = tokio::fs::read(&path).await
+            && !bytes.is_empty()
+        {
+            return Ok(bytes);
+        }
+
+        let bytes = self.fetch_image_bytes(source).await?;
+        let bytes_for_cache = bytes.clone();
+        tokio::spawn(async move {
+            let _ = write_cache_file_atomic(&path, &bytes_for_cache).await;
+        });
+        Ok(bytes)
     }
 
     // Only support base64 encoded images
@@ -998,6 +1054,34 @@ impl JellyfinClient {
         let s = self.session();
         let path = format!("Users/{}/Views", s.account.user_id);
         self.request(&path, &[]).await
+    }
+
+    pub async fn update_ordered_views(&self, ordered_view_ids: &[String]) -> Result<()> {
+        let s = self.session();
+        let user_path = format!("Users/{}", s.account.user_id);
+        let mut user: Value = self.request(&user_path, &[]).await?;
+        let config = user
+            .get_mut("Configuration")
+            .and_then(Value::as_object_mut)
+            .context("User response missing Configuration object")?;
+
+        let mut merged: Vec<String> = ordered_view_ids.to_vec();
+        if let Some(existing) = config.get("OrderedViews").and_then(Value::as_array) {
+            for val in existing {
+                if let Some(id) = val.as_str()
+                    && !merged.iter().any(|existing_id| existing_id == id)
+                {
+                    merged.push(id.to_string());
+                }
+            }
+        }
+        config.insert("OrderedViews".to_string(), json!(merged));
+
+        let config_path = format!("Users/{}/Configuration", s.account.user_id);
+        self.post(&config_path, &[], &user["Configuration"])
+            .await?
+            .error_for_status()?;
+        Ok(())
     }
 
     pub async fn get_latest(&self, id: &str) -> Result<Vec<SimpleListItem>> {
@@ -1321,22 +1405,6 @@ impl JellyfinClient {
             ),
             ("UserId", &s.account.user_id),
             ("ImageTypeLimit", "1"),
-        ];
-        self.request(&path, &params).await
-    }
-
-    pub async fn get_search_recommend(&self) -> Result<List> {
-        let s = self.session();
-        let path = format!("Users/{}/Items", s.account.user_id);
-        let params = [
-            ("Limit", "20"),
-            ("Fields", "Overview"),
-            ("EnableTotalRecordCount", "false"),
-            ("ImageTypeLimit", "1"),
-            ("EnableImageTypes", "Backdrop"),
-            ("Recursive", "true"),
-            ("IncludeItemTypes", "Movie,Series"),
-            ("SortBy", "IsFavoriteOrLiked,Random"),
         ];
         self.request(&path, &params).await
     }
@@ -1685,120 +1753,5 @@ impl JellyfinClient {
             ("userId", &s.account.user_id),
         ];
         self.request(type_, &params).await
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::client::{
-        account::ServerType,
-        error::UserFacingError,
-    };
-
-    #[tokio::test]
-    async fn search() {
-        let result = JELLYFIN_CLIENT
-            .login(
-                "https://example.com",
-                "443",
-                ServerType::Jellyfin,
-                "test",
-                "test",
-            )
-            .await;
-        match result {
-            Ok(response) => {
-                println!("{}", response.access_token);
-                let account = Account {
-                    servername: "test".to_string(),
-                    server: "https://example.com".to_string(),
-                    username: "inaha".to_string(),
-                    password: String::new(),
-                    port: "443".to_string(),
-                    user_id: response.user.id,
-                    access_token: response.access_token,
-                    server_type: Some(ServerType::Jellyfin),
-                };
-                let _ = JELLYFIN_CLIENT.init(&account).await;
-            }
-            Err(e) => {
-                eprintln!("{}", e.to_user_facing());
-            }
-        }
-        let filters_list = FiltersList::default();
-        let result = JELLYFIN_CLIENT.search("你的名字", &["Movie"], "0", &filters_list);
-        match result.await {
-            Ok(items) => {
-                for item in items.items {
-                    println!("{}", item.name);
-                }
-            }
-            Err(e) => {
-                eprintln!("{}", e.to_user_facing());
-            }
-        }
-    }
-
-    #[test]
-    fn parse_url() {
-        let uri = "127.0.0.1";
-        let url = if Url::parse(uri).is_err() {
-            format!("http://{uri}")
-        } else {
-            uri.to_string()
-        };
-
-        assert_eq!(url, "http://127.0.0.1");
-    }
-
-    #[tokio::test]
-    async fn test_upload_image() {
-        let result = JELLYFIN_CLIENT
-            .login(
-                "http://127.0.0.1",
-                "8096",
-                ServerType::Jellyfin,
-                "inaha",
-                "",
-            )
-            .await;
-        match result {
-            Ok(response) => {
-                println!("{}", response.access_token);
-                let account = Account {
-                    servername: "test".to_string(),
-                    server: "http://127.0.0.1".to_string(),
-                    username: "inaha".to_string(),
-                    password: String::new(),
-                    port: "8096".to_string(),
-                    user_id: response.user.id,
-                    access_token: response.access_token,
-                    server_type: Some(ServerType::Jellyfin),
-                };
-                let _ = JELLYFIN_CLIENT.init(&account).await;
-            }
-            Err(e) => {
-                eprintln!("{}", e.to_user_facing());
-            }
-        }
-
-        let image = std::fs::read("/home/inaha/Works/tsukimi/target/debug/test.jpg").unwrap();
-        use base64::{
-            Engine as _,
-            engine::general_purpose::STANDARD,
-        };
-        let image = STANDARD.encode(&image);
-        match JELLYFIN_CLIENT
-            .post_image("293", "Thumb", image, "image/jpeg")
-            .await
-        {
-            Ok(_) => {
-                println!("success");
-            }
-            Err(e) => {
-                eprintln!("{}", e.to_user_facing());
-            }
-        }
     }
 }

@@ -1,6 +1,6 @@
 cargo_options = ['--manifest-path', meson.project_source_root() / 'crates/tsukimi/Cargo.toml']
 cargo_target_dir = meson.project_source_root() / 'target'
-cargo_options += ['--target-dir', cargo_target_dir, '--locked']
+cargo_options += ['--bin', meson.project_name(), '--target-dir', cargo_target_dir, '--locked']
 pkgdatadir = datadir / meson.project_name()
 
 rust_target = get_option('rust-target')

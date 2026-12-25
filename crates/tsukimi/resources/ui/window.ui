@@ -69,8 +69,8 @@
   </menu>
   <template class="AppWindow" parent="AdwApplicationWindow">
     <property name="title">Tsukimi</property>
-    <property name="width-request">500</property>
-    <property name="height-request">350</property>
+    <property name="width-request">1280</property>
+    <property name="height-request">760</property>
     <property name="icon-name">moe.tsuna.tsukimi</property>
     <child>
       <object class="GtkEventControllerKey">
@@ -104,30 +104,31 @@
                       <object class="GtkStackPage">
                         <property name="name">placeholder</property>
                         <property name="child">
-                          <object class="GtkBox">
-                            <property name="orientation">vertical</property>
+                          <object class="GtkStack" id="login_stack">
+                            <property name="transition-type">crossfade</property>
                             <child>
-                              <object class="AdwHeaderBar">
-                                <child type="end">
-                                  <object class="GtkMenuButton">
-                                    <property name="icon-name">open-menu-symbolic</property>
-                                    <property name="menu-model">sel-menu</property>
-                                  </object>
-                                </child>
-                                <style>
-                                  <class name="flat"/>
-                                </style>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkStack" id="login_stack">
-                                <property name="transition-type">crossfade</property>
-                                <child>
-                                  <object class="GtkStackPage">
-                                    <property name="name">servers</property>
-                                    <property name="child">
+                              <object class="GtkStackPage">
+                                <property name="name">servers</property>
+                                <property name="child">
+                                  <object class="GtkBox">
+                                    <property name="orientation">vertical</property>
+                                    <child>
+                                      <object class="AdwHeaderBar">
+                                        <child type="end">
+                                          <object class="GtkMenuButton">
+                                            <property name="icon-name">open-menu-symbolic</property>
+                                            <property name="menu-model">sel-menu</property>
+                                          </object>
+                                        </child>
+                                        <style>
+                                          <class name="flat"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
                                       <object class="GtkScrolledWindow">
                                         <property name="hexpand">false</property>
+                                        <property name="vexpand">True</property>
                                         <property name="hscrollbar-policy">never</property>
                                         <child>
                                           <object class="AdwClamp">
@@ -136,256 +137,424 @@
                                             <property name="vexpand">True</property>
                                             <property name="tightening-threshold">200</property>
                                             <child>
-                                              <object class="GtkListBox" id="serversbox">
+                                              <object class="ReorderBox" id="serversbox">
+                                                <property name="orientation">vertical</property>
+                                                <property name="spacing">8</property>
                                                 <property name="halign">fill</property>
                                                 <property name="valign">start</property>
-                                                <property name="selection-mode">none</property>
-                                                <style>
-                                                  <class name="logo"/>
-                                                  <class name="boxed-list"/>
-                                                </style>
+                                                <signal name="reordered" handler="on_servers_reordered" swapped="yes"/>
                                               </object>
                                             </child>
                                           </object>
                                         </child>
                                       </object>
-                                    </property>
+                                    </child>
                                   </object>
-                                </child>
-                                <child>
-                                  <object class="GtkStackPage">
-                                    <property name="name">no-server</property>
-                                    <property name="child">
-                                      <object class="AdwStatusPage">
-                                        <property name="valign">center</property>
-                                        <property name="vexpand">True</property>
-                                        <property name="icon-name">network-server-symbolic</property>
-                                        <property name="title" translatable="yes">No Server</property>
-                                        <property name="child">
-                                          <object class="GtkButton" id="add_server">
-                                            <property name="label" translatable="yes">Add Server</property>
-                                            <property name="halign">center</property>
-                                            <property name="valign">center</property>
-                                            <signal name="clicked" handler="on_add_server" swapped="yes"/>
-                                            <style>
-                                              <class name="suggested-action"/>
-                                              <class name="pill"/>
-                                            </style>
-                                          </object>
-                                        </property>
-                                      </object>
-                                    </property>
-                                  </object>
-                                </child>
+                                </property>
                               </object>
                             </child>
-                          </object>
-                        </property>
+                            <child>
+                              <object class="GtkStackPage">
+                                <property name="name">no-server</property>
+                                <property name="child">
+                                  <object class="GtkOverlay">
+                                    <child type="overlay">
+                                      <object class="GtkWindowHandle">
+                                        <property name="valign">start</property>
+                                        <property name="hexpand">True</property>
+                                        <child>
+                                          <object class="GtkCenterBox">
+                                            <property name="height-request">46</property>
+                                            <property name="margin-start">6</property>
+                                            <property name="margin-end">6</property>
+                                            <child type="start">
+                                              <object class="GtkWindowControls">
+                                                <property name="side">start</property>
+                                              </object>
+                                            </child>
+                                            <child type="end">
+                                              <object class="GtkBox">
+                                                <property name="spacing">6</property>
+                                                <property name="valign">center</property>
+                                                <child>
+                                                  <object class="GtkMenuButton">
+                                                    <property name="icon-name">open-menu-symbolic</property>
+                                                    <property name="menu-model">sel-menu</property>
+                                                    <style>
+                                                      <class name="flat"/>
+                                                    </style>
+                                                  </object>
+                                                </child>
+                                                <child>
+                                                  <object class="GtkWindowControls">
+                                                    <property name="side">end</property>
+                                                  </object>
+                                                </child>
+                                              </object>
+                                            </child>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkScrolledWindow">
+                                        <property name="hscrollbar-policy">never</property>
+                                        <property name="hexpand">True</property>
+                                        <property name="vexpand">True</property>
+                                        <style>
+                                          <class name="welcome-page"/>
+                                        </style>
+                                        <child>
+                                          <object class="AdwClamp">
+                                            <property name="maximum-size">420</property>
+                                            <property name="tightening-threshold">320</property>
+                                            <property name="valign">center</property>
+                                            <property name="vexpand">True</property>
+                                            <child>
+                                              <object class="GtkBox">
+                                                <property name="orientation">vertical</property>
+                                                <property name="margin-top">24</property>
+                                                <property name="margin-bottom">56</property>
+                                                <property name="margin-start">18</property>
+                                                <property name="margin-end">18</property>
+                                                <child>
+                                                  <object class="GtkBox">
+                                                    <property name="orientation">vertical</property>
+                                                    <property name="spacing">8</property>
+                                                    <property name="halign">center</property>
+                                                    <property name="margin-bottom">24</property>
+                                                    <child>
+                                                      <object class="GtkImage">
+                                                        <property name="resource">/moe/tsuna/tsukimi/icons/scalable/actions/tsukimi</property>
+                                                        <property name="pixel-size">96</property>
+                                                        <property name="halign">center</property>
+                                                        <property name="margin-bottom">8</property>
+                                                        <style>
+                                                          <class name="icon-dropshadow"/>
+                                                        </style>
+                                                      </object>
+                                                    </child>
+                                                    <child>
+                                                      <object class="GtkLabel">
+                                                        <property name="label" translatable="yes">Welcome to Tsukimi</property>
+                                                        <property name="justify">center</property>
+                                                        <property name="wrap">True</property>
+                                                        <style>
+                                                          <class name="title-1"/>
+                                                        </style>
+                                                      </object>
+                                                    </child>
+                                                    <child>
+                                                      <object class="GtkLabel">
+                                                        <property name="label" translatable="yes">Choose a server type to connect and start watching.</property>
+                                                        <property name="justify">center</property>
+                                                        <property name="wrap">True</property>
+                                                        <property name="max-width-chars">40</property>
+                                                        <style>
+                                                          <class name="dimmed"/>
+                                                        </style>
+                                                      </object>
+                                                    </child>
+                                                  </object>
+                                                </child>
+                                                <child>
+                                                  <object class="GtkListBox">
+                                                    <property name="selection-mode">none</property>
+                                                    <property name="margin-bottom">14</property>
+                                                    <style>
+                                                      <class name="boxed-list"/>
+                                                      <class name="welcome-server-list"/>
+                                                    </style>
+                                                    <child>
+                                                      <object class="AdwActionRow">
+                                                        <property name="title">Emby</property>
+                                                        <property name="subtitle" translatable="yes">Connect to an Emby media server</property>
+                                                        <property name="activatable">True</property>
+                                                        <signal name="activated" handler="on_add_emby_server" swapped="yes"/>
+                                                        <style>
+                                                          <class name="welcome-server-row"/>
+                                                          <class name="emby"/>
+                                                        </style>
+                                                        <child type="prefix">
+                                                          <object class="GtkImage">
+                                                            <property name="icon-name">emby-symbolic</property>
+                                                            <property name="pixel-size">24</property>
+                                                            <property name="valign">center</property>
+                                                            <style>
+                                                              <class name="welcome-server-icon"/>
+                                                              <class name="emby"/>
+                                                            </style>
+                                                          </object>
+                                                        </child>
+                                                        <child type="suffix">
+                                                          <object class="GtkImage">
+                                                            <property name="icon-name">go-next-symbolic</property>
+                                                            <property name="valign">center</property>
+                                                            <style>
+                                                              <class name="welcome-row-chevron"/>
+                                                            </style>
+                                                          </object>
+                                                        </child>
+                                                      </object>
+                                                    </child>
+                                                    <child>
+                                                      <object class="AdwActionRow">
+                                                        <property name="title">Jellyfin</property>
+                                                        <property name="subtitle" translatable="yes">Connect to a Jellyfin media server</property>
+                                                        <property name="activatable">True</property>
+                                                        <signal name="activated" handler="on_add_jellyfin_server" swapped="yes"/>
+                                                        <style>
+                                                          <class name="welcome-server-row"/>
+                                                          <class name="jellyfin"/>
+                                                        </style>
+                                                        <child type="prefix">
+                                                          <object class="GtkImage">
+                                                            <property name="icon-name">jellyfin-symbolic</property>
+                                                            <property name="pixel-size">24</property>
+                                                            <property name="valign">center</property>
+                                                            <style>
+                                                              <class name="welcome-server-icon"/>
+                                                              <class name="jellyfin"/>
+                                                            </style>
+                                                          </object>
+                                                        </child>
+                                                        <child type="suffix">
+                                                          <object class="GtkImage">
+                                                            <property name="icon-name">go-next-symbolic</property>
+                                                            <property name="valign">center</property>
+                                                            <style>
+                                                              <class name="welcome-row-chevron"/>
+                                                            </style>
+                                                          </object>
+                                                        </child>
+                                                      </object>
+                                                    </child>
+                                                  </object>
+                                                </child>
+                                                <child>
+                                                  <object class="GtkButton">
+                                                    <property name="halign">center</property>
+                                                    <property name="valign">center</property>
+                                                    <property name="action-name">setting.account</property>
+                                                    <child>
+                                                      <object class="AdwButtonContent">
+                                                        <property name="icon-name">settings-symbolic</property>
+                                                        <property name="label" translatable="yes">Preferences</property>
+                                                      </object>
+                                                    </child>
+                                                    <style>
+                                                      <class name="flat"/>
+                                                      <class name="welcome-secondary-btn"/>
+                                                    </style>
+                                                  </object>
+                                                </child>
+                                              </object>
+                                            </child>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
                       </object>
-                    </child>
+                    </property>
+                  </object>
+                </child>
                     <child>
                       <object class="GtkStackPage">
                         <property name="name">main</property>
                         <property name="child">
-                          <object class="AdwOverlaySplitView" id="split_view">
-                            <property name="min-sidebar-width">200</property>
-                            <property name="max-sidebar-width">400</property>
-                            <property name="sidebar-width-fraction">0.13</property>
-                            <property name="sidebar">
-                              <object class="AdwNavigationPage">
-                                <property name="title">Tsukimi</property>
-                                <property name="child">
-                                  <object class="AdwToolbarView">
-                                    <child type="top">
-                                      <object class="AdwHeaderBar">
-                                        <property name="show-start-title-buttons">false</property>
-                                        <child type="start">
-                                          <object class="GtkToggleButton" id="backbutton">
-                                            <property name="icon-name">system-log-out-symbolic</property>
-                                            <property name="tooltip-text" translatable="yes">Log Out</property>
-                                            <property name="action-name">win.relogin</property>
-                                          </object>
-                                        </child>
-                                      </object>
-                                    </child>
-                                    <child type="bottom">
-                                      <object class="GtkListBox">
-                                        <property name="selection-mode">none</property>
+                          <object class="AdwToolbarView" id="main_toolbar_view">
+                            <property name="extend-content-to-bottom-edge">True</property>
+                            <child type="bottom">
+                              <object class="PlayerToolbarBox" id="player_toolbar_box">
+                                <style>
+                                  <class name="music-player"/>
+                                </style>
+                              </object>
+                            </child>
+                            <property name="content">
+                              <object class="GtkOverlay">
+                                <child type="overlay">
+                                  <object class="SpinnerRevealer" id="spinner_revealer">
+                                    <property name="top-edge">True</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="HeroStage" id="hero_stage">
+                                    <property name="child">
+                                      <object class="AdwNavigationView" id="mainview">
+                                        <signal name="popped" handler="on_mainview_popped" swapped="yes"/>
                                         <style>
-                                          <class name="navigation-sidebar"/>
+                                          <class name="player-toolbar-scroll-area"/>
                                         </style>
                                         <child>
-                                          <object class="AdwActionRow" id="namerow">
-                                            <property name="halign">fill</property>
-                                            <property name="title-lines">1</property>
-                                            <property name="subtitle-lines">1</property>
-                                            <child type="prefix">
-                                              <object class="AdwAvatar" id="avatar">
-                                                <property name="size">30</property>
-                                                <property name="margin-start">12</property>
-                                                <property name="halign">start</property>
-                                                <child>
-                                                  <object class="GtkGestureClick">
-                                                    <property name="button">2</property>
-                                                    <signal name="released" handler="avatar_pressed_cb" swapped="true"/>
+                                          <object class="AdwNavigationPage" id="mainpage">
+                                        <property name="tag">mainpage</property>
+                                        <property name="title">Tsukimi</property>
+                                        <property name="child">
+                                          <object class="AdwOverlaySplitView" id="split_view">
+                                            <property name="min-sidebar-width">200</property>
+                                            <property name="max-sidebar-width">400</property>
+                                            <property name="sidebar-width-fraction">0.13</property>
+                                            <property name="sidebar">
+                                              <object class="AdwNavigationPage">
+                                                <property name="title">Tsukimi</property>
+                                                <property name="child">
+                                                  <object class="AdwToolbarView">
+                                                    <child type="top">
+                                                      <object class="AdwHeaderBar">
+                                                        <property name="show-start-title-buttons">false</property>
+                                                        <property name="show-back-button">False</property>
+                                                        <child type="start">
+                                                          <object class="GtkToggleButton" id="backbutton">
+                                                            <property name="icon-name">system-log-out-symbolic</property>
+                                                            <property name="tooltip-text" translatable="yes">Log Out</property>
+                                                            <property name="action-name">win.relogin</property>
+                                                          </object>
+                                                        </child>
+                                                      </object>
+                                                    </child>
+                                                    <child type="bottom">
+                                                      <object class="GtkListBox">
+                                                        <property name="selection-mode">none</property>
+                                                        <style>
+                                                          <class name="navigation-sidebar"/>
+                                                        </style>
+                                                        <child>
+                                                          <object class="AdwActionRow" id="namerow">
+                                                            <property name="halign">fill</property>
+                                                            <property name="title-lines">1</property>
+                                                            <property name="subtitle-lines">1</property>
+                                                            <child type="prefix">
+                                                              <object class="AdwAvatar" id="avatar">
+                                                                <property name="size">30</property>
+                                                                <property name="margin-start">12</property>
+                                                                <property name="halign">start</property>
+                                                                <child>
+                                                                  <object class="GtkGestureClick">
+                                                                    <property name="button">2</property>
+                                                                    <signal name="released" handler="avatar_pressed_cb" swapped="true"/>
+                                                                  </object>
+                                                                </child>
+                                                              </object>
+                                                            </child>
+                                                            <child type="suffix">
+                                                              <object class="GtkToggleButton">
+                                                                <property name="valign">center</property>
+                                                                <property name="icon-name">applications-system-symbolic</property>
+                                                                <property name="action-name">setting.account</property>
+                                                                <style>
+                                                                  <class name="flat"/>
+                                                                </style>
+                                                              </object>
+                                                            </child>
+                                                          </object>
+                                                        </child>
+                                                      </object>
+                                                    </child>
+                                                    <property name="content">
+                                                      <object class="AdwSidebar" id="selectlist">
+                                                        <signal name="activated" handler="on_sidebar_activated" swapped="yes"/>
+                                                        <child>
+                                                          <object class="AdwSidebarSection">
+                                                            <property name="title" translatable="yes">Contents</property>
+                                                            <child>
+                                                              <object class="AdwSidebarItem">
+                                                                <property name="title" translatable="yes">Home</property>
+                                                                <property name="icon-name">go-home-symbolic</property>
+                                                              </object>
+                                                            </child>
+                                                            <child>
+                                                              <object class="AdwSidebarItem">
+                                                                <property name="title" translatable="yes">Liked</property>
+                                                                <property name="icon-name">emote-love-symbolic</property>
+                                                              </object>
+                                                            </child>
+                                                          </object>
+                                                        </child>
+                                                        <child>
+                                                          <object class="AdwSidebarSection" id="servers_section">
+                                                            <property name="title" translatable="yes">Servers</property>
+                                                          </object>
+                                                        </child>
+                                                      </object>
+                                                    </property>
                                                   </object>
-                                                </child>
+                                                </property>
                                               </object>
-                                            </child>
-                                            <child type="suffix">
-                                              <object class="GtkToggleButton">
-                                                <property name="valign">center</property>
-                                                <property name="icon-name">applications-system-symbolic</property>
-                                                <property name="action-name">setting.account</property>
-                                                <style>
-                                                  <class name="flat"/>
-                                                </style>
-                                              </object>
-                                            </child>
-                                          </object>
-                                        </child>
-                                      </object>
-                                    </child>
-                                    <property name="content">
-                                      <object class="AdwSidebar" id="selectlist">
-                                        <signal name="activated" handler="on_sidebar_activated" swapped="yes"/>
-                                        <child>
-                                          <object class="AdwSidebarSection">
-                                            <property name="title" translatable="yes">Contents</property>
-                                            <child>
-                                              <object class="AdwSidebarItem">
-                                                <property name="title" translatable="yes">Home</property>
-                                                <property name="icon-name">go-home-symbolic</property>
-                                              </object>
-                                            </child>
-                                            <child>
-                                              <object class="AdwSidebarItem">
-                                                <property name="title" translatable="yes">Liked</property>
-                                                <property name="icon-name">emote-love-symbolic</property>
-                                              </object>
-                                            </child>
-                                            <child>
-                                              <object class="AdwSidebarItem">
-                                                <property name="title" translatable="yes">Search</property>
-                                                <property name="icon-name">system-search-symbolic</property>
-                                              </object>
-                                            </child>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="AdwSidebarSection" id="servers_section">
-                                            <property name="title" translatable="yes">Servers</property>
-                                          </object>
-                                        </child>
-                                      </object>
-                                    </property>
-                                  </object>
-                                </property>
-                              </object>
-                            </property>
-                            <property name="content">
-                              <object class="AdwNavigationPage" id="navipage">
-                                <property name="title" translatable="yes"/>
-                                <property name="child">
-                                  <object class="AdwToolbarView" id="main_toolbar_view">
-                                    <property name="extend-content-to-bottom-edge">True</property>
-                                    <child type="top">
-                                      <object class="AdwHeaderBar">
-                                        <property name="show-back-button">False</property>
-                                        <child type="start">
-                                          <object class="GtkToggleButton" id="sidebar">
-                                            <property name="icon-name">sidebar-show-symbolic</property>
-                                            <property name="action-name">win.sidebar</property>
-                                          </object>
-                                        </child>
-                                        <child type="start">
-                                          <object class="GtkButton" id="popbutton">
-                                            <property name="icon-name">go-previous-symbolic</property>
-                                            <property name="visible">False</property>
-                                            <signal name="clicked" handler="on_pop" swapped="yes"/>
-                                          </object>
-                                        </child>
-                                        <child type="end">
-                                          <object class="GtkMenuButton">
-                                            <property name="icon-name">open-menu-symbolic</property>
-                                            <property name="popover">
-                                              <object class="GtkPopoverMenu">
-                                                <property name="menu-model">main-menu</property>
-                                                <child type="theme-switcher">
-                                                  <object class="ThemeSwitcher"/>
-                                                </child>
+                                            </property>
+                                            <property name="content">
+                                              <object class="AdwNavigationPage" id="navipage">
+                                                <property name="title" translatable="yes"/>
+                                                <property name="child">
+                                                  <object class="AdwToolbarView" id="nav_toolbar_view">
+                                                    <child type="top">
+                                                      <object class="AdwHeaderBar" id="nav_header_bar">
+                                                        <property name="show-back-button">False</property>
+                                                        <child type="start">
+                                                          <object class="GtkToggleButton" id="sidebar">
+                                                            <property name="icon-name">sidebar-show-symbolic</property>
+                                                            <property name="action-name">win.sidebar</property>
+                                                          </object>
+                                                        </child>
+                                                        <child type="start">
+                                                          <object class="HeaderSearchBar" id="header_search_bar">
+                                                            <signal name="search-activated" handler="on_header_search_activated" swapped="yes"/>
+                                                          </object>
+                                                        </child>
+                                                        <child type="end">
+                                                          <object class="GtkMenuButton">
+                                                            <property name="icon-name">open-menu-symbolic</property>
+                                                            <property name="popover">
+                                                              <object class="GtkPopoverMenu">
+                                                                <property name="menu-model">main-menu</property>
+                                                                <child type="theme-switcher">
+                                                                  <object class="ThemeSwitcher"/>
+                                                                </child>
+                                                              </object>
+                                                            </property>
+                                                          </object>
+                                                        </child>
+                                                      </object>
+                                                    </child>
+                                                    <property name="content">
+                                                      <object class="GtkStack" id="insidestack">
+                                                        <property name="hexpand">True</property>
+                                                        <property name="transition-type">crossfade</property>
+                                                        <property name="transition-duration">100</property>
+                                                        <child>
+                                                          <object class="GtkStackPage">
+                                                            <property name="name">homepage</property>
+                                                            <property name="child">
+                                                              <object class="AdwBin" id="homepage"/>
+                                                            </property>
+                                                          </object>
+                                                        </child>
+                                                        <child>
+                                                          <object class="GtkStackPage">
+                                                            <property name="name">likedpage</property>
+                                                            <property name="child">
+                                                              <object class="AdwBin" id="likedpage"/>
+                                                            </property>
+                                                          </object>
+                                                        </child>
+                                                      </object>
+                                                    </property>
+                                                  </object>
+                                                </property>
                                               </object>
                                             </property>
                                           </object>
-                                        </child>
+                                        </property>
                                       </object>
                                     </child>
-                                    <child type="bottom">
-                                      <object class="PlayerToolbarBox" id="player_toolbar_box">
-                                        <style>
-                                          <class name="music-player"/>
-                                        </style>
-                                      </object>
-                                    </child>
-                                    <property name="content">
-                                      <object class="GtkOverlay">
-                                        <child type="overlay">
-                                          <object class="GtkProgressBar" id="progressbar">
-                                            <property name="hexpand">True</property>
-                                            <property name="valign">start</property>
-                                            <style>
-                                              <class name="osd"/>
-                                            </style>
-                                          </object>
-                                        </child>
-                                        <child>
-                                          <object class="AdwNavigationView" id="mainview">
-                                            <style>
-                                              <class name="player-toolbar-scroll-area"/>
-                                            </style>
-                                            <child>
-                                              <object class="AdwNavigationPage" id="mainpage">
-                                                <property name="tag">mainpage</property>
-                                                <property name="title">Tsukimi</property>
-                                                <child>
-                                                  <object class="GtkStack" id="insidestack">
-                                                    <property name="hexpand">True</property>
-                                                    <property name="transition-type">crossfade</property>
-                                                    <property name="transition-duration">100</property>
-                                                    <child>
-                                                      <object class="GtkStackPage">
-                                                        <property name="name">homepage</property>
-                                                        <property name="child">
-                                                          <object class="AdwBin" id="homepage"/>
-                                                        </property>
-                                                      </object>
-                                                    </child>
-                                                    <child>
-                                                      <object class="GtkStackPage">
-                                                        <property name="name">likedpage</property>
-                                                        <property name="child">
-                                                          <object class="AdwBin" id="likedpage"/>
-                                                        </property>
-                                                      </object>
-                                                    </child>
-                                                    <child>
-                                                      <object class="GtkStackPage">
-                                                        <property name="name">searchpage</property>
-                                                        <property name="child">
-                                                          <object class="AdwBin" id="searchpage"/>
-                                                        </property>
-                                                      </object>
-                                                    </child>
-                                                  </object>
-                                                </child>
-                                              </object>
-                                            </child>
-                                          </object>
-                                        </child>
-                                      </object>
+                                  </object>
                                     </property>
                                   </object>
-                                </property>
+                                </child>
                               </object>
                             </property>
                           </object>

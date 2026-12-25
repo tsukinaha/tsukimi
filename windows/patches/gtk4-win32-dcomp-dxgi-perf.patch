@@ -1,0 +1,1590 @@
+diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
+--- gtk-orig/gdk/gdkframeclockidle.c
++++ gtk-patched/gdk/gdkframeclockidle.c
+@@ -32,6 +32,80 @@
+ #include "gdkprivate.h"
+ #include "gdkprofilerprivate.h"
+ 
++#ifdef G_OS_WIN32
++#include <windows.h>
++#ifndef CREATE_WAITABLE_TIMER_MANUAL_RESET
++#define CREATE_WAITABLE_TIMER_MANUAL_RESET 0x00000001
++#endif
++#ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
++#define CREATE_WAITABLE_TIMER_HIGH_RESOLUTION 0x00000002
++#endif
++
++typedef struct _GdkWin32TimerSource GdkWin32TimerSource;
++struct _GdkWin32TimerSource
++{
++  GSource source;
++  GPollFD poll_fd;
++  uint64_t target_time;
++};
++
++static gboolean
++gdk_win32_timer_source_prepare (GSource *source,
++                                gint    *timeout)
++{
++  GdkWin32TimerSource *self = (GdkWin32TimerSource *) source;
++
++  *timeout = -1;
++  return g_get_monotonic_time_ns () >= self->target_time;
++}
++
++static gboolean
++gdk_win32_timer_source_check (GSource *source)
++{
++  GdkWin32TimerSource *self = (GdkWin32TimerSource *) source;
++
++  return (self->poll_fd.revents & G_IO_IN) != 0 ||
++         g_get_monotonic_time_ns () >= self->target_time;
++}
++
++static gboolean
++gdk_win32_timer_source_dispatch (GSource     *source,
++                                 GSourceFunc  callback,
++                                 gpointer     user_data)
++{
++  GdkWin32TimerSource *self = (GdkWin32TimerSource *) source;
++
++  self->poll_fd.revents = 0;
++  if (!callback)
++    return G_SOURCE_REMOVE;
++
++  return callback (user_data);
++}
++
++static GSourceFuncs gdk_win32_timer_source_funcs = {
++  gdk_win32_timer_source_prepare,
++  gdk_win32_timer_source_check,
++  gdk_win32_timer_source_dispatch,
++  NULL,
++};
++
++static GSource *
++gdk_win32_timer_source_new (HANDLE   timer,
++                            uint64_t target_time)
++{
++  GSource *source = g_source_new (&gdk_win32_timer_source_funcs, sizeof (GdkWin32TimerSource));
++  GdkWin32TimerSource *self = (GdkWin32TimerSource *) source;
++
++  self->target_time = target_time;
++  self->poll_fd.fd = (gintptr) timer;
++  self->poll_fd.events = G_IO_IN;
++  self->poll_fd.revents = 0;
++  g_source_add_poll (source, &self->poll_fd);
++
++  return source;
++}
++#endif
++
+ #define FRAME_INTERVAL ((G_NSEC_PER_SEC + 30) / 60) /* nanoseconds */
+ 
+ typedef enum {
+@@ -56,6 +130,12 @@
+   gint64 freeze_time; /* in nanoseconds */
+ 
+   GSource *source;
++#ifdef G_OS_WIN32
++  HANDLE hr_timer;
++  uint64_t win32_next_target;
++  guint hr_timer_unavailable : 1;
++  guint source_is_paced : 1;
++#endif
+ 
+   guint paint_is_thaw : 1;
+ };
+@@ -77,10 +157,32 @@
+   GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
+ 
+   g_clear_pointer (&priv->source, g_source_destroy);
++#ifdef G_OS_WIN32
++  priv->source_is_paced = FALSE;
++  if (priv->hr_timer != NULL)
++    CancelWaitableTimer (priv->hr_timer);
++#endif
+ 
+   G_OBJECT_CLASS (gdk_frame_clock_idle_parent_class)->dispose (object);
+ }
+ 
++#ifdef G_OS_WIN32
++static void
++gdk_frame_clock_idle_finalize (GObject *object)
++{
++  GdkFrameClockIdle *self = GDK_FRAME_CLOCK_IDLE (object);
++  GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
++
++  if (priv->hr_timer != NULL)
++    {
++      CloseHandle (priv->hr_timer);
++      priv->hr_timer = NULL;
++    }
++
++  G_OBJECT_CLASS (gdk_frame_clock_idle_parent_class)->finalize (object);
++}
++#endif
++
+ /* Note: This is never called on first frame, so
+  * smoothed_frame_time_base != 0 and we have a valid frame_interval. */
+ static uint64_t
+@@ -170,10 +272,32 @@
+ static inline gint
+ get_source_priority (GdkFrameClockIdle *self)
+ {
++#ifdef G_OS_WIN32
++  GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
++  GdkFrameClock *clock = GDK_FRAME_CLOCK (self);
++
++  if (gdk_frame_clock_get_requested (clock) & GDK_FRAME_CLOCK_PHASE_FLUSH_EVENTS)
++    return GDK_PRIORITY_EVENTS + 1;
++
++  /* On Windows, GLib's g_poll() (MsgWaitForMultipleObjectsEx) returns only the
++   * lowest-index signaled handle (context->wakeup) when waiting with a non-zero
++   * timeout. Running a paced waitable-timer source at GDK_PRIORITY_EVENTS (0)
++   * lets IO, resize (110), and idle (200) callbacks run freely while
++   * now < target_time, while guaranteeing the animation frame fires on time the
++   * instant target_time is reached. Never elevate an unpaced (interval == 0)
++   * immediate timeout source to priority 0, or it will starve resize and idle
++   * sources across the entire animation.
++   */
++  if (priv->source_is_paced && gdk_frame_clock_is_updating (clock))
++    return GDK_PRIORITY_EVENTS;
++  else
++    return GDK_PRIORITY_REDRAW;
++#else
+   if (gdk_frame_clock_get_requested (GDK_FRAME_CLOCK (self)) & GDK_FRAME_CLOCK_PHASE_FLUSH_EVENTS)
+     return GDK_PRIORITY_EVENTS + 1;
+   else
+     return GDK_PRIORITY_REDRAW;
++#endif
+ }
+ 
+ static gboolean gdk_frame_clock_source_cb (void *data);
+@@ -187,18 +311,71 @@
+   if (should_run_source (self) && priv->source == NULL)
+     {
+       uint64_t interval = 0;
++      uint64_t now = 0;
+ 
+       if (priv->min_next_frame_time != 0 &&
+           !GDK_DEBUG_CHECK (NO_VSYNC))
+         {
+-          uint64_t now = g_get_monotonic_time_ns ();
++          now = g_get_monotonic_time_ns ();
+           if (now < priv->min_next_frame_time)
+             interval = priv->min_next_frame_time - now;
+         }
+ 
++#ifdef G_OS_WIN32
++      priv->source_is_paced = FALSE;
++
++      /* Leave up to a 1ms wake margin before the deadline so Windows waitable
++       * timer scheduler jitter (0.5-1ms) never misses a 240Hz (4.17ms) VBlank;
++       * D3D12 Present1(SyncInterval=1) performs the final hardware VSync lock.
++       */
++      {
++        uint64_t period = priv->smoothed_frame_time_period ? priv->smoothed_frame_time_period : FRAME_INTERVAL;
++        uint64_t wake_margin = MIN ((uint64_t) 1000000, period / 4);
++
++        if (interval > wake_margin)
++          interval -= wake_margin;
++        else
++          interval = 0;
++      }
++
++      if (interval > 0 && priv->hr_timer == NULL && !priv->hr_timer_unavailable)
++        {
++          priv->hr_timer = CreateWaitableTimerExW (NULL,
++                                                   NULL,
++                                                   CREATE_WAITABLE_TIMER_MANUAL_RESET |
++                                                   CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
++                                                   TIMER_ALL_ACCESS);
++          if (priv->hr_timer == NULL)
++            priv->hr_timer_unavailable = TRUE;
++        }
++
++      if (interval > 0 && priv->hr_timer != NULL)
++        {
++          LARGE_INTEGER due_time;
++          LONGLONG ticks_100ns = (LONGLONG) (interval / 100);
++
++          if (ticks_100ns < 1)
++            ticks_100ns = 1;
++          due_time.QuadPart = -ticks_100ns;
++
++          if (SetWaitableTimer (priv->hr_timer, &due_time, 0, NULL, NULL, FALSE))
++            {
++              priv->source = gdk_win32_timer_source_new (priv->hr_timer, now + interval);
++              priv->source_is_paced = TRUE;
++            }
++        }
++
++      if (priv->source == NULL)
++        {
++G_GNUC_BEGIN_IGNORE_DEPRECATIONS
++          priv->source = g_timeout_source_new_ns (interval);
++G_GNUC_END_IGNORE_DEPRECATIONS
++        }
++#else
+ G_GNUC_BEGIN_IGNORE_DEPRECATIONS
+       priv->source = g_timeout_source_new_ns (interval);
+ G_GNUC_END_IGNORE_DEPRECATIONS
++#endif
+       g_source_set_static_name (priv->source, "[gtk] gdk_frame_clock_frame");
+       g_source_set_callback (priv->source,
+                              gdk_frame_clock_source_cb, 
+@@ -218,7 +395,14 @@
+   GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
+ 
+   if (!should_run_source (self))
+-    g_clear_pointer (&priv->source, g_source_destroy);
++    {
++      g_clear_pointer (&priv->source, g_source_destroy);
++#ifdef G_OS_WIN32
++      priv->source_is_paced = FALSE;
++      if (priv->hr_timer != NULL)
++        CancelWaitableTimer (priv->hr_timer);
++#endif
++    }
+ }
+ 
+ static uint64_t
+@@ -230,6 +414,23 @@
+ 
+   frame_interval = gdk_frame_clock_get_refresh_interval (GDK_FRAME_CLOCK (self));
+ 
++#ifdef G_OS_WIN32
++  /* Win32 does not receive compositor vblank thaw callbacks, so grid-snapping
++   * frame times against refresh_interval introduces 0x/2x delta_time jitter
++   * whenever frame duration does not align with the refresh grid. Report the
++   * actual monotonic frame time directly while keeping frame_interval for
++   * waitable-timer pacing.
++   */
++  if (!priv->paint_is_thaw)
++    {
++      priv->smoothed_frame_time_base = MAX (frame_time, priv->smoothed_frame_time_reported);
++      priv->smoothed_frame_time_phase = 0;
++      priv->smoothed_frame_time_period = frame_interval;
++      priv->smoothed_frame_time_reported = priv->smoothed_frame_time_base;
++      return priv->smoothed_frame_time_base;
++    }
++#endif
++
+   /*
+    * The first clock cycle of an animation might have been triggered by some external event. An external
+    * event can be an input event, an expired timer, data arriving over the network etc. This can happen at
+@@ -339,6 +540,15 @@
+       return now;
+     }
+ 
++#ifdef G_OS_WIN32
++  if (!priv->paint_is_thaw)
++    {
++      new_smoothed_time = MAX (now, priv->smoothed_frame_time_reported);
++      priv->smoothed_frame_time_reported = new_smoothed_time;
++      return new_smoothed_time;
++    }
++#endif
++
+   /* Since time is monotonic this is <= what we will pick for the next cycle, but
+      more likely than not it will be equal if we're doing a constant animation. */
+   new_smoothed_time = compute_smooth_frame_time (self, now, FALSE,
+@@ -377,8 +587,35 @@
+        * simply advanced in increments of the refresh interval, but this time we are in sync with the vsync. If we start
+        * receiving "frame drawn" events shortly after losing them, then we should still be in sync.
+        */
++#ifdef G_OS_WIN32
++      {
++        uint64_t period = priv->smoothed_frame_time_period;
++        uint64_t now = g_get_monotonic_time_ns ();
++        uint64_t wake_margin;
++
++        if (period == 0)
++          period = FRAME_INTERVAL;
++        wake_margin = MIN ((uint64_t) 1000000, period / 4);
++
++        if (priv->win32_next_target == 0)
++          priv->win32_next_target = priv->smoothed_frame_time_base + period;
++        else
++          priv->win32_next_target += period;
++
++        /* If we already passed (or are within the wake margin of) the target
++         * due to frame overrun or Present1(SyncInterval=1) blocking until
++         * VBlank, pace forward from now so the waitable timer actually sleeps
++         * and gives resize/idle callbacks a window between frames.
++         */
++        if (priv->win32_next_target <= now + wake_margin)
++          priv->win32_next_target = now + period;
++
++        priv->min_next_frame_time = priv->win32_next_target;
++      }
++#else
+       uint64_t smooth_cycle_start = priv->smoothed_frame_time_base - priv->smoothed_frame_time_phase;
+       priv->min_next_frame_time = smooth_cycle_start + priv->smoothed_frame_time_period;
++#endif
+ 
+       maybe_start_idle (self, FALSE);
+     }
+@@ -413,6 +650,15 @@
+   GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
+ 
+   priv->smooth_phase_state = SMOOTH_PHASE_STATE_AWAIT_FIRST;
++#ifdef G_OS_WIN32
++  priv->win32_next_target = 0;
++  if (priv->source != NULL)
++    {
++      int priority = get_source_priority (self);
++      if (priority != g_source_get_priority (priv->source))
++        g_source_set_priority (priv->source, priority);
++    }
++#endif
+   maybe_start_idle (self, FALSE);
+ }
+ 
+@@ -423,6 +669,15 @@
+   GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
+ 
+   maybe_stop_idle (self);
++#ifdef G_OS_WIN32
++  priv->win32_next_target = 0;
++  if (priv->source != NULL)
++    {
++      int priority = get_source_priority (self);
++      if (priority != g_source_get_priority (priv->source))
++        g_source_set_priority (priv->source, priority);
++    }
++#endif
+   priv->smooth_phase_state = SMOOTH_PHASE_STATE_VALID;
+ }
+ 
+@@ -435,6 +690,9 @@
+   if (GDK_PROFILER_IS_RUNNING)
+     priv->freeze_time = GDK_PROFILER_CURRENT_TIME;
+ 
++#ifdef G_OS_WIN32
++  priv->win32_next_target = 0;
++#endif
+   maybe_stop_idle (self);
+ }
+ 
+@@ -463,6 +721,9 @@
+   GdkFrameClockClass *frame_clock_class = (GdkFrameClockClass *)klass;
+ 
+   gobject_class->dispose = gdk_frame_clock_idle_dispose;
++#ifdef G_OS_WIN32
++  gobject_class->finalize = gdk_frame_clock_idle_finalize;
++#endif
+ 
+   frame_clock_class->compute_frame_time = gdk_frame_clock_idle_compute_frame_time;
+   frame_clock_class->request_phase = gdk_frame_clock_idle_request_phase;
+diff -ruN gtk-orig/gdk/gdkglcontextprivate.h gtk-patched/gdk/gdkglcontextprivate.h
+--- gtk-orig/gdk/gdkglcontextprivate.h	2026-12-22 23:37:35.722416221 +0800
++++ gtk-patched/gdk/gdkglcontextprivate.h	2026-12-22 23:40:10.584423879 +0800
+@@ -92,6 +92,7 @@
+                                                                  GdkGLContext          *other);
+ 
+   guint                 (* get_default_framebuffer)             (GdkGLContext          *self);
++  gboolean              (* is_backbuffer_flipped)               (GdkGLContext          *self);
+ };
+ 
+ typedef struct {
+diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay-win32.c
+--- gtk-orig/gdk/win32/gdkdisplay-win32.c	2026-12-22 23:38:00.049312656 +0800
++++ gtk-patched/gdk/win32/gdkdisplay-win32.c	2026-12-22 23:42:18.499195263 +0800
+@@ -39,6 +39,11 @@
+ 
+ #include <dwmapi.h>
+ #include <shellscalingapi.h>
++#if defined(__has_include)
++#if __has_include(<dxgi1_6.h>)
++#include <dxgi1_6.h>
++#endif
++#endif
+ 
+ #ifdef HAVE_EGL
+ # include <epoxy/egl.h>
+@@ -427,7 +432,10 @@
+                                       ID3D12Device      **d3d12_device,
+                                       GError            **error)
+ {
+-  IDXGIAdapter1 *adapter;
++  IDXGIAdapter1 *adapter = NULL;
++#ifdef __IDXGIFactory6_INTERFACE_DEFINED__
++  IDXGIFactory6 *dxgi_factory6 = NULL;
++#endif
+   HRESULT hr;
+   guint i;
+ 
+@@ -445,9 +453,29 @@
+   /* This function records the first error in the error variable and then
+      sets error = NULL to ignore future errors. */
+ 
+-  for (i = 0; IDXGIFactory4_EnumAdapters1 (self->dxgi_factory, i, &adapter) != DXGI_ERROR_NOT_FOUND; i++)
++#ifdef __IDXGIFactory6_INTERFACE_DEFINED__
++  if (required == 0 && g_getenv ("GDK_WIN32_NO_HIGH_PERF_GPU") == NULL)
++    IDXGIFactory4_QueryInterface (self->dxgi_factory, &IID_IDXGIFactory6, (void **) &dxgi_factory6);
++#endif
++
++  for (i = 0; ; i++)
+     {
+       DXGI_ADAPTER_DESC1 desc;
++      HRESULT enum_hr;
++
++#ifdef __IDXGIFactory6_INTERFACE_DEFINED__
++      if (dxgi_factory6 != NULL)
++        enum_hr = IDXGIFactory6_EnumAdapterByGpuPreference (dxgi_factory6,
++                                                            i,
++                                                            DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
++                                                            &IID_IDXGIAdapter1,
++                                                            (void **) &adapter);
++      else
++#endif
++        enum_hr = IDXGIFactory4_EnumAdapters1 (self->dxgi_factory, i, &adapter);
++
++      if (enum_hr == DXGI_ERROR_NOT_FOUND || FAILED (enum_hr) || adapter == NULL)
++        break;
+ 
+       hr = IDXGIAdapter1_GetDesc1 (adapter, &desc);
+       if (!gdk_win32_check_hresult (hr, error, "Failed to get adapter description"))
+@@ -501,9 +529,15 @@
+         }
+ 
+       gdk_win32_com_clear (&adapter);
++#ifdef __IDXGIFactory6_INTERFACE_DEFINED__
++      gdk_win32_com_clear (&dxgi_factory6);
++#endif
+       return TRUE;
+     }
+ 
++#ifdef __IDXGIFactory6_INTERFACE_DEFINED__
++  gdk_win32_com_clear (&dxgi_factory6);
++#endif
+   g_set_error (error, GDK_WIN32_HRESULT_ERROR, DXGI_ERROR_NOT_FOUND, "No adapters available");
+   return FALSE;
+ }
+@@ -514,11 +548,7 @@
+   const GUID my_IID_IDCompositionDevice = { 0xC37EA93A,0xE7AA,0x450D, { 0xB1,0x6F,0x97,0x46,0xCB,0x04,0x07,0xF3 } };
+   IDXGIDevice *dxgi_device;
+ 
+-  /* DComp is opt-in (GDK_DEBUG=dcomp) because it causes issues with the GL and
+-   * Vulkan renderers (e.g. black borders). The Cairo renderer works fine with
+-   * DComp. Re-enable DComp by default when the D3D12 renderer lands and
+-   * becomes the default on Windows. */
+-  if (!GDK_DISPLAY_DEBUG_CHECK (GDK_DISPLAY (self), DCOMP))
++  if (self->d3d11_device == NULL || g_getenv ("GDK_WIN32_NO_DCOMP") != NULL)
+     return;
+   
+   hr_warn (ID3D11Device_QueryInterface (self->d3d11_device, &IID_IDXGIDevice, (void **) &dxgi_device));
+diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.h gtk-patched/gdk/win32/gdkdisplay-win32.h
+--- gtk-orig/gdk/win32/gdkdisplay-win32.h	2026-12-22 23:38:05.671065108 +0800
++++ gtk-patched/gdk/win32/gdkdisplay-win32.h	2026-12-22 23:40:10.584671860 +0800
+@@ -177,6 +177,8 @@
+   guint hasWglARBCreateContext : 1;
+   guint hasWglARBPixelFormat : 1;
+   guint hasGlWINSwapHint : 1;
++  guint hasWglEXTSwapControl : 1;
++  guint hasWglNVDXInterop2 : 1;
+ 
+   struct {
+     guint disallow_swap_exchange : 1;
+diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c gtk-patched/gdk/win32/gdkglcontext-win32-wgl.c
+--- gtk-orig/gdk/win32/gdkglcontext-win32-wgl.c	2026-12-22 23:38:11.848905908 +0800
++++ gtk-patched/gdk/win32/gdkglcontext-win32-wgl.c	2026-12-22 23:40:10.584800224 +0800
+@@ -41,7 +41,18 @@
+ #include <epoxy/wgl.h>
+ 
+ /* libepoxy doesn't know about GL_WIN_swap_hint */
+-typedef void (WINAPI *glAddSwapHintRectWIN_t) (GLint, GLint, GLsizei, GLsizei);
++typedef void   (WINAPI *glAddSwapHintRectWIN_t) (GLint, GLint, GLsizei, GLsizei);
++typedef BOOL   (WINAPI *wglSwapIntervalEXT_t) (int);
++typedef HANDLE (WINAPI *wglDXOpenDeviceNV_t) (void *);
++typedef BOOL   (WINAPI *wglDXCloseDeviceNV_t) (HANDLE);
++typedef HANDLE (WINAPI *wglDXRegisterObjectNV_t) (HANDLE, void *, GLuint, GLenum, GLenum);
++typedef BOOL   (WINAPI *wglDXUnregisterObjectNV_t) (HANDLE, HANDLE);
++typedef BOOL   (WINAPI *wglDXLockObjectsNV_t) (HANDLE, GLint, HANDLE *);
++typedef BOOL   (WINAPI *wglDXUnlockObjectsNV_t) (HANDLE, GLint, HANDLE *);
++
++#ifndef WGL_ACCESS_READ_WRITE_NV
++#define WGL_ACCESS_READ_WRITE_NV 0x0001
++#endif
+ 
+ struct _GdkWin32GLContextWGL
+ {
+@@ -49,6 +60,9 @@
+ 
+   HGLRC wgl_context;
+   guint double_buffered : 1;
++  guint use_dxgi_interop : 1;
++  guint dxgi_first_present : 1;
++  guint dxgi_locked : 1;
+ 
+   enum {
+     SWAP_METHOD_UNDEFINED = 0,
+@@ -57,6 +71,24 @@
+   } swap_method;
+ 
+   glAddSwapHintRectWIN_t ptr_glAddSwapHintRectWIN;
++
++  wglDXOpenDeviceNV_t ptr_wglDXOpenDeviceNV;
++  wglDXCloseDeviceNV_t ptr_wglDXCloseDeviceNV;
++  wglDXRegisterObjectNV_t ptr_wglDXRegisterObjectNV;
++  wglDXUnregisterObjectNV_t ptr_wglDXUnregisterObjectNV;
++  wglDXLockObjectsNV_t ptr_wglDXLockObjectsNV;
++  wglDXUnlockObjectsNV_t ptr_wglDXUnlockObjectsNV;
++
++  IDXGISwapChain3 *swap_chain;
++  ID3D11Texture2D *interop_texture;
++  HANDLE dx_device_handle;
++  HANDLE dx_object_handle;
++  GLuint interop_fbo;
++  GLuint interop_gl_tex;
++  guint interop_width;
++  guint interop_height;
++  guint swapchain_width;
++  guint swapchain_height;
+ };
+ 
+ typedef struct _GdkWin32GLContextClass    GdkWin32GLContextWGLClass;
+@@ -69,6 +101,218 @@
+   return GetDC (display_win32->hwnd);
+ }
+ 
++static gboolean
++gdk_win32_gl_context_wgl_load_dx_interop_procs (GdkWin32GLContextWGL *self)
++{
++  if (self->ptr_wglDXOpenDeviceNV != NULL)
++    return TRUE;
++
++  self->ptr_wglDXOpenDeviceNV = (wglDXOpenDeviceNV_t) (void *) wglGetProcAddress ("wglDXOpenDeviceNV");
++  self->ptr_wglDXCloseDeviceNV = (wglDXCloseDeviceNV_t) (void *) wglGetProcAddress ("wglDXCloseDeviceNV");
++  self->ptr_wglDXRegisterObjectNV = (wglDXRegisterObjectNV_t) (void *) wglGetProcAddress ("wglDXRegisterObjectNV");
++  self->ptr_wglDXUnregisterObjectNV = (wglDXUnregisterObjectNV_t) (void *) wglGetProcAddress ("wglDXUnregisterObjectNV");
++  self->ptr_wglDXLockObjectsNV = (wglDXLockObjectsNV_t) (void *) wglGetProcAddress ("wglDXLockObjectsNV");
++  self->ptr_wglDXUnlockObjectsNV = (wglDXUnlockObjectsNV_t) (void *) wglGetProcAddress ("wglDXUnlockObjectsNV");
++
++  return self->ptr_wglDXOpenDeviceNV &&
++         self->ptr_wglDXCloseDeviceNV &&
++         self->ptr_wglDXRegisterObjectNV &&
++         self->ptr_wglDXUnregisterObjectNV &&
++         self->ptr_wglDXLockObjectsNV &&
++         self->ptr_wglDXUnlockObjectsNV;
++}
++
++static void
++gdk_win32_gl_context_wgl_destroy_dxgi_buffers (GdkWin32GLContextWGL *self,
++                                               gboolean              gl_current)
++{
++  if (self->dxgi_locked && self->dx_device_handle && self->dx_object_handle && self->ptr_wglDXUnlockObjectsNV)
++    {
++      self->ptr_wglDXUnlockObjectsNV (self->dx_device_handle, 1, &self->dx_object_handle);
++      self->dxgi_locked = FALSE;
++    }
++
++  if (gl_current && self->interop_fbo != 0)
++    {
++      glDeleteFramebuffers (1, &self->interop_fbo);
++      self->interop_fbo = 0;
++    }
++  else
++    {
++      self->interop_fbo = 0;
++    }
++
++  if (self->dx_device_handle && self->dx_object_handle && self->ptr_wglDXUnregisterObjectNV)
++    {
++      self->ptr_wglDXUnregisterObjectNV (self->dx_device_handle, self->dx_object_handle);
++      self->dx_object_handle = NULL;
++    }
++
++  if (gl_current && self->interop_gl_tex != 0)
++    {
++      glDeleteTextures (1, &self->interop_gl_tex);
++      self->interop_gl_tex = 0;
++    }
++  else
++    {
++      self->interop_gl_tex = 0;
++    }
++
++  gdk_win32_com_clear (&self->interop_texture);
++  self->interop_width = 0;
++  self->interop_height = 0;
++}
++
++static void
++gdk_win32_gl_context_wgl_cleanup_dxgi (GdkWin32GLContextWGL *self,
++                                       gboolean              gl_current)
++{
++  gdk_win32_gl_context_wgl_destroy_dxgi_buffers (self, gl_current);
++
++  if (self->dx_device_handle && self->ptr_wglDXCloseDeviceNV)
++    {
++      self->ptr_wglDXCloseDeviceNV (self->dx_device_handle);
++      self->dx_device_handle = NULL;
++    }
++
++  gdk_win32_com_clear (&self->swap_chain);
++  self->swapchain_width = 0;
++  self->swapchain_height = 0;
++  self->use_dxgi_interop = FALSE;
++  self->dxgi_first_present = FALSE;
++}
++
++static gboolean
++gdk_win32_gl_context_wgl_ensure_dxgi_buffers (GdkWin32GLContextWGL *self,
++                                              guint                 width,
++                                              guint                 height)
++{
++  GdkWin32Display *display = GDK_WIN32_DISPLAY (gdk_draw_context_get_display (GDK_DRAW_CONTEXT (self)));
++  ID3D11Device *d3d11_device = gdk_win32_display_get_d3d11_device (display);
++  GLenum status;
++
++  width = MAX (width, 1);
++  height = MAX (height, 1);
++
++  if (self->interop_fbo != 0 &&
++      self->dx_object_handle != NULL &&
++      self->interop_width == width &&
++      self->interop_height == height &&
++      self->swapchain_width == width &&
++      self->swapchain_height == height)
++    return TRUE;
++
++  if (!d3d11_device || !self->swap_chain || !gdk_win32_gl_context_wgl_load_dx_interop_procs (self))
++    return FALSE;
++
++  if (self->dx_device_handle == NULL)
++    {
++      self->dx_device_handle = self->ptr_wglDXOpenDeviceNV (d3d11_device);
++      if (self->dx_device_handle == NULL)
++        {
++          g_warning ("wglDXOpenDeviceNV failed");
++          return FALSE;
++        }
++    }
++
++  gdk_win32_gl_context_wgl_destroy_dxgi_buffers (self, TRUE);
++
++  if (self->swapchain_width != width || self->swapchain_height != height)
++    {
++      ID3D11DeviceContext *d3d11_ctx = NULL;
++      HRESULT hr;
++
++      ID3D11Device_GetImmediateContext (d3d11_device, &d3d11_ctx);
++      if (d3d11_ctx)
++        {
++          ID3D11DeviceContext_ClearState (d3d11_ctx);
++          ID3D11DeviceContext_Flush (d3d11_ctx);
++          gdk_win32_com_clear (&d3d11_ctx);
++        }
++
++      hr = IDXGISwapChain3_ResizeBuffers (self->swap_chain,
++                                          0,
++                                          width,
++                                          height,
++                                          DXGI_FORMAT_UNKNOWN,
++                                          0);
++      if (FAILED (hr))
++        {
++          hr_warn (hr);
++          return FALSE;
++        }
++
++      self->swapchain_width = width;
++      self->swapchain_height = height;
++      self->dxgi_first_present = TRUE;
++    }
++
++  if (FAILED (ID3D11Device_CreateTexture2D (d3d11_device,
++                                            (&(D3D11_TEXTURE2D_DESC) {
++                                                .Width = width,
++                                                .Height = height,
++                                                .MipLevels = 1,
++                                                .ArraySize = 1,
++                                                .Format = DXGI_FORMAT_B8G8R8A8_UNORM,
++                                                .SampleDesc = {
++                                                    .Count = 1,
++                                                    .Quality = 0,
++                                                },
++                                                .Usage = D3D11_USAGE_DEFAULT,
++                                                .BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE,
++                                                .CPUAccessFlags = 0,
++                                                .MiscFlags = 0,
++                                            }),
++                                            NULL,
++                                            &self->interop_texture)))
++    {
++      g_warning ("Failed to create D3D11 interop texture (%ux%u)", width, height);
++      return FALSE;
++    }
++
++  glGenTextures (1, &self->interop_gl_tex);
++  self->dx_object_handle = self->ptr_wglDXRegisterObjectNV (self->dx_device_handle,
++                                                            self->interop_texture,
++                                                            self->interop_gl_tex,
++                                                            GL_TEXTURE_2D,
++                                                            WGL_ACCESS_READ_WRITE_NV);
++  if (self->dx_object_handle == NULL)
++    {
++      g_warning ("wglDXRegisterObjectNV failed (%ux%u)", width, height);
++      gdk_win32_gl_context_wgl_destroy_dxgi_buffers (self, TRUE);
++      return FALSE;
++    }
++
++  glGenFramebuffers (1, &self->interop_fbo);
++  if (!self->ptr_wglDXLockObjectsNV (self->dx_device_handle, 1, &self->dx_object_handle))
++    {
++      g_warning ("wglDXLockObjectsNV failed during FBO setup");
++      gdk_win32_gl_context_wgl_destroy_dxgi_buffers (self, TRUE);
++      return FALSE;
++    }
++
++  glBindFramebuffer (GL_FRAMEBUFFER, self->interop_fbo);
++  glFramebufferTexture2D (GL_FRAMEBUFFER,
++                          GL_COLOR_ATTACHMENT0,
++                          GL_TEXTURE_2D,
++                          self->interop_gl_tex,
++                          0);
++  status = glCheckFramebufferStatus (GL_FRAMEBUFFER);
++  glBindFramebuffer (GL_FRAMEBUFFER, 0);
++  self->ptr_wglDXUnlockObjectsNV (self->dx_device_handle, 1, &self->dx_object_handle);
++
++  if (status != GL_FRAMEBUFFER_COMPLETE)
++    {
++      g_warning ("DXGI interop FBO incomplete: 0x%x", status);
++      gdk_win32_gl_context_wgl_destroy_dxgi_buffers (self, TRUE);
++      return FALSE;
++    }
++
++  self->interop_width = width;
++  self->interop_height = height;
++  return TRUE;
++}
++
+ static void
+ gdk_win32_gl_context_wgl_dispose (GObject *gobject)
+ {
+@@ -76,6 +320,17 @@
+ 
+   if (context_wgl->wgl_context != NULL)
+     {
++      if (context_wgl->use_dxgi_interop || context_wgl->dx_device_handle || context_wgl->swap_chain)
++        {
++          gboolean is_current = (gdk_win32_private_wglGetCurrentContext () == context_wgl->wgl_context);
++          if (!is_current)
++            {
++              gdk_gl_context_make_current (GDK_GL_CONTEXT (context_wgl));
++              is_current = (gdk_win32_private_wglGetCurrentContext () == context_wgl->wgl_context);
++            }
++          gdk_win32_gl_context_wgl_cleanup_dxgi (context_wgl, is_current);
++        }
++
+       if (gdk_win32_private_wglGetCurrentContext () == context_wgl->wgl_context)
+         gdk_win32_private_wglMakeCurrent (NULL, NULL);
+ 
+@@ -83,11 +338,57 @@
+ 
+       g_clear_pointer (&context_wgl->wgl_context, gdk_win32_private_wglDeleteContext);
+     }
++  else
++    {
++      gdk_win32_gl_context_wgl_cleanup_dxgi (context_wgl, FALSE);
++    }
+ 
+   G_OBJECT_CLASS (gdk_win32_gl_context_wgl_parent_class)->dispose (gobject);
+ }
+ 
+ static void
++gdk_win32_gl_context_wgl_begin_frame (GdkDrawContext  *draw_context,
++                                      gpointer         context_data,
++                                      cairo_region_t  *region,
++                                      GdkColorState  **out_color_state,
++                                      GdkMemoryDepth  *out_depth)
++{
++  GdkGLContext *context = GDK_GL_CONTEXT (draw_context);
++  GdkWin32GLContextWGL *self = GDK_WIN32_GL_CONTEXT_WGL (context);
++  guint width = 0, height = 0;
++
++  if (self->use_dxgi_interop)
++    {
++      gdk_draw_context_get_buffer_size (draw_context, &width, &height);
++      width = MAX (width, 1);
++      height = MAX (height, 1);
++      if (self->interop_width != width || self->interop_height != height)
++        self->dxgi_first_present = TRUE;
++    }
++
++  GDK_DRAW_CONTEXT_CLASS (gdk_win32_gl_context_wgl_parent_class)->begin_frame (draw_context,
++                                                                               context_data,
++                                                                               region,
++                                                                               out_color_state,
++                                                                               out_depth);
++
++  if (self->use_dxgi_interop)
++    {
++      gdk_gl_context_make_current (context);
++      if (gdk_win32_gl_context_wgl_ensure_dxgi_buffers (self, width, height) &&
++          self->dx_object_handle != NULL &&
++          !self->dxgi_locked)
++        {
++          if (self->ptr_wglDXLockObjectsNV (self->dx_device_handle, 1, &self->dx_object_handle))
++            {
++              self->dxgi_locked = TRUE;
++              glBindFramebuffer (GL_FRAMEBUFFER, self->interop_fbo);
++            }
++        }
++    }
++}
++
++static void
+ gdk_win32_gl_context_wgl_end_frame (GdkDrawContext *draw_context,
+                                     gpointer        context_data,
+                                     cairo_region_t *painted)
+@@ -101,6 +402,44 @@
+ 
+   gdk_profiler_add_mark (GDK_PROFILER_CURRENT_TIME, 0, "win32", "swap buffers");
+ 
++  if (context_wgl->use_dxgi_interop && context_wgl->swap_chain && context_wgl->interop_texture)
++    {
++      GdkWin32Display *display = GDK_WIN32_DISPLAY (gdk_draw_context_get_display (draw_context));
++      ID3D11Device *d3d11_device = gdk_win32_display_get_d3d11_device (display);
++      ID3D11DeviceContext *d3d11_ctx = NULL;
++      ID3D11Texture2D *backbuffer = NULL;
++
++      glFlush ();
++
++      if (context_wgl->dxgi_locked)
++        {
++          context_wgl->ptr_wglDXUnlockObjectsNV (context_wgl->dx_device_handle, 1, &context_wgl->dx_object_handle);
++          context_wgl->dxgi_locked = FALSE;
++        }
++
++      ID3D11Device_GetImmediateContext (d3d11_device, &d3d11_ctx);
++      if (d3d11_ctx &&
++          SUCCEEDED (IDXGISwapChain3_GetBuffer (context_wgl->swap_chain,
++                                                0,
++                                                &IID_ID3D11Texture2D,
++                                                (void **) &backbuffer)))
++        {
++          DXGI_PRESENT_PARAMETERS params = { 0 };
++
++          ID3D11DeviceContext_CopyResource (d3d11_ctx,
++                                            (ID3D11Resource *) backbuffer,
++                                            (ID3D11Resource *) context_wgl->interop_texture);
++          gdk_win32_com_clear (&backbuffer);
++
++          hr_warn (IDXGISwapChain3_Present1 (context_wgl->swap_chain, 0, 0, &params));
++          context_wgl->dxgi_first_present = FALSE;
++        }
++
++      gdk_win32_com_clear (&backbuffer);
++      gdk_win32_com_clear (&d3d11_ctx);
++      return;
++    }
++
+   /* context->old_updated_area[0] contains this frame's updated region
+    * (what actually changed since the previous frame) */
+   if (context_wgl->ptr_glAddSwapHintRectWIN &&
+@@ -137,6 +476,14 @@
+ {
+   GdkWin32GLContextWGL *self = GDK_WIN32_GL_CONTEXT_WGL (gl_context);
+ 
++  if (self->use_dxgi_interop)
++    {
++      if (self->dxgi_first_present || self->interop_width == 0)
++        return GDK_GL_CONTEXT_CLASS (gdk_win32_gl_context_wgl_parent_class)->get_damage (gl_context);
++
++      return cairo_region_create ();
++    }
++
+   if (!self->double_buffered ||
+       self->swap_method == SWAP_METHOD_COPY)
+     {
+@@ -327,7 +674,8 @@
+ 
+   attribs_commit (&attribs);
+ 
+-  attribs_add (&attribs, WGL_SUPPORT_GDI_ARB, GL_TRUE);
++  if (!gdk_win32_display_get_dcomp_device (display_win32))
++    attribs_add (&attribs, WGL_SUPPORT_GDI_ARB, GL_TRUE);
+ 
+   attribs_add_static_array (&attribs, attribs_ancillary_buffers);
+ 
+@@ -558,6 +906,29 @@
+         epoxy_has_wgl_extension (hdc, "WGL_ARB_pixel_format");
+       display_win32->hasGlWINSwapHint =
+         epoxy_has_gl_extension ("GL_WIN_swap_hint");
++      display_win32->hasWglEXTSwapControl =
++        epoxy_has_wgl_extension (hdc, "WGL_EXT_swap_control");
++
++      if (epoxy_has_wgl_extension (hdc, "WGL_NV_DX_interop2") &&
++          display_win32->d3d11_device != NULL)
++        {
++          wglDXOpenDeviceNV_t p_open = (wglDXOpenDeviceNV_t) (void *) wglGetProcAddress ("wglDXOpenDeviceNV");
++          wglDXCloseDeviceNV_t p_close = (wglDXCloseDeviceNV_t) (void *) wglGetProcAddress ("wglDXCloseDeviceNV");
++          wglDXRegisterObjectNV_t p_reg = (wglDXRegisterObjectNV_t) (void *) wglGetProcAddress ("wglDXRegisterObjectNV");
++          wglDXUnregisterObjectNV_t p_unreg = (wglDXUnregisterObjectNV_t) (void *) wglGetProcAddress ("wglDXUnregisterObjectNV");
++          wglDXLockObjectsNV_t p_lock = (wglDXLockObjectsNV_t) (void *) wglGetProcAddress ("wglDXLockObjectsNV");
++          wglDXUnlockObjectsNV_t p_unlock = (wglDXUnlockObjectsNV_t) (void *) wglGetProcAddress ("wglDXUnlockObjectsNV");
++
++          if (p_open && p_close && p_reg && p_unreg && p_lock && p_unlock)
++            {
++              HANDLE probe = p_open (display_win32->d3d11_device);
++              if (probe != NULL)
++                {
++                  p_close (probe);
++                  display_win32->hasWglNVDXInterop2 = TRUE;
++                }
++            }
++        }
+ 
+       display_win32->wgl_quirks.disallow_swap_exchange = check_vendor_is_nvidia ();
+       
+@@ -977,6 +1348,14 @@
+           context_wgl->ptr_glAddSwapHintRectWIN = (glAddSwapHintRectWIN_t)
+             wglGetProcAddress ("glAddSwapHintRectWIN");
+         }
++
++      if (display_win32->hasWglEXTSwapControl)
++        {
++          wglSwapIntervalEXT_t p_swap_interval =
++            (wglSwapIntervalEXT_t) (void *) wglGetProcAddress ("wglSwapIntervalEXT");
++          if (p_swap_interval != NULL)
++            p_swap_interval (0);
++        }
+     }
+ 
+   if (context_wgl->swap_method == SWAP_METHOD_UNDEFINED)
+@@ -1035,11 +1414,59 @@
+   gdk_win32_gl_context_wgl_make_current (GDK_GL_CONTEXT (self), FALSE);
+ }
+ 
++static guint
++gdk_win32_gl_context_wgl_get_default_framebuffer (GdkGLContext *context)
++{
++  GdkWin32GLContextWGL *self = GDK_WIN32_GL_CONTEXT_WGL (context);
++
++  if (self->use_dxgi_interop)
++    return self->interop_fbo;
++
++  return 0;
++}
++
++static gboolean
++gdk_win32_gl_context_wgl_is_backbuffer_flipped (GdkGLContext *context)
++{
++  GdkWin32GLContextWGL *self = GDK_WIN32_GL_CONTEXT_WGL (context);
++
++  return !self->use_dxgi_interop;
++}
++
++static void
++gdk_win32_gl_context_wgl_surface_resized (GdkDrawContext *draw_context)
++{
++  GdkWin32GLContextWGL *self = GDK_WIN32_GL_CONTEXT_WGL (draw_context);
++
++  if (self->use_dxgi_interop)
++    self->dxgi_first_present = TRUE;
++
++  GDK_DRAW_CONTEXT_CLASS (gdk_win32_gl_context_wgl_parent_class)->surface_resized (draw_context);
++}
++
+ static void
+ gdk_win32_gl_context_wgl_surface_detach (GdkDrawContext  *context)
+ {
+   GdkWin32GLContextWGL *self = GDK_WIN32_GL_CONTEXT_WGL (context);
+ 
++  if (self->use_dxgi_interop)
++    {
++      GdkSurface *surface = gdk_draw_context_get_surface (context);
++      gboolean is_current = (self->wgl_context != NULL &&
++                             gdk_win32_private_wglGetCurrentContext () == self->wgl_context);
++      if (!is_current && self->wgl_context != NULL)
++        {
++          gdk_gl_context_make_current (GDK_GL_CONTEXT (self));
++          is_current = (gdk_win32_private_wglGetCurrentContext () == self->wgl_context);
++        }
++
++      if (!GDK_SURFACE_DESTROYED (surface))
++        gdk_win32_surface_set_dcomp_content (GDK_WIN32_SURFACE (surface), NULL);
++
++      gdk_win32_gl_context_wgl_cleanup_dxgi (self, is_current);
++      return;
++    }
++
+   GDK_DRAW_CONTEXT_CLASS (gdk_win32_gl_context_wgl_parent_class)->surface_detach (context);
+     
+   gdk_win32_gl_context_wgl_maybe_remake_current (self);
+@@ -1052,6 +1479,61 @@
+   GdkWin32GLContextWGL *self = GDK_WIN32_GL_CONTEXT_WGL (context);
+   GdkWin32GLContext *win32_context = GDK_WIN32_GL_CONTEXT (context);
+   GdkWin32Display *win32_display = GDK_WIN32_DISPLAY (gdk_draw_context_get_display (context));
++  GdkSurface *surface = gdk_draw_context_get_surface (context);
++  ID3D11Device *d3d11_device = gdk_win32_display_get_d3d11_device (win32_display);
++  IDXGIFactory4 *dxgi_factory = gdk_win32_display_get_dxgi_factory (win32_display);
++  IDCompositionDevice *dcomp_device = gdk_win32_display_get_dcomp_device (win32_display);
++
++  if (d3d11_device != NULL &&
++      dxgi_factory != NULL &&
++      dcomp_device != NULL &&
++      win32_display->hasWglNVDXInterop2 &&
++      g_getenv ("GDK_WIN32_NO_DXGI_GL") == NULL)
++    {
++      IDXGISwapChain1 *swap_chain = NULL;
++      guint width, height;
++      HRESULT hr;
++
++      gdk_draw_context_get_buffer_size (context, &width, &height);
++      width = MAX (width, 1);
++      height = MAX (height, 1);
++
++      hr = IDXGIFactory4_CreateSwapChainForComposition (dxgi_factory,
++                                                        (IUnknown *) d3d11_device,
++                                                        (&(DXGI_SWAP_CHAIN_DESC1) {
++                                                            .Width = width,
++                                                            .Height = height,
++                                                            .Format = DXGI_FORMAT_B8G8R8A8_UNORM,
++                                                            .Stereo = FALSE,
++                                                            .SampleDesc = {
++                                                                .Count = 1,
++                                                                .Quality = 0,
++                                                            },
++                                                            .BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT,
++                                                            .BufferCount = 3,
++                                                            .Scaling = DXGI_SCALING_STRETCH,
++                                                            .SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD,
++                                                            .AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED,
++                                                            .Flags = 0,
++                                                        }),
++                                                        NULL,
++                                                        &swap_chain);
++      if (SUCCEEDED (hr) && swap_chain != NULL)
++        {
++          hr = IDXGISwapChain1_QueryInterface (swap_chain, &IID_IDXGISwapChain3, (void **) &self->swap_chain);
++          gdk_win32_com_clear (&swap_chain);
++          if (SUCCEEDED (hr) && self->swap_chain != NULL)
++            {
++              gdk_win32_surface_set_dcomp_content (GDK_WIN32_SURFACE (surface), (IUnknown *) self->swap_chain);
++              self->swapchain_width = width;
++              self->swapchain_height = height;
++              self->use_dxgi_interop = TRUE;
++              self->dxgi_first_present = TRUE;
++              return TRUE;
++            }
++        }
++      gdk_win32_com_clear (&swap_chain);
++    }
+ 
+   if (!GDK_DRAW_CONTEXT_CLASS (gdk_win32_gl_context_wgl_parent_class)->surface_attach (context, error))
+     return FALSE;
+@@ -1085,10 +1567,14 @@
+   context_class->clear_current = gdk_win32_gl_context_wgl_clear_current;
+   context_class->is_current = gdk_win32_gl_context_wgl_is_current;
+   context_class->get_damage = gdk_win32_gl_context_wgl_get_damage;
++  context_class->get_default_framebuffer = gdk_win32_gl_context_wgl_get_default_framebuffer;
++  context_class->is_backbuffer_flipped = gdk_win32_gl_context_wgl_is_backbuffer_flipped;
+ 
++  draw_context_class->begin_frame = gdk_win32_gl_context_wgl_begin_frame;
+   draw_context_class->end_frame = gdk_win32_gl_context_wgl_end_frame;
+   draw_context_class->surface_attach = gdk_win32_gl_context_wgl_surface_attach;
+   draw_context_class->surface_detach = gdk_win32_gl_context_wgl_surface_detach;
++  draw_context_class->surface_resized = gdk_win32_gl_context_wgl_surface_resized;
+ 
+   gobject_class->dispose = gdk_win32_gl_context_wgl_dispose;
+ }
+diff -ruN gtk-orig/gdk/win32/gdkglcontext-win32.c gtk-patched/gdk/win32/gdkglcontext-win32.c
+--- gtk-orig/gdk/win32/gdkglcontext-win32.c	2026-12-22 23:38:17.039433249 +0800
++++ gtk-patched/gdk/win32/gdkglcontext-win32.c	2026-12-22 23:40:10.584976696 +0800
+@@ -104,6 +104,7 @@
+     }
+   
+   hr_warn (DwmSetWindowAttribute (self->handle, DWMWA_CLOAK, (BOOL[1]) { true }, sizeof (BOOL)));
++  gdk_win32_hwnd_enable_transparency (self->handle);
+ 
+   ShowWindow (self->handle, SW_SHOWNOACTIVATE);
+ 
+@@ -125,9 +126,12 @@
+     {
+       gdk_win32_surface_set_dcomp_content (GDK_WIN32_SURFACE (surface), NULL);
+ 
+-      if (!DestroyWindow (self->handle))
+-        WIN32_API_FAILED ("DestroyWindow");
+-      self->handle = NULL;
++      if (self->handle != NULL)
++        {
++          if (!DestroyWindow (self->handle))
++            WIN32_API_FAILED ("DestroyWindow");
++          self->handle = NULL;
++        }
+     }
+ }
+ 
+diff -ruN gtk-orig/gdk/win32/gdkprivate-win32.h gtk-patched/gdk/win32/gdkprivate-win32.h
+--- gtk-orig/gdk/win32/gdkprivate-win32.h	2026-12-22 23:38:28.189093378 +0800
++++ gtk-patched/gdk/win32/gdkprivate-win32.h	2026-12-22 23:40:10.585042265 +0800
+@@ -74,6 +74,7 @@
+ BOOL _gdk_win32_get_cursor_pos (GdkDisplay *display,
+                                 LPPOINT     lpPoint);
+ 
++void gdk_win32_hwnd_enable_transparency (HWND hwnd);
+ void gdk_win32_surface_enable_transparency (GdkSurface *surface);
+ 
+ void _gdk_win32_dnd_exit (void);
+diff -ruN gtk-orig/gdk/win32/gdksurface-win32.c gtk-patched/gdk/win32/gdksurface-win32.c
+--- gtk-orig/gdk/win32/gdksurface-win32.c	2026-12-22 23:38:35.109371066 +0800
++++ gtk-patched/gdk/win32/gdksurface-win32.c	2026-12-22 23:40:10.585221862 +0800
+@@ -66,7 +66,7 @@
+ static void gdk_win32_push_modal_surface        (GdkSurface *surface);
+ static void gdk_win32_remove_modal_surface      (GdkSurface *surface);
+ static void gdk_win32_impl_frame_clock_after_paint (GdkFrameClock *clock,
+-                                                    gpointer       unused);
++                                                    GdkSurface    *surface);
+ 
+ static void gdk_win32_surface_maximize (GdkSurface *surface);
+ static void gdk_win32_surface_unmaximize (GdkSurface *surface);
+@@ -155,10 +155,34 @@
+ 
+ static void
+ gdk_win32_impl_frame_clock_after_paint (GdkFrameClock *clock,
+-                                        gpointer       unused)
++                                        GdkSurface    *surface)
+ {
+   DWM_TIMING_INFO timing_info;
+   LARGE_INTEGER tick_frequency;
++  uint64_t monitor_refresh_ns = 0;
++  gint64 frame_counter = gdk_frame_clock_get_frame_counter (clock);
++
++  if (frame_counter > 1 && (frame_counter % 60) != 0)
++    {
++      gdk_frame_clock_submitted (clock, frame_counter, 0);
++      return;
++    }
++
++  if (surface != NULL && !GDK_SURFACE_DESTROYED (surface))
++    {
++      GdkDisplay *display = gdk_surface_get_display (surface);
++      GdkMonitor *monitor = display ? gdk_display_get_monitor_at_surface (display, surface) : NULL;
++      int rate_mhz = monitor ? gdk_monitor_get_refresh_rate (monitor) : 0;
++
++      if (rate_mhz > 0)
++        {
++          monitor_refresh_ns = (uint64_t) ((G_NSEC_PER_SEC * 1000ULL) / (uint64_t) rate_mhz);
++          gdk_frame_clock_submitted (clock,
++                                     frame_counter,
++                                     monitor_refresh_ns);
++          return;
++        }
++    }
+ 
+   if (QueryPerformanceFrequency (&tick_frequency))
+     {
+@@ -169,17 +193,21 @@
+ 
+       if (SUCCEEDED (hr))
+         {
++          uint64_t dwm_refresh_ns =
++            timing_info.qpcRefreshPeriod * (double) G_NSEC_PER_SEC / tick_frequency.QuadPart;
++          uint64_t refresh_ns = monitor_refresh_ns != 0 ? monitor_refresh_ns : dwm_refresh_ns;
++
+           gdk_frame_clock_presented (clock,
+                                      gdk_frame_clock_get_frame_counter (clock),
+                                      timing_info.qpcCompose * (double) G_NSEC_PER_SEC / tick_frequency.QuadPart,
+-                                     timing_info.qpcRefreshPeriod * (double) G_NSEC_PER_SEC / tick_frequency.QuadPart);
++                                     refresh_ns);
+           return;
+         }
+     }
+ 
+   gdk_frame_clock_submitted (clock,
+                              gdk_frame_clock_get_frame_counter (clock),
+-                             0);
++                             monitor_refresh_ns);
+ }
+ 
+ void
+@@ -194,23 +222,20 @@
+ }
+ 
+ void
+-gdk_win32_surface_enable_transparency (GdkSurface *surface)
++gdk_win32_hwnd_enable_transparency (HWND this_hwnd)
+ {
+   DWM_BLURBEHIND blur_behind;
+   HRGN empty_region;
+   HRESULT call_result;
+-  HWND this_hwnd;
+   BOOL dummy;
+ 
+-  if (surface == NULL || GDK_SURFACE_HWND (surface) == NULL)
++  if (this_hwnd == NULL)
+     return;
+ 
+   /* happens while dwm.exe is restarting */
+   if (FAILED (DwmIsCompositionEnabled (&dummy)))
+     return;
+ 
+-  this_hwnd = GDK_SURFACE_HWND (surface);
+-
+   empty_region = CreateRectRgn (0, 0, -1, -1);
+ 
+   if (empty_region == NULL)
+@@ -229,6 +254,15 @@
+   DeleteObject (empty_region);
+ }
+ 
++void
++gdk_win32_surface_enable_transparency (GdkSurface *surface)
++{
++  if (surface == NULL || GDK_SURFACE_HWND (surface) == NULL)
++    return;
++
++  gdk_win32_hwnd_enable_transparency (GDK_SURFACE_HWND (surface));
++}
++
+ static const char *
+ get_default_title (void)
+ {
+@@ -351,16 +385,17 @@
+ }
+ 
+ static GdkFrameClock *
+-gdk_win32_surface_create_frame_clock (void)
++gdk_win32_surface_create_frame_clock (GdkSurface *surface)
+ {
+   GdkFrameClock *frame_clock;
+ 
+   frame_clock = _gdk_frame_clock_idle_new ();
+ 
+-  g_signal_connect (frame_clock,
+-                    "after-paint",
+-                    G_CALLBACK (gdk_win32_impl_frame_clock_after_paint),
+-                    NULL);
++  g_signal_connect_object (frame_clock,
++                           "after-paint",
++                           G_CALLBACK (gdk_win32_impl_frame_clock_after_paint),
++                           surface,
++                           0);
+ 
+   return frame_clock;
+ }
+@@ -395,13 +430,13 @@
+   if (G_OBJECT_TYPE (impl) == GDK_TYPE_WIN32_TOPLEVEL)
+     {
+       dwStyle |= WS_OVERLAPPEDWINDOW;
+-      frame_clock = gdk_win32_surface_create_frame_clock ();
++      frame_clock = gdk_win32_surface_create_frame_clock (surface);
+     }
+   else if (G_OBJECT_TYPE (impl) == GDK_TYPE_WIN32_DRAG_SURFACE)
+     {
+       dwExStyle |= WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
+       dwStyle |= WS_POPUP;
+-      frame_clock = gdk_win32_surface_create_frame_clock ();
++      frame_clock = gdk_win32_surface_create_frame_clock (surface);
+     }
+   else if (G_OBJECT_TYPE (impl) == GDK_TYPE_WIN32_POPUP)
+     {
+diff -ruN gtk-orig/gdk/win32/gdkvulkancontext-win32.c gtk-patched/gdk/win32/gdkvulkancontext-win32.c
+--- gtk-orig/gdk/win32/gdkvulkancontext-win32.c	2026-12-22 23:38:40.271986925 +0800
++++ gtk-patched/gdk/win32/gdkvulkancontext-win32.c	2026-12-22 23:40:10.585423700 +0800
+@@ -126,6 +126,7 @@
+     }
+   
+   hr_warn (DwmSetWindowAttribute (self->handle, DWMWA_CLOAK, (BOOL[1]) { true }, sizeof (BOOL)));
++  gdk_win32_hwnd_enable_transparency (self->handle);
+ 
+   if (!GDK_DRAW_CONTEXT_CLASS (gdk_win32_vulkan_context_parent_class)->surface_attach (context, error))
+     {
+diff -ruN gtk-orig/gsk/gpu/gskglimage.c gtk-patched/gsk/gpu/gskglimage.c
+--- gtk-orig/gsk/gpu/gskglimage.c	2026-12-22 23:38:54.585475248 +0800
++++ gtk-patched/gsk/gpu/gskglimage.c	2026-12-22 23:40:10.585499708 +0800
+@@ -21,6 +21,7 @@
+   GLenum gl_type[3];
+ 
+   guint owns_texture : 1;
++  guint is_flipped : 1;
+ };
+ 
+ struct _GskGLImageClass
+@@ -38,7 +39,7 @@
+ 
+   GSK_GPU_IMAGE_CLASS (gsk_gl_image_parent_class)->get_projection_matrix (image, out_projection);
+ 
+-  if (self->texture_id[0] == 0)
++  if (self->is_flipped)
+     graphene_matrix_scale (out_projection, 1.f, -1.f, 1.f);
+ }
+ 
+@@ -146,6 +147,10 @@
+    * be applied in the command queue causing overdrawing.
+    */
+   self->framebuffer_id = GDK_GL_CONTEXT_GET_CLASS (context)->get_default_framebuffer (context);
++  if (GDK_GL_CONTEXT_GET_CLASS (context)->is_backbuffer_flipped)
++    self->is_flipped = GDK_GL_CONTEXT_GET_CLASS (context)->is_backbuffer_flipped (context);
++  else
++    self->is_flipped = TRUE;
+ 
+   return GSK_GPU_IMAGE (self);
+ }
+@@ -438,7 +443,7 @@
+ gboolean
+ gsk_gl_image_is_flipped (GskGLImage *self)
+ {
+-  return self->texture_id[0] == 0;
++  return self->is_flipped;
+ }
+ 
+ GLint
+diff -ruN gtk-orig/gsk/gsktransformnode.c gtk-patched/gsk/gsktransformnode.c
+--- gtk-orig/gsk/gsktransformnode.c	2026-12-22 23:40:05.423084695 +0800
++++ gtk-patched/gsk/gsktransformnode.c	2026-12-22 23:40:10.585609308 +0800
+@@ -31,6 +31,9 @@
+ #include "gdk/gdkcolorprivate.h"
+ #include "gdk/gdkrectangleprivate.h"
+ 
++#include <math.h>
++#include <stdint.h>
++
+ 
+ static void
+ region_union_region_affine (cairo_region_t       *region,
+@@ -76,6 +79,227 @@
+   parent_class->finalize (node);
+ }
+ 
++static inline uint32_t
++sample_argb32_pixel (const uint32_t *pixels,
++                     int             width,
++                     int             height,
++                     int             stride,
++                     int             x,
++                     int             y)
++{
++  if (x < 0 || y < 0 || x >= width || y >= height)
++    return 0;
++
++  return pixels[(gsize) y * stride + x];
++}
++
++static void
++gsk_transform_node_draw_3d (GskTransformNode *self,
++                            cairo_t          *cr,
++                            GskCairoData     *data)
++{
++  const graphene_rect_t *child_bounds = &self->child->bounds;
++  const graphene_rect_t *node_bounds = &((GskRenderNode *) self)->bounds;
++  const int max_dim = 4096;
++  graphene_rect_t clip_rect, dst_rect;
++  graphene_matrix_t mat;
++  cairo_matrix_t ctm;
++  double clip_x1, clip_y1, clip_x2, clip_y2;
++  double sx, sy, dst_sx, dst_sy, src_sx, src_sy;
++  int dst_x, dst_y, dst_w, dst_h;
++  int src_x, src_y, src_w, src_h;
++  float m[16];
++  double h00, h01, h02, h10, h11, h12, h20, h21, h22;
++  double det, inv_det;
++  double i00, i01, i02, i10, i11, i12, i20, i21, i22;
++  cairo_surface_t *src_surface = NULL;
++  cairo_surface_t *dst_surface = NULL;
++  cairo_t *src_cr;
++  const uint32_t *src_pixels;
++  uint32_t *dst_pixels;
++  int src_stride, dst_stride;
++  double inv_dst_sx, inv_dst_sy, x_start;
++  double du_dx, dv_dx, dw_dx;
++  int px, py;
++
++  if (gsk_rect_is_empty (child_bounds) || gsk_rect_is_empty (node_bounds))
++    return;
++
++  cairo_clip_extents (cr, &clip_x1, &clip_y1, &clip_x2, &clip_y2);
++  if (clip_x2 <= clip_x1 || clip_y2 <= clip_y1)
++    return;
++
++  clip_rect = GRAPHENE_RECT_INIT (clip_x1, clip_y1,
++                                  clip_x2 - clip_x1,
++                                  clip_y2 - clip_y1);
++  if (!graphene_rect_intersection (node_bounds, &clip_rect, &dst_rect) ||
++      gsk_rect_is_empty (&dst_rect))
++    return;
++
++  cairo_get_matrix (cr, &ctm);
++  sx = hypot (ctm.xx, ctm.yx);
++  sy = hypot (ctm.xy, ctm.yy);
++  if (!isfinite (sx) || !isfinite (sy) || sx <= 1e-6 || sy <= 1e-6)
++    return;
++
++  dst_sx = sx;
++  dst_sy = sy;
++  if (dst_rect.size.width * dst_sx > max_dim)
++    dst_sx = max_dim / dst_rect.size.width;
++  if (dst_rect.size.height * dst_sy > max_dim)
++    dst_sy = max_dim / dst_rect.size.height;
++
++  src_sx = sx;
++  src_sy = sy;
++  if (child_bounds->size.width * src_sx > max_dim)
++    src_sx = max_dim / child_bounds->size.width;
++  if (child_bounds->size.height * src_sy > max_dim)
++    src_sy = max_dim / child_bounds->size.height;
++
++  dst_x = (int) floor (dst_rect.origin.x * dst_sx);
++  dst_y = (int) floor (dst_rect.origin.y * dst_sy);
++  dst_w = (int) ceil ((dst_rect.origin.x + dst_rect.size.width) * dst_sx) - dst_x;
++  dst_h = (int) ceil ((dst_rect.origin.y + dst_rect.size.height) * dst_sy) - dst_y;
++  if (dst_w <= 0 || dst_h <= 0 || dst_w > max_dim + 2 || dst_h > max_dim + 2)
++    return;
++
++  src_x = (int) floor (child_bounds->origin.x * src_sx);
++  src_y = (int) floor (child_bounds->origin.y * src_sy);
++  src_w = (int) ceil ((child_bounds->origin.x + child_bounds->size.width) * src_sx) - src_x;
++  src_h = (int) ceil ((child_bounds->origin.y + child_bounds->size.height) * src_sy) - src_y;
++  if (src_w <= 0 || src_h <= 0 || src_w > max_dim + 2 || src_h > max_dim + 2)
++    return;
++
++  gsk_transform_to_matrix (self->transform, &mat);
++  graphene_matrix_to_float (&mat, m);
++
++  /* Projective 2D homography H for child plane z = 0: (u, v, 0, 1) * M */
++  h00 = m[0];  h01 = m[4];  h02 = m[12];
++  h10 = m[1];  h11 = m[5];  h12 = m[13];
++  h20 = m[3];  h21 = m[7];  h22 = m[15];
++
++  det = h00 * (h11 * h22 - h12 * h21)
++      - h01 * (h10 * h22 - h12 * h20)
++      + h02 * (h10 * h21 - h11 * h20);
++  if (!isfinite (det) || fabs (det) < 1e-12)
++    return;
++
++  inv_det = 1.0 / det;
++  i00 = (h11 * h22 - h12 * h21) * inv_det;
++  i01 = (h02 * h21 - h01 * h22) * inv_det;
++  i02 = (h01 * h12 - h02 * h11) * inv_det;
++  i10 = (h12 * h20 - h10 * h22) * inv_det;
++  i11 = (h00 * h22 - h02 * h20) * inv_det;
++  i12 = (h02 * h10 - h00 * h12) * inv_det;
++  i20 = (h10 * h21 - h11 * h20) * inv_det;
++  i21 = (h01 * h20 - h00 * h21) * inv_det;
++  i22 = (h00 * h11 - h01 * h10) * inv_det;
++
++  src_surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, src_w, src_h);
++  if (cairo_surface_status (src_surface) != CAIRO_STATUS_SUCCESS)
++    goto cleanup;
++
++  src_cr = cairo_create (src_surface);
++  cairo_translate (src_cr, -src_x, -src_y);
++  cairo_scale (src_cr, src_sx, src_sy);
++  gsk_render_node_draw_full (self->child, src_cr, data);
++  cairo_destroy (src_cr);
++  cairo_surface_flush (src_surface);
++
++  dst_surface = cairo_image_surface_create (CAIRO_FORMAT_ARGB32, dst_w, dst_h);
++  if (cairo_surface_status (dst_surface) != CAIRO_STATUS_SUCCESS)
++    goto cleanup;
++
++  src_pixels = (const uint32_t *) (const void *) cairo_image_surface_get_data (src_surface);
++  dst_pixels = (uint32_t *) (void *) cairo_image_surface_get_data (dst_surface);
++  if (src_pixels == NULL || dst_pixels == NULL)
++    goto cleanup;
++
++  src_stride = cairo_image_surface_get_stride (src_surface) / 4;
++  dst_stride = cairo_image_surface_get_stride (dst_surface) / 4;
++
++  inv_dst_sx = 1.0 / dst_sx;
++  inv_dst_sy = 1.0 / dst_sy;
++  x_start = (dst_x + 0.5) * inv_dst_sx;
++  du_dx = i00 * inv_dst_sx;
++  dv_dx = i10 * inv_dst_sx;
++  dw_dx = i20 * inv_dst_sx;
++
++  for (py = 0; py < dst_h; py++)
++    {
++      double y = (dst_y + py + 0.5) * inv_dst_sy;
++      double u_num = i00 * x_start + i01 * y + i02;
++      double v_num = i10 * x_start + i11 * y + i12;
++      double w_num = i20 * x_start + i21 * y + i22;
++      uint32_t *dst_row = dst_pixels + (gsize) py * dst_stride;
++
++      for (px = 0; px < dst_w; px++)
++        {
++          if (w_num > 1e-6)
++            {
++              double inv_w = 1.0 / w_num;
++              double fx = (u_num * inv_w) * src_sx - src_x - 0.5;
++              double fy = (v_num * inv_w) * src_sy - src_y - 0.5;
++
++              if (fx > -1.0 && fy > -1.0 && fx < (double) src_w && fy < (double) src_h)
++                {
++                  int x0 = (int) floor (fx);
++                  int y0 = (int) floor (fy);
++                  uint32_t wx = (uint32_t) ((fx - x0) * 256.0 + 0.5);
++                  uint32_t wy = (uint32_t) ((fy - y0) * 256.0 + 0.5);
++                  uint32_t iwx, iwy, w00, w10, w01, w11;
++                  uint32_t p00, p10, p01, p11;
++                  uint32_t c0, c1, c2, c3;
++
++                  if (wx > 256)
++                    wx = 256;
++                  if (wy > 256)
++                    wy = 256;
++                  iwx = 256 - wx;
++                  iwy = 256 - wy;
++                  w00 = iwx * iwy;
++                  w10 = wx * iwy;
++                  w01 = iwx * wy;
++                  w11 = wx * wy;
++
++                  p00 = sample_argb32_pixel (src_pixels, src_w, src_h, src_stride, x0, y0);
++                  p10 = sample_argb32_pixel (src_pixels, src_w, src_h, src_stride, x0 + 1, y0);
++                  p01 = sample_argb32_pixel (src_pixels, src_w, src_h, src_stride, x0, y0 + 1);
++                  p11 = sample_argb32_pixel (src_pixels, src_w, src_h, src_stride, x0 + 1, y0 + 1);
++
++                  c0 = ((p00 & 0xff) * w00 + (p10 & 0xff) * w10 +
++                        (p01 & 0xff) * w01 + (p11 & 0xff) * w11 + 32768) >> 16;
++                  c1 = (((p00 >> 8) & 0xff) * w00 + ((p10 >> 8) & 0xff) * w10 +
++                        ((p01 >> 8) & 0xff) * w01 + ((p11 >> 8) & 0xff) * w11 + 32768) >> 16;
++                  c2 = (((p00 >> 16) & 0xff) * w00 + ((p10 >> 16) & 0xff) * w10 +
++                        ((p01 >> 16) & 0xff) * w01 + ((p11 >> 16) & 0xff) * w11 + 32768) >> 16;
++                  c3 = (((p00 >> 24) & 0xff) * w00 + ((p10 >> 24) & 0xff) * w10 +
++                        ((p01 >> 24) & 0xff) * w01 + ((p11 >> 24) & 0xff) * w11 + 32768) >> 16;
++
++                  dst_row[px] = c0 | (c1 << 8) | (c2 << 16) | (c3 << 24);
++                }
++            }
++
++          u_num += du_dx;
++          v_num += dv_dx;
++          w_num += dw_dx;
++        }
++    }
++
++  cairo_surface_mark_dirty (dst_surface);
++
++  cairo_save (cr);
++  cairo_scale (cr, inv_dst_sx, inv_dst_sy);
++  cairo_set_source_surface (cr, dst_surface, dst_x, dst_y);
++  cairo_pattern_set_filter (cairo_get_source (cr), CAIRO_FILTER_BILINEAR);
++  cairo_paint (cr);
++  cairo_restore (cr);
++
++cleanup:
++  g_clear_pointer (&dst_surface, cairo_surface_destroy);
++  g_clear_pointer (&src_surface, cairo_surface_destroy);
++}
++
+ static void
+ gsk_transform_node_draw (GskRenderNode *node,
+                          cairo_t       *cr,
+@@ -87,10 +311,7 @@
+ 
+   if (gsk_transform_get_category (self->transform) < GSK_TRANSFORM_CATEGORY_2D)
+     {
+-      GdkRGBA pink = { 255 / 255., 105 / 255., 180 / 255., 1.0 };
+-      gdk_cairo_set_source_rgba_ccs (cr, data->ccs, &pink);
+-      gdk_cairo_rect (cr, &node->bounds);
+-      cairo_fill (cr);
++      gsk_transform_node_draw_3d (self, cr, data);
+       return;
+     }
+ 

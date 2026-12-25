@@ -1,7 +1,7 @@
-use gst::glib::subclass::types::ObjectSubclassIsExt;
 use gtk::{
     glib,
     prelude::*,
+    subclass::prelude::*,
 };
 
 use crate::{
@@ -129,7 +129,7 @@ pub fn select_backdrop_picture_source(item: &TuItem) -> Option<PictureSource> {
     if item.item_type() == EPISODE {
         parent_backdrop_source(item).or_else(|| current_source(item, BACKDROP, Some(0)))
     } else {
-        current_source(item, BACKDROP, Some(0))
+        current_source(item, BACKDROP, Some(0)).or_else(|| parent_backdrop_source(item))
     }
 }
 

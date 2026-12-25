@@ -1,21 +1,20 @@
 use std::cell::RefCell;
 
-use super::tu_item::{
-    CardOptions,
-    CardShape,
-    TuItemBasic,
-    TuItemMenuPrelude,
-    TuItemOverlay,
-    TuItemOverlayPrelude,
-    TuItemProgressbarAnimation,
-    TuItemProgressbarAnimationPrelude,
-};
-use crate::ui::{
-    SETTINGS,
-    provider::tu_item::{
-        TuItem,
-        item_type::*,
+use super::{
+    song_widget::format_duration,
+    tu_item::{
+        CardOptions,
+        CardShape,
+        TuItemBasic,
+        TuItemMenuPrelude,
+        TuItemOverlay,
+        TuItemOverlayPrelude,
+        TuItemProgressbarAnimation,
     },
+};
+use crate::ui::provider::tu_item::{
+    TuItem,
+    item_type::*,
 };
 use adw::prelude::*;
 use glib::Object;
@@ -50,6 +49,7 @@ pub mod imp {
         SETTINGS,
         provider::tu_item::TuItem,
         widgets::{
+            circular_progress_bin::CircularProgressBin,
             fixed_bin::FixedBin,
             hover_scale::HoverScale,
             picture_loader::PictureLoader,
@@ -65,7 +65,7 @@ pub mod imp {
         key: (i32, i32, bool, usize),
     }
 
-    struct DefaultTrueCell(Cell<bool>);
+    pub(super) struct DefaultTrueCell(Cell<bool>);
 
     impl Default for DefaultTrueCell {
         fn default() -> Self {
@@ -74,6 +74,10 @@ pub mod imp {
     }
 
     impl DefaultTrueCell {
+        pub(super) fn get(&self) -> bool {
+            self.0.get()
+        }
+
         fn replace(&self, value: bool) -> bool {
             self.0.replace(value)
         }
@@ -96,7 +100,7 @@ pub mod imp {
         pub separated_title_slot: TemplateChild<gtk::Box>,
         #[template_child]
         pub title_box: TemplateChild<gtk::Box>,
-        title_is_integrated: DefaultTrueCell,
+        pub(super) title_is_integrated: DefaultTrueCell,
         #[template_child]
         pub title: TemplateChild<gtk::Label>,
         #[template_child]
@@ -108,11 +112,11 @@ pub mod imp {
         #[template_child]
         pub overlay: TemplateChild<gtk::Overlay>,
         #[template_child]
-        pub progress_bar: TemplateChild<gtk::ProgressBar>,
-        #[template_child]
         pub played_mark: TemplateChild<gtk::Button>,
         #[template_child]
         pub folder_mark: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub play_progress: TemplateChild<CircularProgressBin>,
         #[template_child]
         pub direct_play_button: TemplateChild<gtk::Button>,
 
@@ -121,6 +125,9 @@ pub mod imp {
 
         pub backdrop_cache: RefCell<Option<BackdropNodeCache>>,
         pub is_dark: Cell<bool>,
+        pub dark_handler: RefCell<Option<glib::SignalHandlerId>>,
+        pub text_display_handler: RefCell<Option<glib::SignalHandlerId>>,
+        pub card_style_handler: RefCell<Option<glib::SignalHandlerId>>,
     }
 
     #[glib::object_subclass]
@@ -130,6 +137,7 @@ pub mod imp {
         type ParentType = adw::Bin;
 
         fn class_init(klass: &mut Self::Class) {
+            CircularProgressBin::ensure_type();
             klass.bind_template();
             klass.bind_template_instance_callbacks();
         }
@@ -150,7 +158,7 @@ pub mod imp {
 
             self.update_item_card_style();
 
-            style_manager.connect_dark_notify(glib::clone!(
+            let dark_handler = style_manager.connect_dark_notify(glib::clone!(
                 #[weak]
                 obj,
                 move |sm| {
@@ -158,6 +166,7 @@ pub mod imp {
                     obj.queue_draw();
                 }
             ));
+            self.dark_handler.replace(Some(dark_handler));
 
             self.hover_scale.set_underlay(glib::clone!(
                 #[weak]
@@ -178,7 +187,7 @@ pub mod imp {
                 true
             });
 
-            SETTINGS.connect_changed(
+            let text_display_handler = SETTINGS.connect_changed(
                 Some("item-text-display"),
                 glib::clone!(
                     #[weak]
@@ -186,8 +195,10 @@ pub mod imp {
                     move |_, _| obj.update_title()
                 ),
             );
+            self.text_display_handler
+                .replace(Some(text_display_handler));
 
-            SETTINGS.connect_changed(
+            let card_style_handler = SETTINGS.connect_changed(
                 Some("item-card-style"),
                 glib::clone!(
                     #[weak]
@@ -198,12 +209,22 @@ pub mod imp {
                     }
                 ),
             );
+            self.card_style_handler.replace(Some(card_style_handler));
         }
 
         fn dispose(&self) {
-            if let Some(popover) = self.popover.borrow().as_ref() {
+            if let Some(id) = self.dark_handler.borrow_mut().take() {
+                adw::StyleManager::default().disconnect(id);
+            }
+            if let Some(id) = self.text_display_handler.borrow_mut().take() {
+                SETTINGS.disconnect(id);
+            }
+            if let Some(id) = self.card_style_handler.borrow_mut().take() {
+                SETTINGS.disconnect(id);
+            }
+            if let Some(popover) = self.popover.borrow_mut().take() {
                 popover.unparent();
-            };
+            }
         }
     }
 
@@ -302,7 +323,7 @@ pub mod imp {
         }
 
         fn draw_backdrop(&self, snapshot: &gtk::Snapshot) {
-            if !SETTINGS.item_card_style_is_integrated() || !self.title_box.is_visible() {
+            if !self.title_is_integrated.get() || !self.title_box.is_visible() {
                 return;
             }
 
@@ -418,6 +439,7 @@ pub mod imp {
     impl TuListItem {
         pub fn set_item(&self, item: TuItem) {
             let obj = self.obj();
+            self.cover_frame.set_opacity(1.0);
             self.item.replace(item);
             obj.refresh_item();
         }
@@ -456,15 +478,25 @@ impl TuItemMenuPrelude for TuListItem {
     }
 }
 
-impl TuItemProgressbarAnimationPrelude for TuListItem {
-    fn progress_bar(&self) -> gtk::ProgressBar {
-        self.imp().progress_bar.get()
+impl TuItemProgressbarAnimation for TuListItem {
+    fn set_progress(&self, percentage: f64) {
+        if percentage <= 0.0 {
+            self.clear_progress();
+            return;
+        }
+        self.imp()
+            .play_progress
+            .animate_to((percentage / 100.0).clamp(0.0, 1.0));
+    }
+
+    fn clear_progress(&self) {
+        self.imp().play_progress.clear();
     }
 }
 
 impl Default for TuListItem {
     fn default() -> Self {
-        Self::new(TuItem::default())
+        Object::new()
     }
 }
 
@@ -476,6 +508,20 @@ impl TuListItem {
 
     pub fn set_card_options(&self, options: CardOptions) {
         self.imp().card_options.set(options);
+    }
+
+    pub fn hero_cover_widget(&self) -> gtk::Widget {
+        self.imp().cover_frame.clone().upcast()
+    }
+
+    pub fn set_hero_cover_hidden(&self, hidden: bool) {
+        self.imp()
+            .cover_frame
+            .set_opacity(if hidden { 0.0 } else { 1.0 });
+    }
+
+    pub fn reset_hover_for_hero(&self) {
+        self.imp().hover_scale.reset_hover();
     }
 
     fn card_options(&self) -> CardOptions {
@@ -501,7 +547,7 @@ impl TuListItem {
             false
         };
 
-        imp.update_title_slot_visibility(SETTINGS.item_card_style_is_integrated(), has_title);
+        imp.update_title_slot_visibility(imp.title_is_integrated.get(), has_title);
     }
 
     pub fn refresh_item(&self) {
@@ -536,14 +582,15 @@ impl TuListItem {
 
         imp.folder_mark.set_visible(item.has_folder_mark());
 
-        imp.direct_play_button
-            .set_visible(item.has_direct_play_mark());
+        imp.play_progress.set_visible(item.has_direct_play_mark());
 
         self.update_title();
     }
 
     pub fn unbind_item(&self) {
         let imp = self.imp();
+        imp.cover_frame.set_opacity(1.0);
+        imp.hover_scale.reset_hover();
 
         if let Some(child) = imp.overlay.child() {
             super::picture_loader::PictureLoader::reset_in(&child);
@@ -561,6 +608,40 @@ impl TuListItem {
             },
             card_shape => card_shape,
         }
+    }
+
+    #[template_callback]
+    fn on_play_query_tooltip(
+        &self, _x: i32, _y: i32, _keyboard_mode: bool, tooltip: &gtk::Tooltip,
+    ) -> bool {
+        let item = self.item();
+        let total_ticks = item.run_time_ticks();
+        let pos_ticks = item.playback_position_ticks();
+
+        if total_ticks > 0 {
+            let total_secs = (total_ticks / 10_000_000) as i64;
+            let pos_secs = if pos_ticks > 0 {
+                (pos_ticks / 10_000_000) as i64
+            } else if item.played_percentage() > 0.0 {
+                ((total_secs as f64) * (item.played_percentage() / 100.0)).round() as i64
+            } else {
+                0
+            }
+            .clamp(0, total_secs);
+            tooltip.set_text(Some(&format!(
+                "{} / {}",
+                format_duration(pos_secs),
+                format_duration(total_secs)
+            )));
+            return true;
+        }
+
+        if pos_ticks > 0 {
+            tooltip.set_text(Some(&format_duration((pos_ticks / 10_000_000) as i64)));
+            return true;
+        }
+
+        false
     }
 
     #[template_callback]

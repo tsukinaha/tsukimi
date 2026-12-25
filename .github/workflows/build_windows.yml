@@ -1,0 +1,247 @@
+name: Windows
+on:
+  workflow_call:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+
+jobs:
+  build:
+    name: Build (${{ matrix.msystem }})
+    env:
+      RUST_BACKTRACE: full
+    strategy:
+      matrix:
+        include:
+          - arch: ucrt64-x86_64-windows-gnu
+            target: x86_64-pc-windows-gnu
+            msystem: ucrt64
+            env: ucrt-x86_64
+
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          path-type: inherit
+          update: true
+          release: false
+          msystem: ${{ matrix.msystem }}
+          cache: false
+          install: >-
+            mingw-w64-${{ matrix.env }}-pkgconf
+            mingw-w64-${{ matrix.env }}-libadwaita
+            mingw-w64-${{ matrix.env }}-blueprint-compiler
+            mingw-w64-${{ matrix.env }}-gettext
+            mingw-w64-${{ matrix.env }}-gstreamer
+            mingw-w64-${{ matrix.env }}-glib2
+            mingw-w64-${{ matrix.env }}-gst-plugins-base
+            mingw-w64-${{ matrix.env }}-gst-plugins-good
+            mingw-w64-${{ matrix.env }}-gst-plugins-bad
+            mingw-w64-${{ matrix.env }}-gst-plugins-ugly
+            mingw-w64-${{ matrix.env }}-gst-libav
+            mingw-w64-${{ matrix.env }}-gcc
+            mingw-w64-${{ matrix.env }}-meson
+            mingw-w64-${{ matrix.env }}-ninja
+            mingw-w64-${{ matrix.env }}-shaderc
+            mingw-w64-${{ matrix.env }}-spirv-cross
+            mingw-w64-${{ matrix.env }}-vulkan-headers
+            mingw-w64-${{ matrix.env }}-sassc
+            patch
+            curl
+
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: ${{ matrix.target }}
+          rustflags: ""
+          toolchain: stable-${{ matrix.target }}
+
+      - name: Install NSIS
+        run: choco install nsis -y
+
+      - name: Install nightly libmpv
+        shell: pwsh
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $headers = @{
+            Authorization = "Bearer $env:TOKEN"
+            Accept = "application/vnd.github+json"
+          }
+          $releases = Invoke-RestMethod -Uri "https://api.github.com/repos/zhongfly/mpv-winbuild/releases?per_page=10" -Headers $headers
+          $release = $null
+          $asset = $null
+          foreach ($rel in $releases) {
+            if ($rel.draft) { continue }
+            $match = $rel.assets | Where-Object { $_.name -match "^mpv-dev-x86_64-\d{8}-git-[0-9a-f]+\.7z$" } | Select-Object -First 1
+            if ($match) {
+              $release = $rel
+              $asset = $match
+              break
+            }
+          }
+          if (-not $asset) {
+            throw "Failed to locate mpv-dev-x86_64 asset in recent zhongfly/mpv-winbuild releases"
+          }
+          Write-Host "Installing libmpv nightly from zhongfly/mpv-winbuild $($release.tag_name): $($asset.name)"
+          curl.exe -fsSL -o $asset.name $asset.browser_download_url
+          7z x -y $asset.name -olibmpv
+          $implib = Get-ChildItem -Path libmpv -Recurse -Filter "libmpv.dll.a" | Select-Object -First 1
+          $dll = Get-ChildItem -Path libmpv -Recurse -Filter "libmpv-2.dll" | Select-Object -First 1
+          $incDir = Get-ChildItem -Path libmpv -Recurse -Directory -Filter "mpv" | Where-Object { Test-Path (Join-Path $_.FullName "client.h") } | Select-Object -First 1
+          if (-not $implib -or -not $dll -or -not $incDir) {
+            throw "Extracted libmpv archive is missing libmpv.dll.a, libmpv-2.dll, or include/mpv/client.h"
+          }
+          Copy-Item -Force $implib.FullName "C:/msys64/${{ matrix.msystem }}/lib/"
+          Copy-Item -Force $dll.FullName "C:/msys64/${{ matrix.msystem }}/bin/"
+          Copy-Item -Force -Recurse $incDir.FullName "C:/msys64/${{ matrix.msystem }}/include/"
+
+      - name: Detect MSYS2 GTK4 version
+        id: gtk4
+        shell: msys2 {0}
+        run: |
+          ver="$(pkg-config --modversion gtk4)"
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+          echo "Detected MSYS2 GTK4 version: ${ver}"
+
+      - name: Cache patched GTK4 DLL
+        uses: actions/cache@v5
+        with:
+          path: windows/.gtk4-cache
+          key: win-gtk4-patched-${{ matrix.msystem }}-${{ steps.gtk4.outputs.version }}-${{ hashFiles('windows/patches/*.patch', 'windows/scripts/build-patched-gtk4.sh') }}
+
+      - name: Build and install patched GTK4 DLL
+        shell: msys2 {0}
+        run: |
+          bash windows/scripts/build-patched-gtk4.sh \
+            "$GITHUB_WORKSPACE/windows/.gtk4-cache" \
+            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-dcomp-dxgi-perf.patch" \
+            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-d3d12-renderer.patch"
+
+      - name: Build tsukimi-${{ matrix.target }}
+        shell: msys2 {0}
+        run: |
+          cargo build --bin tsukimi --release --locked
+
+      - name: Prepare Package
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          trap 'echo "::error title=windows-prepare::Failed at line $LINENO: $BASH_COMMAND"' ERR
+
+          mkdir -p artifact/tsukimi-x86_64-windows-gnu/{bin,etc,share,lib}
+          cd artifact/tsukimi-x86_64-windows-gnu
+
+          cp -v "$GITHUB_WORKSPACE/target/release/tsukimi.exe" bin/
+          cp -v "/${{ matrix.msystem }}/bin/gdbus.exe" bin/
+          cp -v "/${{ matrix.msystem }}/bin/libmpv-2.dll" bin/
+          for epoxy in libepoxy-0.dll epoxy-0.dll; do
+            if [ -f "/${{ matrix.msystem }}/bin/$epoxy" ]; then
+              cp -v "/${{ matrix.msystem }}/bin/$epoxy" bin/
+            fi
+          done
+
+          if [ -d "/${{ matrix.msystem }}/etc/fonts" ]; then
+            cp -rvL "/${{ matrix.msystem }}/etc/fonts" etc/
+          fi
+
+          if [ -d "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" ]; then
+            cp -rv "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" lib/
+            if [ -d lib/gdk-pixbuf-2.0/2.10.0/loaders ]; then
+              find lib/gdk-pixbuf-2.0/2.10.0/loaders -type f ! -name "*.dll" -exec rm -vf "{}" \;
+            fi
+          fi
+
+          if [ -d "/${{ matrix.msystem }}/lib/gio" ]; then
+            cp -rv "/${{ matrix.msystem }}/lib/gio" lib/
+          fi
+
+          if [ -d "/${{ matrix.msystem }}/lib/gstreamer-1.0" ]; then
+            cp -rv "/${{ matrix.msystem }}/lib/gstreamer-1.0" lib/
+            find lib/gstreamer-1.0 -type f ! -name "*.dll" -exec rm -vf "{}" \;
+          fi
+
+          if [ -d "$GITHUB_WORKSPACE/target/i18n/locale" ]; then
+            cp -rv "$GITHUB_WORKSPACE/target/i18n/locale" share/
+          fi
+
+          cp -rv "/${{ matrix.msystem }}/share/glib-2.0" share/
+          find share/glib-2.0/* -maxdepth 0 -type d ! -name "*schemas*" -exec rm -rfv "{}" \;
+          cp -v "$GITHUB_WORKSPACE/crates/tsukimi/resources/moe.tsuna.tsukimi.gschema.xml" share/glib-2.0/schemas/
+          glib-compile-schemas.exe share/glib-2.0/schemas/
+          find share/glib-2.0/ -type f ! -name "*.compiled" -exec rm -vf "{}" \;
+
+          cp -rv "/${{ matrix.msystem }}/share/icons" share/
+          cp -v "$GITHUB_WORKSPACE/crates/tsukimi/resources/icons/moe.tsuna.tsukimi.svg" share/icons/
+          rm -rfv share/icons/hicolor share/icons/AdwaitaLegacy share/icons/Adwaita/scalable share/icons/Adwaita/cursors
+          rm -rfv share/icons/Adwaita/16x16 share/icons/Adwaita/symbolic-up-to-32
+
+          find . -type d -empty -delete -print
+
+          if [ -d lib/gstreamer-1.0 ]; then
+            (
+              cd lib/gstreamer-1.0
+              rm -fv \
+                libgstadpcmenc.dll libgstamfcodec.dll libgstdvbsubenc.dll libgstencoding.dll \
+                libgstfrei0r.dll libgstinter.dll libgstlame.dll libgstldac.dll libgstmpeg2enc.dll \
+                libgstmpegpsmux.dll libgstmpegtsmux.dll libgstmplex.dll libgstrealmedia.dll \
+                libgstsubenc.dll libgstsvtav1.dll libgstsvthevcenc.dll libgsttwolame.dll \
+                libgstvoamrwbenc.dll libgstwavenc.dll libgstx264.dll libgstx265.dll \
+                libgstxingmux.dll libgsty4menc.dll libgstzbar.dll
+            )
+          fi
+
+          {
+            ldd bin/tsukimi.exe || true
+            ldd bin/libmpv-2.dll || true
+            find lib/ -type f -name "*.dll" -exec ldd "{}" \; || true
+          } | { grep -o '/${{ matrix.msystem }}[^ ]*\.dll' || true; } | /usr/bin/sort -u | while IFS= read -r dll; do
+            base=$(basename "$dll")
+            if [ -f "$dll" ] && [ ! -f "bin/$base" ]; then
+              cp -v "$dll" bin/
+            fi
+          done
+
+      - name: Create NSIS installer
+        shell: pwsh
+        run: |
+          $cargoToml = Get-Content -Raw "crates/tsukimi/Cargo.toml"
+          if ($cargoToml -match 'version\s*=\s*"(\d+\.\d+\.\d+)"') {
+            $ver = "$($Matches[1]).0"
+          } else {
+            $ver = "0.0.0.0"
+          }
+          Set-Content -NoNewline -Path artifact/version.txt -Value $ver
+          Copy-Item LICENSE artifact/LICENSE.txt
+          Copy-Item installer/tsukimi_installer.nsi artifact/
+          & 'C:\Program Files (x86)\NSIS\makensis.exe' /V4 artifact/tsukimi_installer.nsi
+          Remove-Item artifact/tsukimi_installer.nsi
+
+      - name: Build Thin Package
+        shell: pwsh
+        working-directory: artifact/tsukimi-x86_64-windows-gnu
+        run: 7z.exe a ../tsukimi-${{ matrix.arch }}.7z ./*
+
+      - name: Upload artifact (EXE)
+        uses: actions/upload-artifact@v7
+        with:
+          name: tsukimi-${{ matrix.arch }}-installer
+          path: artifact/*.exe
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload artifact (7z)
+        uses: actions/upload-artifact@v7
+        with:
+          name: tsukimi-${{ matrix.arch }}
+          path: artifact/*.7z
+          archive: false
+          if-no-files-found: error

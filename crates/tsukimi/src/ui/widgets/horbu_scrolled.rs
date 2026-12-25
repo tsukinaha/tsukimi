@@ -94,6 +94,9 @@ impl HorbuScrolled {
         imp.revealer.set_reveal_child(true);
 
         let wrapbox = imp.wrapbox.get();
+        while let Some(child) = wrapbox.last_child() {
+            wrapbox.remove(&child);
+        }
         let type_ = type_.to_string();
 
         spawn(glib::clone!(

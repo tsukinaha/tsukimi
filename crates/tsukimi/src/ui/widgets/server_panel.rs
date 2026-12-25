@@ -22,8 +22,7 @@ use crate::{
         error::UserFacingError,
         jellyfin_client::JELLYFIN_CLIENT,
     },
-    fraction,
-    fraction_reset,
+    reveal_spinner,
     utils::{
         spawn,
         spawn_tokio,
@@ -103,12 +102,12 @@ impl ServerPanel {
             #[weak(rename_to = obj)]
             self,
             async move {
-                fraction_reset!(obj);
+                reveal_spinner!(obj, true);
                 obj.set_server_info().await;
                 obj.set_activity_logs().await;
                 obj.set_server_logs().await;
                 obj.set_tasks().await;
-                fraction!(obj);
+                reveal_spinner!(obj, false);
             }
         ));
     }

@@ -1,9 +1,11 @@
 use std::{
     env,
     fs::File,
-    io,
     sync::Mutex,
 };
+
+#[cfg(not(target_os = "android"))]
+use std::io;
 
 use clap::Parser;
 use tracing::{
@@ -17,11 +19,7 @@ use tracing_subscriber::{
 
 use crate::dyn_event;
 
-/// gl renderer will glitch on fractional scaling
-/// vulkan renderer has poor performance
-const DEFAULT_RENDERER: &str = "gl";
-
-#[derive(Parser, Debug)]
+#[derive(Parser, Debug, Default)]
 #[command(version, about, long_about = None)]
 pub struct Args {
     /// File to write the log to. If not specified, logs will be written to
@@ -60,7 +58,16 @@ impl Args {
             .with_env_filter(filter);
 
         match &self.log_file {
-            None => builder.with_writer(io::stderr).init(),
+            None => {
+                #[cfg(target_os = "android")]
+                builder
+                    .with_ansi(false)
+                    .without_time()
+                    .with_writer(crate::platform::android_log_writer())
+                    .init();
+                #[cfg(not(target_os = "android"))]
+                builder.with_writer(io::stderr).init();
+            }
             Some(f) => {
                 let tracing_writer = match File::create(f) {
                     Ok(f) => f,
@@ -87,13 +94,15 @@ impl Args {
             return;
         }
 
-        if std::env::var("GSK_RENDERER").is_err() {
-            info!("Falling back to default GSK_RENDERER: {}", DEFAULT_RENDERER);
-            unsafe { std::env::set_var("GSK_RENDERER", DEFAULT_RENDERER) };
+        if std::env::var("GSK_RENDERER").is_err()
+            && let Some(default_renderer) = crate::platform::default_gsk_renderer()
+        {
+            info!("Falling back to default GSK_RENDERER: {}", default_renderer);
+            unsafe { std::env::set_var("GSK_RENDERER", default_renderer) };
         }
     }
 
-    fn init_rec2100_pq(&self) {
+    pub fn init_rec2100_pq() {
         if crate::ui::SETTINGS.rec2100_pq_enabled() {
             mutsumi::enable_gdk_hdr();
             info!("Rec. 2100 enabled");
@@ -132,16 +141,24 @@ impl Args {
         self.init_tracing_subscriber();
         self.init_gsk_renderer();
         self.init_glib_to_tracing();
-        self.init_rec2100_pq();
+        crate::platform::init_env(self.xdg_cache_home.as_deref());
 
         std::panic::set_hook(Box::new(|info| {
-            if let Some(s) = info.payload().downcast_ref::<&str>() {
-                eprintln!("{s}");
+            let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+                *s
             } else if let Some(s) = info.payload().downcast_ref::<String>() {
-                eprintln!("{s}");
-            }
+                s.as_str()
+            } else {
+                "Box<dyn Any>"
+            };
             if let Some(loc) = info.location() {
-                eprintln!("At {}:{}", loc.file(), loc.line());
+                crate::platform::log_panic(&format!(
+                    "Panic: {payload} at {}:{}",
+                    loc.file(),
+                    loc.line()
+                ));
+            } else {
+                crate::platform::log_panic(&format!("Panic: {payload}"));
             }
         }));
 

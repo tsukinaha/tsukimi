@@ -40,6 +40,8 @@ pub mod imp {
         access_token: RefCell<String>,
         #[property(get, set)]
         server_type: Cell<u32>,
+        #[property(get, set, default = false)]
+        is_active: Cell<bool>,
     }
 
     #[glib::derived_properties]
@@ -69,6 +71,13 @@ impl AccountItem {
         item.set_access_token(account.access_token);
         item.set_server_type(account.server_type.unwrap_or_default().index());
         item
+    }
+
+    pub fn icon_name(&self) -> &'static str {
+        match ServerType::from_index(self.server_type()) {
+            ServerType::Jellyfin => "jellyfin-symbolic",
+            ServerType::Emby => "emby-symbolic",
+        }
     }
 
     pub fn account(&self) -> Account {

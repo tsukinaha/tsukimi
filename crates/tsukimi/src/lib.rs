@@ -9,16 +9,16 @@ mod config;
 mod gstl;
 mod macros;
 
+#[cfg(target_os = "linux")]
 mod mpris_common;
+mod platform;
 mod ui;
 mod utils;
 
 pub mod client;
 
 pub use arg::Args;
-use clap::Parser;
 pub use config::*;
-use gettextrs::*;
 use gtk::prelude::*;
 
 pub use ui::Window;
@@ -33,22 +33,19 @@ pub static USER_AGENT: LazyLock<String> =
 pub const APP_ID: &str = "moe.tsuna.tsukimi";
 pub const CLIENT_ID: &str = "Tsukimi";
 const APP_RESOURCE_PATH: &str = "/moe/tsuna/tsukimi";
+#[cfg(target_os = "linux")]
 const GRESOURCE_FILE: &str = "tsukimi.gresource";
 
 pub fn run() -> gtk::glib::ExitCode {
-    Args::parse().init();
+    platform::parse_args().init();
 
-    // Initialize gettext
-    unsafe { setlocale(LocaleCategory::LcAll, String::new()) };
-    bind_textdomain_codeset(GETTEXT_PACKAGE, "UTF-8").expect("Failed to set textdomain codeset");
-    bindtextdomain(GETTEXT_PACKAGE, LOCALEDIR).expect("Invalid argument passed to bindtextdomain");
-
-    textdomain(GETTEXT_PACKAGE).expect("Invalid string passed to textdomain");
+    platform::init_i18n();
 
     adw::init().expect("Failed to initialize Adwaita");
+    Args::init_rec2100_pq();
     mutsumi::init();
 
-    register_gio_resources();
+    platform::register_gio_resources();
 
     ui::init();
 
@@ -56,10 +53,4 @@ pub fn run() -> gtk::glib::ExitCode {
 
     let _tokio_guard = runtime().enter();
     Application::new().run_with_args::<&str>(&[])
-}
-
-fn register_gio_resources() {
-    let path = std::path::Path::new(PKGDATADIR).join(GRESOURCE_FILE);
-    let resources = gtk::gio::Resource::load(path).expect("Failed to load resources.");
-    gtk::gio::resources_register(&resources);
 }

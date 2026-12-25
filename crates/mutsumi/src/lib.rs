@@ -17,6 +17,7 @@ pub fn enable_gdk_hdr() {
     }
 }
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 fn gdk_hdr_enabled() -> bool {
     std::env::var("GDK_DEBUG")
         .map(|v| v.contains("hdr"))

@@ -87,13 +87,7 @@ fn compile_blp(input_dir: &Path, output_dir: &Path, inputs: &[PathBuf]) -> Vec<P
         return Vec::new();
     }
 
-    let status = Command::new("blueprint-compiler")
-        .arg("batch-compile")
-        .arg(output_dir)
-        .arg(input_dir)
-        .args(inputs)
-        .status()
-        .expect("Failed to execute blueprint-compiler");
+    let status = run_blueprint_compiler(output_dir, input_dir, inputs);
 
     if !status.success() {
         panic!(
@@ -107,6 +101,49 @@ fn compile_blp(input_dir: &Path, output_dir: &Path, inputs: &[PathBuf]) -> Vec<P
         .into_iter()
         .filter(|path| path.extension().and_then(OsStr::to_str) == Some("ui"))
         .collect()
+}
+
+fn run_blueprint_compiler(
+    output_dir: &Path, input_dir: &Path, inputs: &[PathBuf],
+) -> std::process::ExitStatus {
+    let args = |cmd: &mut Command| {
+        cmd.arg("batch-compile")
+            .arg(output_dir)
+            .arg(input_dir)
+            .args(inputs);
+    };
+
+    let mut cmd = Command::new("blueprint-compiler");
+    args(&mut cmd);
+    match cmd.status() {
+        Ok(status) => status,
+        #[cfg(windows)]
+        Err(_) => {
+            // MSYS2 installs blueprint-compiler as a Python script without an
+            // .exe suffix, which CreateProcess cannot execute directly.
+            let script = find_in_path("blueprint-compiler")
+                .expect("Failed to locate blueprint-compiler in PATH");
+            let mut py = Command::new("python3");
+            py.arg(script);
+            args(&mut py);
+            py.status()
+                .expect("Failed to execute blueprint-compiler via python3")
+        }
+        #[cfg(not(windows))]
+        Err(err) => panic!("Failed to execute blueprint-compiler: {err}"),
+    }
+}
+
+#[cfg(windows)]
+fn find_in_path(name: &str) -> Option<PathBuf> {
+    let path_var = env::var_os("PATH")?;
+    for dir in env::split_paths(&path_var) {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
 }
 
 fn cleanup_generated_ui_files(ui_dir: &Path) {

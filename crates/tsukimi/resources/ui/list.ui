@@ -5,6 +5,9 @@
     <child>
       <object class="AdwToolbarView">
         <child type="top">
+          <object class="AdwHeaderBar"/>
+        </child>
+        <child type="top">
           <object class="GtkScrolledWindow">
             <property name="hscrollbar-policy">external</property>
             <property name="vscrollbar-policy">never</property>

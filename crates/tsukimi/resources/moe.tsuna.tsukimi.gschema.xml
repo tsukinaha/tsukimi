@@ -179,7 +179,7 @@
       <summary>Danmaku shadow offset</summary>
     </key>
     <key name="mpv-hwdec" type="i">
-      <default>0</default>
+      <default>1</default>
       <summary>Hardware Decoding</summary>
       <description>0: no, 1: auto-safe, 2: vaapi</description>
     </key>
@@ -327,6 +327,227 @@
     <key name="is-rec2100-pq-enabled" type="b">
       <summary>Whether the rec2100 PQ is enabled</summary>
       <default>false</default>
+    </key>
+
+    <key name="mpv-playback-speed" type="d">
+      <summary>MPV playback speed</summary>
+      <default>1.0</default>
+    </key>
+    <key name="mpv-subtitle-delay" type="i">
+      <summary>MPV subtitle delay in milliseconds</summary>
+      <default>0</default>
+    </key>
+    <key name="mpv-subtitle-speed" type="d">
+      <summary>MPV subtitle speed multiplier</summary>
+      <default>1.0</default>
+    </key>
+    <key name="mpv-subtitle-ass-override" type="i">
+      <summary>MPV ASS subtitle style override mode</summary>
+      <description>0: scale, 1: yes, 2: no, 3: force, 4: strip</description>
+      <default>0</default>
+    </key>
+    <key name="mpv-subtitle-use-margins" type="b">
+      <summary>Render plain-text subtitles inside black video margins</summary>
+      <default>true</default>
+    </key>
+    <key name="mpv-subtitle-ass-force-margins" type="b">
+      <summary>Render ASS subtitles inside black video margins</summary>
+      <default>false</default>
+    </key>
+
+    <key name="mpv-audio-delay" type="i">
+      <summary>MPV audio delay in milliseconds</summary>
+      <default>0</default>
+    </key>
+    <key name="mpv-audio-pitch-correction" type="b">
+      <summary>Preserve audio pitch when playing at non-1.0x speeds</summary>
+      <default>true</default>
+    </key>
+    <key name="mpv-audio-normalize-downmix" type="b">
+      <summary>Normalize volume when downmixing surround audio</summary>
+      <default>false</default>
+    </key>
+
+    <key name="mpv-video-aspect" type="i">
+      <summary>MPV video aspect mode</summary>
+      <description>0: Fit (panscan 0.0), 1: Crop (panscan 1.0)</description>
+      <default>0</default>
+    </key>
+    <key name="mpv-video-brightness" type="i">
+      <summary>MPV video brightness</summary>
+      <default>0</default>
+    </key>
+    <key name="mpv-video-contrast" type="i">
+      <summary>MPV video contrast</summary>
+      <default>0</default>
+    </key>
+    <key name="mpv-video-saturation" type="i">
+      <summary>MPV video saturation</summary>
+      <default>0</default>
+    </key>
+    <key name="mpv-video-hue" type="i">
+      <summary>MPV video hue</summary>
+      <default>0</default>
+    </key>
+    <key name="mpv-video-gamma" type="i">
+      <summary>MPV video gamma</summary>
+      <default>0</default>
+    </key>
+    <key name="mpv-deband-iterations" type="i">
+      <summary>MPV deband iterations</summary>
+      <default>1</default>
+    </key>
+    <key name="mpv-deband-threshold" type="i">
+      <summary>MPV deband threshold</summary>
+      <default>48</default>
+    </key>
+    <key name="mpv-deband-range" type="i">
+      <summary>MPV deband range</summary>
+      <default>16</default>
+    </key>
+    <key name="mpv-deband-grain" type="i">
+      <summary>MPV deband grain</summary>
+      <default>32</default>
+    </key>
+    <key name="mpv-video-deinterlace" type="b">
+      <summary>MPV video deinterlace</summary>
+      <default>false</default>
+    </key>
+    <key name="mpv-video-dscale" type="i">
+      <summary>MPV video downscale filter</summary>
+      <description>0: hermite, 1: mitchell, 2: lanczos, 3: bilinear, 4: ewa_lanczos, 5: catmull_rom, 6: spline36</description>
+      <default>0</default>
+    </key>
+    <key name="mpv-video-cscale" type="i">
+      <summary>MPV chroma scaler</summary>
+      <description>0: auto, 1: bilinear, 2: lanczos, 3: ewa_lanczos, 4: mitchell, 5: spline36, 6: catmull_rom, 7: ewa_lanczossharp</description>
+      <default>0</default>
+    </key>
+    <key name="mpv-correct-downscaling" type="b">
+      <summary>MPV correct downscaling</summary>
+      <default>true</default>
+    </key>
+    <key name="mpv-sigmoid-upscaling" type="b">
+      <summary>MPV sigmoid upscaling</summary>
+      <default>true</default>
+    </key>
+    <key name="mpv-scale-antiring" type="d">
+      <summary>MPV luma scale antiring strength</summary>
+      <default>0.0</default>
+    </key>
+    <key name="mpv-video-sharpen" type="d">
+      <summary>MPV unsharp masking strength</summary>
+      <default>0.0</default>
+    </key>
+    <key name="mpv-dither" type="i">
+      <summary>MPV dithering algorithm</summary>
+      <description>0: fruit, 1: ordered, 2: error-diffusion, 3: no</description>
+      <default>0</default>
+    </key>
+    <key name="mpv-temporal-dither" type="b">
+      <summary>MPV temporal dithering</summary>
+      <default>false</default>
+    </key>
+
+    <key name="mpv-tone-mapping" type="i">
+      <summary>MPV HDR tone-mapping algorithm</summary>
+      <description>0: auto, 1: bt.2390, 2: spline, 3: st2094-40, 4: st2094-10, 5: bt.2446a, 6: reinhard, 7: hable, 8: mobius, 9: clip, 10: gamma, 11: linear</description>
+      <default>0</default>
+    </key>
+    <key name="mpv-target-peak" type="i">
+      <summary>MPV target display peak brightness in nits (0 = auto)</summary>
+      <default>0</default>
+    </key>
+    <key name="mpv-hdr-compute-peak" type="i">
+      <summary>MPV dynamic HDR peak computation</summary>
+      <description>0: auto, 1: yes, 2: no</description>
+      <default>0</default>
+    </key>
+    <key name="mpv-hdr-contrast-recovery" type="d">
+      <summary>MPV HDR contrast recovery strength</summary>
+      <default>0.0</default>
+    </key>
+    <key name="mpv-inverse-tone-mapping" type="b">
+      <summary>MPV inverse tone mapping (SDR to HDR expansion)</summary>
+      <default>false</default>
+    </key>
+
+    <key name="mpv-video-sync" type="i">
+      <summary>MPV video synchronization mode</summary>
+      <description>0: audio, 1: display-resample, 2: display-resample-vdrop, 3: display-resample-desync, 4: display-tempo, 5: display-adrop, 6: display-vdrop, 7: display-desync, 8: desync</description>
+      <default>0</default>
+    </key>
+    <key name="mpv-interpolation" type="i">
+      <summary>MPV temporal frame interpolation mode</summary>
+      <description>0: no, 1: yes, 2: motion</description>
+      <default>0</default>
+    </key>
+    <key name="mpv-tscale" type="i">
+      <summary>MPV temporal interpolation filter</summary>
+      <description>0: oversample, 1: linear, 2: catmull_rom, 3: mitchell, 4: spline16, 5: spline36, 6: bicubic, 7: hermite, 8: gaussian, 9: box, 10: nearest</description>
+      <default>0</default>
+    </key>
+    <key name="mpv-interpolation-threshold" type="d">
+      <summary>MPV interpolation FPS mismatch threshold</summary>
+      <default>0.01</default>
+    </key>
+    <key name="mpv-interpolation-preserve" type="b">
+      <summary>MPV preserve frames for interpolation across state changes</summary>
+      <default>true</default>
+    </key>
+    <key name="mpv-motion-algo" type="i">
+      <summary>MPV motion interpolation algorithm</summary>
+      <description>0: gather, 1: visualize</description>
+      <default>0</default>
+    </key>
+    <key name="mpv-motion-visualize" type="i">
+      <summary>MPV motion visualization mode</summary>
+      <description>0: flow, 1: quality, 2: occlusion</description>
+      <default>0</default>
+    </key>
+    <key name="mpv-motion-bicubic" type="b">
+      <summary>libplacebo bicubic sampling along the main motion vector</summary>
+      <default>false</default>
+    </key>
+    <key name="mpv-motion-scale" type="d">
+      <summary>MPV motion estimation resolution scale</summary>
+      <default>1.0</default>
+    </key>
+    <key name="mpv-motion-strength" type="d">
+      <summary>MPV motion estimation trust strength</summary>
+      <default>0.0</default>
+    </key>
+    <key name="mpv-motion-trace-steps" type="i">
+      <summary>MPV motion vector gather trace steps</summary>
+      <default>3</default>
+    </key>
+    <key name="mpv-motion-inpaint-threshold" type="d">
+      <summary>MPV motion vector inpaint quality threshold</summary>
+      <default>0.35</default>
+    </key>
+    <key name="mpv-motion-quality-radius" type="d">
+      <summary>MPV motion quality averaging radius as a fraction of video height</summary>
+      <default>0.0625</default>
+    </key>
+    <key name="mpv-motion-block-size-coarse" type="i">
+      <summary>MPV coarse motion search block size</summary>
+      <default>8</default>
+    </key>
+    <key name="mpv-motion-block-size-fine" type="i">
+      <summary>MPV fine motion vector refinement block size</summary>
+      <default>1</default>
+    </key>
+    <key name="mpv-motion-pyramid-levels" type="i">
+      <summary>MPV motion search pyramid levels (0 = auto)</summary>
+      <default>0</default>
+    </key>
+    <key name="mpv-motion-search-radius-coarse" type="i">
+      <summary>MPV coarse motion search radius</summary>
+      <default>4</default>
+    </key>
+    <key name="mpv-motion-search-radius-fine" type="i">
+      <summary>MPV fine motion search radius</summary>
+      <default>1</default>
     </key>
   </schema>
 </schemalist>

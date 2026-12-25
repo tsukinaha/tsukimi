@@ -227,6 +227,8 @@ pub mod imp {
         #[template_child]
         pub count: TemplateChild<gtk::Label>,
         #[template_child]
+        pub header_bar: TemplateChild<adw::HeaderBar>,
+        #[template_child]
         pub postmenu: TemplateChild<gtk::MenuButton>,
         #[template_child]
         pub dropdown: TemplateChild<gtk::DropDown>,
@@ -390,6 +392,10 @@ impl Default for SingleGrid {
 impl SingleGrid {
     pub fn new() -> Self {
         Object::new()
+    }
+
+    pub fn set_show_header(&self, show: bool) {
+        self.imp().header_bar.set_visible(show);
     }
 
     #[template_callback]

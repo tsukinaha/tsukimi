@@ -194,7 +194,7 @@ impl MutsumiControlSidebar {
 
         let action_hwdec = gio::ActionEntry::builder("hwdec")
             .parameter_type(Some(&i32::static_variant_type()))
-            .state(0.to_variant())
+            .state(1.to_variant())
             .activate(glib::clone!(
                 #[weak(rename_to = obj)]
                 self,
@@ -529,10 +529,29 @@ pub fn match_sub_border_style<'a>(matcher: i32) -> &'a str {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub fn match_hwdec_interop<'a>(matcher: i32) -> &'a str {
     match matcher {
         1 => "auto-safe",
         2 => "vaapi",
         _ => "no",
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn match_hwdec_interop<'a>(matcher: i32) -> &'a str {
+    match matcher {
+        0 => "no",
+        1 | 2 => "auto-safe,auto-copy-safe",
+        _ => "auto-safe,auto-copy-safe",
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+pub fn match_hwdec_interop<'a>(matcher: i32) -> &'a str {
+    match matcher {
+        0 => "no",
+        1 | 2 => "auto-copy-safe",
+        _ => "auto-copy-safe",
     }
 }

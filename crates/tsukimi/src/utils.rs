@@ -64,8 +64,8 @@ where
     F: std::future::Future<Output = ()> + 'static,
 {
     gtk::glib::spawn_future_local(async move {
-        // Give the GLib event loop a whole 250ms to animate the NavigtionPage
-        gtk::glib::timeout_future(std::time::Duration::from_millis(250)).await;
+        // Give the GLib event loop 300ms to animate the NavigationPage transition.
+        gtk::glib::timeout_future(std::time::Duration::from_millis(300)).await;
         future.await;
     });
 }
@@ -242,6 +242,16 @@ where
         Ok(CacheWrite::Written(data))
     })
     .await
+}
+
+pub async fn write_cache_entry<T>(cache_key: &str, data: T) -> Result<()>
+where
+    T: Serialize + Send + 'static,
+{
+    let mut path = jellyfin_cache_path().await;
+    path.push(format!("{cache_key}.json"));
+    let _ = write_to_cache_if_changed(path, data, None).await?;
+    Ok(())
 }
 
 pub async fn resolve_picture_file(source: PictureSource) -> Result<gio::File> {

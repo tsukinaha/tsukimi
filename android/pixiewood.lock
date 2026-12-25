@@ -1,0 +1,10 @@
+# Pinned Android toolchain revisions.
+[toolchain]
+pixiewood = "7f3ce36566cb1436323d9a5d50d082bf5f1fd93d"
+android-ndk = "27.2.12479018"
+android-platform = "android-36"
+android-build-tools = "36.0.0"
+libmpv-release = "binaries-4841a70f1a0d"
+libmpv-key = "c2f3a9d210a9"
+libmpv-sha256-arm64-v8a = "242ce8bd52a2ec1d5fb6b51c0dff6ec9215b2a6012d1652563b03abc35e07eec"
+libmpv-sha256-x86_64 = "7be9f17cafbed18ce28c4dd478fb77bbe2298101d4ae60b554d905c2c073bb68"

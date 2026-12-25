@@ -97,10 +97,9 @@ use crate::{
             },
         },
         widgets::{
+            hero_transition::find_hero_source,
             item::ItemPage,
             list::ListPage,
-            music_album::AlbumPage,
-            other::OtherPage,
             single_grid::{
                 SingleGrid,
                 imp::ListType,
@@ -420,20 +419,16 @@ impl TuItem {
         match self.item_type().as_str() {
             SERIES | MOVIE | VIDEO | MUSIC_VIDEO | ADULT_VIDEO => {
                 let page = ItemPage::new(self);
-                push_page_with_tag(window, page, self.id(), &self.name());
+                push_item_page(window, widget.upcast_ref(), &page, self.id(), &self.name());
             }
             EPISODE => {
                 let page = ItemPage::new(self);
-                push_page_with_tag(
-                    window,
-                    page,
-                    self.id(),
-                    &self.series_name().unwrap_or_default(),
-                );
+                let title = self.series_name().unwrap_or_default();
+                push_item_page(window, widget.upcast_ref(), &page, self.id(), &title);
             }
             MUSIC_ALBUM | PLAYLIST => {
-                let page = AlbumPage::new(self.to_owned());
-                push_page_with_tag(window, page, self.id(), &self.name());
+                let page = ItemPage::new(self);
+                push_item_page(window, widget.upcast_ref(), &page, self.id(), &self.name());
             }
             COLLECTION_FOLDER | USER_VIEW => {
                 let page = ListPage::new(self.to_owned());
@@ -544,8 +539,8 @@ impl TuItem {
                 }
             }
             _ => {
-                let page = OtherPage::new(self);
-                push_page_with_tag(window, page, self.id(), &self.name());
+                let page = ItemPage::new(self);
+                push_item_page(window, widget.upcast_ref(), &page, self.id(), &self.name());
             }
         }
     }
@@ -870,4 +865,12 @@ where
     T: NavigationPageExt,
 {
     window.push_page(&page, &tag, name);
+}
+
+fn push_item_page(window: Window, widget: &gtk::Widget, page: &ItemPage, tag: String, name: &str) {
+    if let Some(source) = find_hero_source(widget, &tag) {
+        window.push_page_with_hero(page, &tag, name, source);
+    } else {
+        window.push_page(page, &tag, name);
+    }
 }

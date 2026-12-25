@@ -1,8 +1,4 @@
 use adw::subclass::prelude::*;
-use gst::prelude::{
-    CastNone,
-    StaticType,
-};
 use gtk::{
     CompositeTemplate,
     glib,

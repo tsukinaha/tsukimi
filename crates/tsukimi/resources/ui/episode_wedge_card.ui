@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <template parent="GtkWidget" class="EpisodeWedgeCard">
+    <property name="overflow">visible</property>
+    <property name="hexpand">True</property>
+    <child>
+      <object class="GtkEventControllerMotion">
+        <signal name="enter" handler="on_motion_enter" swapped="yes"/>
+        <signal name="leave" handler="on_motion_leave" swapped="yes"/>
+      </object>
+    </child>
+    <child>
+      <object class="GtkGestureClick">
+        <property name="button">1</property>
+        <signal name="released" handler="on_card_clicked" swapped="yes"/>
+      </object>
+    </child>
+    <child>
+      <object class="GtkOverlay" id="root">
+        <property name="overflow">hidden</property>
+        <property name="hexpand">True</property>
+        <property name="vexpand">True</property>
+        <style>
+          <class name="episode-card"/>
+        </style>
+        <child>
+          <object class="AdwBin">
+            <property name="hexpand">True</property>
+            <property name="vexpand">True</property>
+            <property name="can-target">False</property>
+          </object>
+        </child>
+        <child type="overlay">
+          <object class="EpisodeFeatheredThumb" id="feathered_thumb">
+            <property name="thumb-width">176</property>
+            <property name="halign">end</property>
+            <property name="valign">fill</property>
+            <property name="vexpand">True</property>
+            <property name="can-target">False</property>
+            <property name="child">
+              <object class="AdwBin" id="bg_bin">
+                <property name="hexpand">True</property>
+                <property name="vexpand">True</property>
+                <property name="can-target">False</property>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child type="overlay">
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <property name="spacing">3</property>
+            <property name="hexpand">True</property>
+            <property name="valign">center</property>
+            <property name="margin-start">24</property>
+            <property name="margin-end">136</property>
+            <property name="margin-top">7</property>
+            <property name="margin-bottom">7</property>
+            <child>
+              <object class="GtkLabel" id="title_label">
+                <property name="xalign">0</property>
+                <property name="halign">fill</property>
+                <property name="hexpand">True</property>
+                <property name="single-line-mode">True</property>
+                <property name="ellipsize">end</property>
+                <attributes>
+                  <attribute name="weight" value="PANGO_WEIGHT_BOLD"/>
+                </attributes>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="meta_label">
+                <property name="xalign">0</property>
+                <property name="halign">start</property>
+                <property name="ellipsize">end</property>
+                <property name="single-line-mode">True</property>
+                <style>
+                  <class name="caption"/>
+                  <class name="numeric"/>
+                  <class name="dimmed"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="overview_label">
+                <property name="xalign">0</property>
+                <property name="halign">fill</property>
+                <property name="hexpand">True</property>
+                <property name="single-line-mode">True</property>
+                <property name="ellipsize">end</property>
+                <attributes>
+                  <attribute name="scale" value="0.88"/>
+                </attributes>
+                <style>
+                  <class name="dimmed"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child type="overlay">
+          <object class="AdwBin" id="accent_probe">
+            <property name="width-request">14</property>
+            <property name="halign">start</property>
+            <property name="vexpand">True</property>
+            <property name="can-target">False</property>
+            <style>
+              <class name="episode-card-accent-probe"/>
+            </style>
+          </object>
+        </child>
+        <child type="overlay">
+          <object class="GtkImage" id="watched_icon">
+            <property name="icon-name">object-select-symbolic</property>
+            <property name="halign">end</property>
+            <property name="valign">start</property>
+            <property name="margin-top">6</property>
+            <property name="margin-end">6</property>
+            <property name="visible">False</property>
+            <property name="can-target">False</property>
+            <style>
+              <class name="osd"/>
+              <class name="episode-card-watched"/>
+            </style>
+          </object>
+        </child>
+        <child type="overlay">
+          <object class="CircularProgressBin" id="progress_ring">
+            <property name="halign">end</property>
+            <property name="valign">start</property>
+            <property name="margin-top">6</property>
+            <property name="margin-end">6</property>
+            <property name="width-request">18</property>
+            <property name="height-request">18</property>
+            <property name="line-width">2.2</property>
+            <property name="ring-gap">0.0</property>
+            <property name="inset">2.5</property>
+            <property name="show-track">True</property>
+            <property name="visible">False</property>
+            <property name="can-target">False</property>
+            <style>
+              <class name="osd"/>
+              <class name="episode-card-progress"/>
+            </style>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

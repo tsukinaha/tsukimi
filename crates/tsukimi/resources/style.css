@@ -439,3 +439,373 @@ progressbar.accent > trough > progress {
         box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15);
     }
 }
+
+.reorder-drag-handle {
+    opacity: 0.45;
+    transition: opacity 150ms ease;
+}
+
+.reorder-drag-handle:hover,
+.reordering-dragged .reorder-drag-handle {
+    opacity: 0.9;
+}
+
+.home-section-reorderable {
+    transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.home-section-reorderable.reordering-dragged {
+    background-color: color-mix(in srgb, @card_bg_color 88%, @accent_bg_color 12%);
+    box-shadow: inset 0 0 0 1px alpha(@accent_color, 0.55);
+}
+
+.server-card {
+    border-radius: 12px;
+    padding: 10px 14px;
+    background-color: @card_bg_color;
+    color: @card_fg_color;
+    box-shadow: 0 0 0 1px @card_shade_color;
+    transition: background-color 150ms ease, box-shadow 150ms ease;
+}
+
+.server-card:hover {
+    background-color: color-mix(in srgb, @card_bg_color 92%, currentColor 8%);
+}
+
+.server-card:active {
+    background-color: color-mix(in srgb, @card_bg_color 84%, currentColor 16%);
+}
+
+.server-card:focus:focus-visible {
+    outline: 2px solid alpha(@accent_color, 0.7);
+    outline-offset: 2px;
+}
+
+.server-card.reordering-dragged {
+    background-color: color-mix(in srgb, @card_bg_color 90%, @accent_bg_color 10%);
+    box-shadow: 0 0 0 1px alpha(@accent_color, 0.45);
+}
+
+row.sidebar-server-row image.icon {
+    -gtk-icon-size: 24px;
+}
+
+toolbarview.item-toolbar-view > .top-bar,
+headerbar.item-floating-header {
+    background: none;
+    box-shadow: none;
+}
+
+.item-poster {
+    border-radius: 12px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.34);
+}
+
+.item-poster .picture-loader {
+    border-radius: 12px;
+}
+
+.item-rating-badge {
+    padding: 1px 7px;
+    border-radius: 6px;
+    background-color: color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.item-hero-split > .sidebar-pane {
+    background-color: transparent;
+    box-shadow: none;
+}
+
+.episode-panel {
+    background-color: @sidebar_bg_color;
+    box-shadow: inset 1px 0 0 @borders;
+}
+
+.episode-range-slider {
+    color: @accent_bg_color;
+}
+
+.episode-filter-bottom > menubutton > button,
+.episode-filter-bottom > entry {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+}
+
+.season-popover-item {
+    padding: 6px;
+    border-radius: 12px;
+    background-color: transparent;
+    transition: background-color 150ms ease;
+}
+
+.season-popover-item:hover {
+    background-color: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.season-popover-item.is-selected {
+    background-color: color-mix(in srgb, @accent_bg_color 18%, transparent);
+}
+
+.season-item-cover,
+.season-item-cover .picture-loader {
+    border-radius: 8px;
+}
+
+.season-item-more-btn {
+    min-width: 32px;
+    min-height: 32px;
+    padding: 0;
+    opacity: 0.85;
+    transition: opacity 140ms ease;
+}
+
+.season-item-more-btn:hover {
+    opacity: 1;
+}
+
+.episode-card {
+    background-color: @card_bg_color;
+    box-shadow: none;
+    border-radius: 10px;
+}
+
+.episode-card-accent-probe {
+    color: @accent_bg_color;
+}
+
+.episode-card-watched {
+    padding: 3px;
+    border-radius: 999px;
+    -gtk-icon-size: 12px;
+}
+
+.episode-card-progress {
+    border-radius: 999px;
+    color: @accent_bg_color;
+}
+
+.welcome-page {
+    background-image: radial-gradient(
+        circle,
+        color-mix(in srgb, @accent_bg_color 16%, transparent) 0%,
+        color-mix(in srgb, @accent_bg_color 10%, transparent) 24%,
+        color-mix(in srgb, @accent_bg_color 4.5%, transparent) 46%,
+        color-mix(in srgb, @accent_bg_color 1.2%, transparent) 64%,
+        transparent 76%
+    );
+    background-size: 560px 560px;
+    background-position: 50% calc(50% - 148px);
+    background-repeat: no-repeat;
+}
+
+list.boxed-list.welcome-server-list > row.welcome-server-row {
+    transition: background-color 160ms ease;
+}
+
+list.boxed-list.welcome-server-list > row.welcome-server-row.emby:hover {
+    background-color: color-mix(in srgb, @card_bg_color 93%, #52b54b 7%);
+}
+
+list.boxed-list.welcome-server-list > row.welcome-server-row.emby:active {
+    background-color: color-mix(in srgb, @card_bg_color 87%, #52b54b 13%);
+}
+
+list.boxed-list.welcome-server-list > row.welcome-server-row.jellyfin:hover {
+    background-color: color-mix(in srgb, @card_bg_color 93%, #9a6ce8 7%);
+}
+
+list.boxed-list.welcome-server-list > row.welcome-server-row.jellyfin:active {
+    background-color: color-mix(in srgb, @card_bg_color 87%, #9a6ce8 13%);
+}
+
+list.boxed-list.welcome-server-list > row.welcome-server-row:focus:focus-visible {
+    outline: 2px solid alpha(@accent_color, 0.7);
+    outline-offset: -2px;
+}
+
+.welcome-server-icon.emby {
+    color: #3f9c38;
+}
+
+.welcome-server-icon.jellyfin {
+    color: #7c4fd4;
+}
+
+.welcome-row-chevron {
+    opacity: 0.45;
+    transition: transform 180ms cubic-bezier(0.25, 0.46, 0.45, 0.94), opacity 180ms ease;
+}
+
+row.welcome-server-row:hover .welcome-row-chevron {
+    opacity: 0.9;
+    transform: translateX(3px);
+}
+
+button.flat.welcome-secondary-btn {
+    opacity: 0.68;
+    transition: opacity 150ms ease;
+}
+
+button.flat.welcome-secondary-btn:hover {
+    opacity: 1;
+}
+
+@media (prefers-color-scheme: dark) {
+    .welcome-server-icon.emby {
+        color: #6cd665;
+    }
+
+    .welcome-server-icon.jellyfin {
+        color: #b48eff;
+    }
+}
+
+toolbarview.home-hero-header > .top-bar {
+    background: none;
+    box-shadow: none;
+    transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+
+toolbarview.home-hero-header > .top-bar headerbar {
+    background: none;
+    box-shadow: none;
+    color: rgba(20, 20, 26, 0.92);
+}
+
+toolbarview.home-hero-header > .top-bar headerbar button,
+toolbarview.home-hero-header > .top-bar headerbar menubutton > button,
+toolbarview.home-hero-header > .top-bar headerbar togglebutton {
+    color: rgba(20, 20, 26, 0.9);
+}
+
+toolbarview.home-hero-header > .top-bar headerbar entry {
+    background-color: rgba(255, 255, 255, 0.72);
+    color: rgba(20, 20, 26, 0.92);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
+
+toolbarview.home-hero-header > .top-bar headerbar entry:focus-within {
+    background-color: rgba(255, 255, 255, 0.9);
+}
+
+.resume-carousel-poster {
+    border-radius: 12px;
+    box-shadow: 0 6px 14px rgba(0, 0, 0, 0.2);
+}
+
+.resume-carousel-poster-inner {
+    border-radius: 12px;
+}
+
+.resume-carousel-accent-probe {
+    color: @accent_bg_color;
+}
+
+.resume-carousel-ribbon-label {
+    color: @accent_fg_color;
+    font-size: 1.08em;
+    font-weight: 700;
+}
+
+.resume-carousel-logo {
+    filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.26));
+}
+
+.resume-carousel-chip {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.78);
+    color: @window_fg_color;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
+
+.resume-carousel-star {
+    color: #c88600;
+}
+
+.resume-carousel-meta {
+    color: color-mix(in srgb, @window_fg_color 78%, transparent);
+    text-shadow: 0 1px 6px rgba(255, 255, 255, 0.65);
+}
+
+.resume-carousel-title {
+    color: @window_fg_color;
+    font-weight: 800;
+    text-shadow: 0 1px 10px rgba(255, 255, 255, 0.72);
+}
+
+.resume-carousel-subtitle {
+    color: color-mix(in srgb, @window_fg_color 92%, transparent);
+    font-weight: 700;
+    text-shadow: 0 1px 8px rgba(255, 255, 255, 0.65);
+}
+
+.resume-carousel-overview {
+    color: color-mix(in srgb, @window_fg_color 76%, transparent);
+    font-size: 0.92em;
+    text-shadow: 0 1px 6px rgba(255, 255, 255, 0.6);
+}
+
+@media (prefers-color-scheme: dark) {
+    toolbarview.home-hero-header > .top-bar headerbar {
+        color: rgba(255, 255, 255, 0.94);
+    }
+
+    toolbarview.home-hero-header > .top-bar headerbar button,
+    toolbarview.home-hero-header > .top-bar headerbar menubutton > button,
+    toolbarview.home-hero-header > .top-bar headerbar togglebutton {
+        color: rgba(255, 255, 255, 0.92);
+    }
+
+    toolbarview.home-hero-header > .top-bar headerbar entry {
+        background-color: rgba(18, 18, 24, 0.44);
+        color: rgba(255, 255, 255, 0.95);
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+    }
+
+    toolbarview.home-hero-header > .top-bar headerbar entry:focus-within {
+        background-color: rgba(18, 18, 24, 0.68);
+    }
+
+    .resume-carousel-accent-probe {
+        color: color-mix(in srgb, @accent_bg_color 52%, #141418 48%);
+    }
+
+    .resume-carousel-ribbon-label {
+        color: color-mix(in srgb, @accent_color 14%, #ffffff 86%);
+    }
+
+    .resume-carousel-logo {
+        filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.65));
+    }
+
+    .resume-carousel-chip {
+        background-color: rgba(12, 12, 18, 0.56);
+        color: rgba(255, 255, 255, 0.94);
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    }
+
+    .resume-carousel-star {
+        color: #f6c445;
+    }
+
+    .resume-carousel-meta {
+        color: rgba(255, 255, 255, 0.86);
+        text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+    }
+
+    .resume-carousel-title {
+        color: #ffffff;
+        text-shadow: 0 2px 14px rgba(0, 0, 0, 0.72);
+    }
+
+    .resume-carousel-subtitle {
+        color: rgba(255, 255, 255, 0.94);
+        text-shadow: 0 1px 8px rgba(0, 0, 0, 0.65);
+    }
+
+    .resume-carousel-overview {
+        color: rgba(255, 255, 255, 0.78);
+        text-shadow: 0 1px 6px rgba(0, 0, 0, 0.68);
+    }
+}

@@ -9,6 +9,7 @@ use gtk::{
     subclass::prelude::*,
     template_callbacks,
 };
+use tracing::warn;
 
 use super::{
     hortu_scrolled::HortuScrolled,
@@ -29,8 +30,7 @@ use crate::{
         jellyfin_client::JELLYFIN_CLIENT,
         structs::*,
     },
-    fraction,
-    fraction_reset,
+    reveal_spinner,
     ui::{
         SETTINGS,
         provider::tu_item::{
@@ -53,8 +53,13 @@ use crate::{
         fetch_with_cache,
         spawn,
         spawn_g_timeout,
+        spawn_tokio,
+        write_cache_entry,
     },
 };
+
+const INITIAL_EAGER_LATEST_SHELVES: usize = 2;
+const VIEWPORT_PRELOAD_MARGIN_PX: f64 = 520.0;
 
 fn latest_card_shape(item_type: &str, collection_type: Option<&str>) -> CardShape {
     if item_type == CHANNEL {
@@ -68,7 +73,6 @@ fn latest_card_shape(item_type: &str, collection_type: Option<&str>) -> CardShap
 }
 
 mod imp {
-
     use std::{
         cell::{
             Cell,
@@ -84,10 +88,18 @@ mod imp {
             self,
             WeakRef,
         },
+        prelude::StaticTypeExt,
         subclass::prelude::*,
     };
 
-    use crate::ui::widgets::hortu_scrolled::HortuScrolled;
+    use crate::{
+        client::structs::SimpleListItem,
+        ui::widgets::{
+            hortu_scrolled::HortuScrolled,
+            reorder_box::ReorderBox,
+            resume_carousel::ResumeCarousel,
+        },
+    };
 
     // Object holding the state
     #[derive(CompositeTemplate, Default)]
@@ -96,18 +108,20 @@ mod imp {
         #[template_child]
         pub root: TemplateChild<gtk::ScrolledWindow>,
         #[template_child]
-        pub libsbox: TemplateChild<gtk::Box>,
+        pub libsbox: TemplateChild<ReorderBox>,
         #[template_child]
-        pub hishortu: TemplateChild<HortuScrolled>,
+        pub hishortu: TemplateChild<ResumeCarousel>,
         #[template_child]
         pub nextuphortu: TemplateChild<HortuScrolled>,
         #[template_child]
         pub libhortu: TemplateChild<HortuScrolled>,
-        pub selection: gtk::SingleSelection,
 
         pub libs_hortu: RefCell<HashMap<String, WeakRef<HortuScrolled>>>,
+        pub library_views: RefCell<Vec<SimpleListItem>>,
+        pub pending_latest_views: RefCell<HashMap<String, (SimpleListItem, bool)>>,
         pub next_up_date_cutoff: RefCell<String>,
         pub last_merge_resume_and_next_up: Cell<Option<bool>>,
+        pub sync_views_generation: Cell<u64>,
     }
 
     #[glib::object_subclass]
@@ -117,6 +131,9 @@ mod imp {
         type ParentType = adw::NavigationPage;
 
         fn class_init(klass: &mut Self::Class) {
+            ReorderBox::ensure_type();
+            HortuScrolled::ensure_type();
+            ResumeCarousel::ensure_type();
             klass.bind_template();
             klass.bind_template_instance_callbacks();
         }
@@ -129,8 +146,11 @@ mod imp {
     impl ObjectImpl for HomePage {
         fn constructed(&self) {
             self.parent_constructed();
+
             let obj = self.obj();
             obj.setup_next_up_morebutton();
+            obj.connect_viewport_lazy_loading();
+            obj.connect_hero_header_sync();
             obj.init_load();
         }
     }
@@ -183,8 +203,97 @@ impl HomePage {
         ));
     }
 
+    fn is_merged_resume_next_up(&self) -> bool {
+        SETTINGS.merge_resume_and_next_up() && JELLYFIN_CLIENT.is_jellyfin()
+    }
+
+    #[template_callback]
+    fn on_latest_reordered(&self, _old_index: u32, _new_index: u32) {
+        let imp = self.imp();
+        let libs_hortu = imp.libs_hortu.borrow();
+
+        let new_ids: Vec<String> = imp
+            .libsbox
+            .children_widgets()
+            .into_iter()
+            .filter_map(|widget| {
+                libs_hortu
+                    .iter()
+                    .find(|(_, weak)| {
+                        weak.upgrade()
+                            .is_some_and(|w| w.upcast::<gtk::Widget>() == widget)
+                    })
+                    .map(|(id, _)| id.clone())
+            })
+            .collect();
+        drop(libs_hortu);
+
+        if new_ids.is_empty() {
+            return;
+        }
+
+        let prev_views = imp.library_views.borrow().clone();
+        let prev_ids: Vec<&str> = prev_views.iter().map(|v| v.id.as_str()).collect();
+        let new_id_refs: Vec<&str> = new_ids.iter().map(|s| s.as_str()).collect();
+        if prev_ids == new_id_refs {
+            return;
+        }
+
+        let mut remaining = prev_views;
+        let mut reordered = Vec::with_capacity(remaining.len());
+        for id in &new_ids {
+            if let Some(pos) = remaining.iter().position(|v| &v.id == id) {
+                reordered.push(remaining.remove(pos));
+            }
+        }
+        reordered.append(&mut remaining);
+
+        imp.library_views.replace(reordered.clone());
+        imp.libhortu.set_items(reordered.clone());
+        self.sync_ordered_views(reordered);
+    }
+
+    fn sync_ordered_views(&self, reordered_views: Vec<SimpleListItem>) {
+        let imp = self.imp();
+        let generation = imp.sync_views_generation.get().wrapping_add(1);
+        imp.sync_views_generation.set(generation);
+
+        let ordered_ids: Vec<String> = reordered_views.iter().map(|v| v.id.clone()).collect();
+
+        spawn(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            async move {
+                let result =
+                    spawn_tokio(
+                        async move { JELLYFIN_CLIENT.update_ordered_views(&ordered_ids).await },
+                    )
+                    .await;
+
+                if obj.imp().sync_views_generation.get() != generation {
+                    return;
+                }
+
+                match result {
+                    Ok(()) => {
+                        let list = List {
+                            total_record_count: reordered_views.len() as u32,
+                            items: reordered_views,
+                        };
+                        if let Err(e) = write_cache_entry("library", list).await {
+                            warn!("Failed to update library cache: {e}");
+                        }
+                    }
+                    Err(e) => {
+                        obj.toast(e.to_user_facing());
+                    }
+                }
+            }
+        ));
+    }
+
     pub async fn setup(&self, enable_cache: bool) {
-        fraction_reset!(self);
+        reveal_spinner!(self, true);
         let merge_resume_and_next_up = SETTINGS.merge_resume_and_next_up();
         let merge_resume_and_next_up_changed = self
             .imp()
@@ -196,36 +305,43 @@ impl HomePage {
             self.setup_next_up(enable_cache, merge_resume_and_next_up_changed),
             self.setup_library(enable_cache)
         );
-        fraction!(self);
+        reveal_spinner!(self, false);
     }
 
     pub async fn setup_history(&self, enable_cache: bool, force_cache_emit: bool) {
-        let hortu = self.imp().hishortu.get();
+        let carousel = self.imp().hishortu.get();
+        let merged = self.is_merged_resume_next_up();
 
-        if SETTINGS.merge_resume_and_next_up() && JELLYFIN_CLIENT.is_jellyfin() {
-            // if merged, next up will contain resume items, so hide history
-            hortu.set_visible(false);
-            return;
-        }
-        hortu.set_visible(true);
+        let cache_policy = if enable_cache {
+            CachePolicy::ReadCacheAndRefresh
+        } else if force_cache_emit {
+            CachePolicy::RefreshAndEmitLatest
+        } else {
+            CachePolicy::RefreshIfChanged
+        };
 
-        let mut events = fetch_with_cache(
-            "history",
-            if enable_cache {
-                CachePolicy::ReadCacheAndRefresh
-            } else if force_cache_emit {
-                CachePolicy::RefreshAndEmitLatest
-            } else {
-                CachePolicy::RefreshIfChanged
-            },
-            async { JELLYFIN_CLIENT.get_resume(12).await },
-        )
-        .await;
+        let mut events = if merged {
+            let next_up_date_cutoff = JELLYFIN_CLIENT.next_up_date_cutoff();
+            self.imp()
+                .next_up_date_cutoff
+                .replace(next_up_date_cutoff.clone());
+            fetch_with_cache("next_up_merged", cache_policy, async move {
+                JELLYFIN_CLIENT
+                    .get_next_up_merged(12, &next_up_date_cutoff)
+                    .await
+            })
+            .await
+        } else {
+            fetch_with_cache("history", cache_policy, async {
+                JELLYFIN_CLIENT.get_resume(12).await
+            })
+            .await
+        };
 
         while let Some(event) = events.recv().await {
             match event {
                 CacheEvent::Data { data, .. } => {
-                    hortu.set_items(data.items);
+                    carousel.set_items(data.items);
                 }
                 CacheEvent::Error(e) => {
                     self.toast(e.to_user_facing());
@@ -238,18 +354,12 @@ impl HomePage {
     pub async fn setup_next_up(&self, enable_cache: bool, force_cache_emit: bool) {
         let hortu = self.imp().nextuphortu.get();
 
-        if !JELLYFIN_CLIENT.is_jellyfin() {
+        if !JELLYFIN_CLIENT.is_jellyfin() || self.is_merged_resume_next_up() {
             hortu.set_visible(false);
             return;
         }
 
-        if SETTINGS.merge_resume_and_next_up() {
-            // if merged, next up will contain resume items, so change title to continue watching
-            hortu.set_title(gettext("Continue Watching"));
-        } else {
-            hortu.set_title(gettext("Next Up"));
-        }
-
+        hortu.set_title(gettext("Next Up"));
         hortu.set_visible(true);
 
         let next_up_date_cutoff = JELLYFIN_CLIENT.next_up_date_cutoff();
@@ -265,19 +375,10 @@ impl HomePage {
             CachePolicy::RefreshIfChanged
         };
 
-        let mut events = if SETTINGS.merge_resume_and_next_up() {
-            fetch_with_cache("next_up_merged", cache_policy, async move {
-                JELLYFIN_CLIENT
-                    .get_next_up_merged(12, &next_up_date_cutoff)
-                    .await
-            })
-            .await
-        } else {
-            fetch_with_cache("next_up", cache_policy, async move {
-                JELLYFIN_CLIENT.get_next_up(12, &next_up_date_cutoff).await
-            })
-            .await
-        };
+        let mut events = fetch_with_cache("next_up", cache_policy, async move {
+            JELLYFIN_CLIENT.get_next_up(12, &next_up_date_cutoff).await
+        })
+        .await;
 
         while let Some(event) = events.recv().await {
             match event {
@@ -305,7 +406,6 @@ impl HomePage {
                 let next_up_date_cutoff = obj.imp().next_up_date_cutoff.borrow().clone();
 
                 let page = SingleGrid::new();
-
                 page.set_list_type(ListType::NextUp);
                 page.set_card_options(CardOptions {
                     shape: CardShape::Backdrop,
@@ -313,29 +413,16 @@ impl HomePage {
                     ..Default::default()
                 });
 
-                let title = if SETTINGS.merge_resume_and_next_up() {
-                    page.set_is_resume(true);
-                    page.connect_sort_changed_tokio(move |_, _, _| {
-                        let next_up_date_cutoff_initial = next_up_date_cutoff.clone();
-                        async move {
-                            JELLYFIN_CLIENT
-                                .get_next_up_merged(100, &next_up_date_cutoff_initial)
-                                .await
-                        }
-                    });
-                    gettext("Continue Watching")
-                } else {
-                    page.connect_sort_changed_tokio(move |_, _, _| {
-                        let next_up_date_cutoff_initial = next_up_date_cutoff.clone();
-                        async move {
-                            JELLYFIN_CLIENT
-                                .get_next_up(100, &next_up_date_cutoff_initial)
-                                .await
-                        }
-                    });
-                    gettext("Next Up")
-                };
+                page.connect_sort_changed_tokio(move |_, _, _| {
+                    let next_up_date_cutoff_initial = next_up_date_cutoff.clone();
+                    async move {
+                        JELLYFIN_CLIENT
+                            .get_next_up(100, &next_up_date_cutoff_initial)
+                            .await
+                    }
+                });
 
+                let title = gettext("Next Up");
                 window.push_page(&page, "next_up", &title);
             }
         ));
@@ -358,6 +445,7 @@ impl HomePage {
         while let Some(event) = events.recv().await {
             match event {
                 CacheEvent::Data { data, source } => {
+                    self.imp().library_views.replace(data.items.clone());
                     if enable_cache || matches!(source, CacheSource::Network) {
                         hortu.set_items(data.items.clone());
                     }
@@ -371,29 +459,116 @@ impl HomePage {
         }
     }
 
-    pub fn setup_libsview(&self, items: Vec<SimpleListItem>, enable_cache: bool) {
-        let current_ids = items
-            .iter()
-            .map(|view| view.id.as_str())
-            .collect::<HashSet<_>>();
-        let removed_ids = self
-            .imp()
-            .libs_hortu
-            .borrow()
-            .keys()
-            .filter(|id| !current_ids.contains(id.as_str()))
-            .cloned()
-            .collect::<Vec<_>>();
+    pub fn hero_header_state(&self) -> (bool, bool) {
+        let imp = self.imp();
+        if !imp.hishortu.is_visible() {
+            return (false, false);
+        }
+        let scroll_y = imp.root.vadjustment().value();
+        let hero_h = imp.hishortu.height() as f64;
+        let threshold = if hero_h > 160.0 {
+            hero_h - 110.0
+        } else {
+            340.0
+        };
+        (true, scroll_y < threshold)
+    }
 
-        for id in removed_ids {
-            if let Some(hortu) = self.imp().libs_hortu.borrow_mut().remove(&id)
-                && let Some(hortu) = hortu.upgrade()
-            {
-                self.imp().libsbox.remove(&hortu);
+    fn notify_hero_header(&self) {
+        if let Some(window) = self.root().and_downcast::<Window>() {
+            window.sync_home_hero_header();
+        }
+    }
+
+    fn connect_hero_header_sync(&self) {
+        let imp = self.imp();
+        imp.hishortu.connect_visible_notify(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| {
+                obj.notify_hero_header();
             }
+        ));
+        self.connect_map(|obj| {
+            obj.notify_hero_header();
+        });
+    }
+
+    fn connect_viewport_lazy_loading(&self) {
+        let vadj = self.imp().root.vadjustment();
+        vadj.connect_value_changed(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| {
+                obj.notify_hero_header();
+                obj.load_visible_latest_shelves();
+            }
+        ));
+        vadj.connect_page_size_notify(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| {
+                obj.load_visible_latest_shelves();
+            }
+        ));
+    }
+
+    fn load_visible_latest_shelves(&self) {
+        let imp = self.imp();
+        if imp.pending_latest_views.borrow().is_empty() {
+            return;
         }
 
-        for view in items {
+        let root = imp.root.get();
+        let vadj = root.vadjustment();
+        let scroll_y = vadj.value();
+        let page_size = vadj.page_size();
+        let preload_bottom = scroll_y + page_size + VIEWPORT_PRELOAD_MARGIN_PX;
+
+        let ordered_ids: Vec<String> = imp
+            .library_views
+            .borrow()
+            .iter()
+            .map(|v| v.id.clone())
+            .collect();
+
+        let mut to_load: Vec<(SimpleListItem, bool)> = Vec::new();
+        let mut pending = imp.pending_latest_views.borrow_mut();
+
+        for (index, id) in ordered_ids.iter().enumerate() {
+            if !pending.contains_key(id) {
+                continue;
+            }
+
+            let near_viewport = if page_size <= 1.0 {
+                index < INITIAL_EAGER_LATEST_SHELVES
+            } else if index < INITIAL_EAGER_LATEST_SHELVES {
+                true
+            } else {
+                imp.libs_hortu
+                    .borrow()
+                    .get(id)
+                    .and_then(|w| w.upgrade())
+                    .and_then(|hortu| {
+                        hortu
+                            .compute_point(&root, &gtk::graphene::Point::zero())
+                            .map(|pt| f64::from(pt.y()) <= page_size + VIEWPORT_PRELOAD_MARGIN_PX)
+                    })
+                    .unwrap_or(false)
+                    || (vadj.upper() <= preload_bottom)
+            };
+
+            if near_viewport && let Some(entry) = pending.remove(id) {
+                to_load.push(entry);
+                // Avoid triggering too many shelves at once when collapsed shelves stack at the same Y.
+                if page_size > 1.0 && index >= INITIAL_EAGER_LATEST_SHELVES && to_load.len() >= 2 {
+                    break;
+                }
+            }
+        }
+        drop(pending);
+
+        for (view, enable_cache) in to_load {
             spawn(glib::clone!(
                 #[weak(rename_to = obj)]
                 self,
@@ -404,10 +579,52 @@ impl HomePage {
         }
     }
 
+    pub fn setup_libsview(&self, items: Vec<SimpleListItem>, enable_cache: bool) {
+        let imp = self.imp();
+        let current_ids = items
+            .iter()
+            .map(|view| view.id.as_str())
+            .collect::<HashSet<_>>();
+        let removed_ids = imp
+            .libs_hortu
+            .borrow()
+            .keys()
+            .filter(|id| !current_ids.contains(id.as_str()))
+            .cloned()
+            .collect::<Vec<_>>();
+
+        for id in removed_ids {
+            imp.pending_latest_views.borrow_mut().remove(&id);
+            if let Some(hortu) = imp.libs_hortu.borrow_mut().remove(&id)
+                && let Some(hortu) = hortu.upgrade()
+            {
+                imp.libsbox.remove(&hortu);
+            }
+        }
+
+        let mut ordered_widgets: Vec<gtk::Widget> = Vec::with_capacity(items.len());
+        let mut pending = imp.pending_latest_views.borrow_mut();
+        for view in items {
+            let existing = imp
+                .libs_hortu
+                .borrow()
+                .get(&view.id)
+                .and_then(|w| w.upgrade());
+            let hortu = existing.unwrap_or_else(|| self.setup_hortu(view.clone()));
+            ordered_widgets.push(hortu.upcast());
+            pending.insert(view.id.clone(), (view, enable_cache));
+        }
+        drop(pending);
+        imp.libsbox.set_order(&ordered_widgets, false);
+
+        self.load_visible_latest_shelves();
+    }
+
     fn setup_hortu(&self, ac_view: SimpleListItem) -> HortuScrolled {
         let hortu = HortuScrolled::new();
 
         hortu.set_moreview(true);
+        hortu.set_reorderable(true);
 
         hortu.set_card_options(CardOptions {
             shape: latest_card_shape(&ac_view.item_type, ac_view.collection_type.as_deref()),
@@ -432,10 +649,12 @@ impl HomePage {
             }
         ));
 
-        self.imp().libsbox.append(&hortu);
+        let imp = self.imp();
+        imp.libsbox.append(&hortu);
+        imp.libsbox
+            .set_drag_handle(&hortu, Some(&hortu.drag_handle()));
 
-        self.imp()
-            .libs_hortu
+        imp.libs_hortu
             .borrow_mut()
             .insert(ac_view_id, hortu.downgrade());
 
@@ -476,6 +695,14 @@ impl HomePage {
             match event {
                 CacheEvent::Data { data, .. } => {
                     hortu.set_items(data);
+                    // Once this shelf expands (or stays empty), check if the next pending shelf is now in view.
+                    glib::idle_add_local_once(glib::clone!(
+                        #[weak(rename_to = obj)]
+                        self,
+                        move || {
+                            obj.load_visible_latest_shelves();
+                        }
+                    ));
                 }
                 CacheEvent::Error(e) => {
                     self.toast(e.to_user_facing());

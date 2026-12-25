@@ -12,16 +12,11 @@
                 <property name="orientation">vertical</property>
                 <property name="valign">start</property>
                 <child>
-                  <object class="HortuScrolled" id="libhortu">
-                    <property name="title" translatable="yes">Library</property>
-                  </object>
+                  <object class="ResumeCarousel" id="hishortu"/>
                 </child>
                 <child>
-                  <object class="HortuScrolled" id="hishortu">
-                    <property name="title" translatable="yes">Continue Watching</property>
-                    <property name="is-resume">True</property>
-                    <property name="prefer-thumb">True</property>
-                    <property name="card-shape">Backdrop</property>
+                  <object class="HortuScrolled" id="libhortu">
+                    <property name="title" translatable="yes">Library</property>
                   </object>
                 </child>
                 <child>
@@ -33,11 +28,11 @@
                   </object>
                 </child>
                 <child>
-                  <object class="GtkBox" id="libsbox">
+                  <object class="ReorderBox" id="libsbox">
                     <property name="orientation">vertical</property>
                     <property name="spacing">6</property>
-                    <property name="height-request">1000</property>
                     <property name="margin-bottom">18</property>
+                    <signal name="reordered" handler="on_latest_reordered" swapped="yes"/>
                   </object>
                 </child>
               </object>

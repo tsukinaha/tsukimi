@@ -1,60 +1,113 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <interface>
-  <template class="ServerActionRow" parent="AdwActionRow">
-    <property name="activatable">True</property>
-    <property name="use-underline">True</property>
+  <template class="ServerActionRow" parent="AdwBin">
+    <property name="focusable">True</property>
     <style>
-      <class name="property"/>
+      <class name="server-card"/>
     </style>
-    <child type="prefix">
-      <object class="GtkImage" id="server_image">
-        <property name="valign">center</property>
-        <property name="icon-name">emby-symbolic</property>
-        <property name="icon-size">large</property>
-        <style>
-          <class name="accent"/>
-        </style>
+    <child>
+      <object class="GtkEventControllerKey">
+        <signal name="key-pressed" handler="on_key_pressed" swapped="yes"/>
       </object>
     </child>
-    <child type="prefix">
-      <object class="GtkImage">
+    <property name="child">
+      <object class="GtkBox">
+        <property name="orientation">horizontal</property>
+        <property name="spacing">12</property>
         <property name="valign">center</property>
-        <property name="icon-name">list-drag-handle-symbolic</property>
-        <property name="tooltip-text" translatable="yes">Drag to reorder</property>
+        <child>
+          <object class="GtkBox" id="activate_area">
+            <property name="orientation">horizontal</property>
+            <property name="spacing">12</property>
+            <property name="hexpand">True</property>
+            <property name="valign">center</property>
+            <child>
+              <object class="GtkGestureClick">
+                <property name="button">1</property>
+                <signal name="released" handler="on_row_clicked" swapped="yes"/>
+              </object>
+            </child>
+            <child>
+              <object class="GtkImage" id="drag_handle">
+                <property name="valign">center</property>
+                <property name="icon-name">list-drag-handle-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Drag to reorder</property>
+                <style>
+                  <class name="reorder-drag-handle"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkImage" id="server_image">
+                <property name="valign">center</property>
+                <property name="icon-name">emby-symbolic</property>
+                <property name="icon-size">large</property>
+                <style>
+                  <class name="accent"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox">
+                <property name="orientation">vertical</property>
+                <property name="spacing">2</property>
+                <property name="hexpand">True</property>
+                <property name="valign">center</property>
+                <child>
+                  <object class="GtkLabel" id="title_label">
+                    <property name="halign">start</property>
+                    <property name="xalign">0</property>
+                    <property name="ellipsize">end</property>
+                    <style>
+                      <class name="heading"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="subtitle_label">
+                    <property name="halign">start</property>
+                    <property name="xalign">0</property>
+                    <property name="ellipsize">end</property>
+                    <style>
+                      <class name="caption"/>
+                      <class name="dim-label"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox">
+            <property name="orientation">horizontal</property>
+            <property name="spacing">4</property>
+            <property name="valign">center</property>
+            <child>
+              <object class="GtkButton">
+                <property name="valign">center</property>
+                <property name="icon-name">document-edit-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Edit</property>
+                <signal name="clicked" handler="on_edit_clicked" swapped="yes"/>
+                <style>
+                  <class name="flat"/>
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkButton">
+                <property name="valign">center</property>
+                <property name="icon-name">user-trash-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Delete</property>
+                <signal name="clicked" handler="on_delete_clicked" swapped="yes"/>
+                <style>
+                  <class name="flat"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
       </object>
-    </child>
-    <child type="suffix">
-      <object class="GtkButton">
-        <property name="valign">center</property>
-        <property name="icon-name">document-edit-symbolic</property>
-        <property name="tooltip-text" translatable="yes">Edit</property>
-        <signal name="clicked" handler="on_edit_clicked" swapped="yes"/>
-        <style>
-          <class name="flat"/>
-        </style>
-      </object>
-    </child>
-    <child type="suffix">
-      <object class="GtkButton">
-        <property name="valign">center</property>
-        <property name="icon-name">view-refresh-symbolic</property>
-        <property name="tooltip-text" translatable="yes">Refresh</property>
-        <property name="visible">False</property>
-        <style>
-          <class name="flat"/>
-        </style>
-      </object>
-    </child>
-    <child type="suffix">
-      <object class="GtkButton">
-        <property name="valign">center</property>
-        <property name="icon-name">user-trash-symbolic</property>
-        <property name="tooltip-text" translatable="yes">Delete</property>
-        <signal name="clicked" handler="on_delete_clicked" swapped="yes"/>
-        <style>
-          <class name="flat"/>
-        </style>
-      </object>
-    </child>
+    </property>
   </template>
 </interface>

@@ -33,10 +33,12 @@ pub mod imp {
         subclass::prelude::*,
     };
 
+    #[cfg(target_os = "linux")]
     use mpris_server::LocalServer;
     use once_cell::sync::*;
     use tracing::{
         debug,
+        error,
         warn,
     };
 
@@ -102,6 +104,7 @@ pub mod imp {
         #[property(get, set, default_value = false)]
         pub gapless: Cell<bool>,
 
+        #[cfg(target_os = "linux")]
         pub mpris_server: OnceCell<LocalServer<super::MusicPlayer>>,
     }
 
@@ -110,11 +113,20 @@ pub mod imp {
         fn constructed(&self) {
             self.parent_constructed();
 
-            // Initialize GStreamer
-            gst::init().unwrap();
+            // Initialize GStreamer without crashing app startup if unavailable.
+            if let Err(err) = gst::init() {
+                error!("Failed to initialize GStreamer: {err}");
+                return;
+            }
 
             // Build the pipeline
-            let pipeline = gst::ElementFactory::make("playbin3").build().unwrap();
+            let pipeline = match gst::ElementFactory::make("playbin3").build() {
+                Ok(pipeline) => pipeline,
+                Err(err) => {
+                    error!("Failed to create GStreamer playbin3 element: {err}");
+                    return;
+                }
+            };
 
             // Initialize the mpris server
 
@@ -129,7 +141,10 @@ pub mod imp {
             ));
 
             // Start playing
-            let bus = pipeline.bus().unwrap();
+            let Some(bus) = pipeline.bus() else {
+                error!("Failed to obtain GStreamer pipeline bus");
+                return;
+            };
             bus.add_signal_watch();
 
             bus.connect_message(Some("eos"), {
@@ -154,7 +169,10 @@ pub mod imp {
                 )
             });
 
-            self.pipeline.set(pipeline).unwrap();
+            if self.pipeline.set(pipeline).is_err() {
+                warn!("MusicPlayer pipeline already initialized");
+                return;
+            }
 
             self.connect_about_to_finish(move |_| {
                 let _ = GSTREAMER_EVENT_CHANNEL
@@ -185,8 +203,9 @@ pub mod imp {
                                     let _ = imp.playlist_next();
                                 }
                                 obj.set_gapless(false);
-                                let Some(duration) =
-                                    imp.pipeline().query_duration::<gst::ClockTime>()
+                                let Some(duration) = imp
+                                    .pipeline()
+                                    .and_then(|p| p.query_duration::<gst::ClockTime>())
                                 else {
                                     continue;
                                 };
@@ -230,35 +249,44 @@ pub mod imp {
     }
 
     impl MusicPlayer {
-        fn pipeline(&self) -> &gst::Element {
-            self.pipeline.get().unwrap()
+        fn pipeline(&self) -> Option<&gst::Element> {
+            self.pipeline.get()
         }
 
         pub fn connect_about_to_finish<F>(&self, cb: F)
         where
             F: Fn(&[gst::glib::Value]) -> Option<gst::glib::Value> + Send + Sync + 'static,
         {
-            gst::prelude::ObjectExt::connect(self.pipeline(), "about-to-finish", false, cb);
+            if let Some(pipeline) = self.pipeline() {
+                gst::prelude::ObjectExt::connect(pipeline, "about-to-finish", false, cb);
+            }
         }
 
         pub fn connect_stream_start<F>(&self, cb: F)
         where
             F: Fn(&gst::Bus, &gst::Message) + Send + Sync + 'static,
         {
-            self.pipeline()
-                .bus()
-                .unwrap()
-                .connect_message(Some("stream-start"), cb);
+            if let Some(bus) = self.pipeline().and_then(|p| p.bus()) {
+                bus.connect_message(Some("stream-start"), cb);
+            }
         }
 
         pub fn playing(&self) {
-            self.pipeline()
-                .set_state(gst::State::Playing)
-                .expect("Unable to set the pipeline to the `Playing` state");
+            let Some(pipeline) = self.pipeline() else {
+                return;
+            };
+            if let Err(err) = pipeline.set_state(gst::State::Playing) {
+                warn!("Unable to set the pipeline to the `Playing` state: {err}");
+                return;
+            }
             self.notify_playing();
         }
 
         pub async fn play(&self, core_song: &CoreSong) {
+            let Some(pipeline) = self.pipeline() else {
+                warn!("GStreamer pipeline is unavailable; cannot play song");
+                return;
+            };
             core_song.set_state(State::Playing);
             if let Some(core_song_old) = self.active_core_song.borrow().as_ref()
                 && core_song_old != core_song
@@ -271,16 +299,19 @@ pub mod imp {
                 .get_song_streaming_uri(&core_song.id())
                 .await;
 
-            gst::prelude::ObjectExt::set_property(self.pipeline(), "uri", uri);
+            gst::prelude::ObjectExt::set_property(pipeline, "uri", uri);
             self.playing();
             self.notify_song_changed();
         }
 
         pub async fn add_song(&self, core_song: &CoreSong) {
+            let Some(pipeline) = self.pipeline() else {
+                return;
+            };
             let uri = JELLYFIN_CLIENT
                 .get_song_streaming_uri(&core_song.id())
                 .await;
-            gst::prelude::ObjectExt::set_property(self.pipeline(), "uri", uri);
+            gst::prelude::ObjectExt::set_property(pipeline, "uri", uri);
         }
 
         pub fn playlist_next(&self) -> Result<()> {
@@ -298,9 +329,12 @@ pub mod imp {
         }
 
         pub fn stop(&self) {
-            self.pipeline()
-                .set_state(gst::State::Null)
-                .expect("Unable to set the pipeline to the `Null` state");
+            let Some(pipeline) = self.pipeline() else {
+                return;
+            };
+            if let Err(err) = pipeline.set_state(gst::State::Null) {
+                warn!("Unable to set the pipeline to the `Null` state: {err}");
+            }
         }
 
         pub fn next_song(&self) -> Option<CoreSong> {
@@ -350,16 +384,15 @@ pub mod imp {
         }
 
         pub fn get_position(&self) -> gst::ClockTime {
-            if self.pipeline().current_state() != gst::State::Playing {
+            let Some(pipeline) = self.pipeline() else {
+                return gst::ClockTime::from_mseconds(0);
+            };
+            if pipeline.current_state() != gst::State::Playing {
                 return gst::ClockTime::from_mseconds(0);
             }
-            let pipeline = &self.pipeline();
-            let position = pipeline.query_position::<gst::ClockTime>();
-            if let Some(position) = position {
-                position
-            } else {
-                gst::ClockTime::from_seconds(0)
-            }
+            pipeline
+                .query_position::<gst::ClockTime>()
+                .unwrap_or_else(|| gst::ClockTime::from_seconds(0))
         }
 
         pub fn position(&self) -> f64 {
@@ -367,16 +400,24 @@ pub mod imp {
         }
 
         pub fn pause(&self) {
-            self.pipeline()
-                .set_state(gst::State::Paused)
-                .expect("Unable to set the pipeline to the `Paused` state");
+            let Some(pipeline) = self.pipeline() else {
+                return;
+            };
+            if let Err(err) = pipeline.set_state(gst::State::Paused) {
+                warn!("Unable to set the pipeline to the `Paused` state: {err}");
+                return;
+            }
             self.notify_paused();
         }
 
         pub fn unpause(&self) {
-            self.pipeline()
-                .set_state(gst::State::Playing)
-                .expect("Unable to set the pipeline to the `Playing` state");
+            let Some(pipeline) = self.pipeline() else {
+                return;
+            };
+            if let Err(err) = pipeline.set_state(gst::State::Playing) {
+                warn!("Unable to set the pipeline to the `Playing` state: {err}");
+                return;
+            }
             self.notify_playing();
         }
 
@@ -389,14 +430,18 @@ pub mod imp {
         }
 
         pub fn state(&self) -> gst::State {
-            self.pipeline().current_state()
+            self.pipeline()
+                .map(|p| p.current_state())
+                .unwrap_or(gst::State::Null)
         }
 
         pub fn set_position(&self, position: f64) {
+            let Some(pipeline) = self.pipeline() else {
+                return;
+            };
             let position = gst::ClockTime::from_seconds(position as u64);
-            if let Err(e) = self
-                .pipeline()
-                .seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT, position)
+            if let Err(e) =
+                pipeline.seek_simple(gst::SeekFlags::FLUSH | gst::SeekFlags::KEY_UNIT, position)
             {
                 tracing::warn!("Failed to seek: {}", e);
             } else {
@@ -444,7 +489,9 @@ pub mod imp {
         }
 
         pub fn set_volume(&self, volume: f64) {
-            gst::prelude::ObjectExt::set_property(self.pipeline(), "volume", volume);
+            if let Some(pipeline) = self.pipeline() {
+                gst::prelude::ObjectExt::set_property(pipeline, "volume", volume);
+            }
         }
 
         pub fn notify_song_changed(&self) {

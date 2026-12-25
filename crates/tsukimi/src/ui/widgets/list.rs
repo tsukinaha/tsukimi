@@ -115,6 +115,7 @@ impl ListPage {
 
         if collection_type == LIVE_TV {
             let page = SingleGrid::new();
+            page.set_show_header(false);
             page.connect_sort_changed_tokio(move |_, _, _| async move {
                 JELLYFIN_CLIENT.get_channels_list(0).await
             });
@@ -139,6 +140,7 @@ impl ListPage {
 
         for (name, title, list_type) in pages {
             let page = SingleGrid::new();
+            page.set_show_header(false);
             page.set_list_type(list_type);
             let is_resume = list_type == ListType::Resume;
             page.set_card_options(CardOptions {

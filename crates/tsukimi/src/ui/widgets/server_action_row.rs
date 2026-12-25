@@ -4,6 +4,7 @@ use adw::{
 };
 use gtk::{
     CompositeTemplate,
+    gdk,
     glib,
     template_callbacks,
 };
@@ -13,14 +14,12 @@ use super::{
     window::Window,
 };
 use crate::{
-    client::{
-        Account,
-        account::ServerType,
-    },
+    client::Account,
     ui::{
         models::SETTINGS,
         provider::account_item::AccountItem,
     },
+    utils::spawn,
 };
 
 mod imp {
@@ -29,15 +28,6 @@ mod imp {
     use glib::subclass::InitializingObject;
 
     use super::*;
-    use crate::{
-        client::jellyfin_client::JELLYFIN_CLIENT,
-        ui::{
-            models::SETTINGS,
-            provider::account_item::AccountItem,
-            widgets::window::Window,
-        },
-        utils::spawn,
-    };
 
     #[derive(Debug, Default, CompositeTemplate, glib::Properties)]
     #[template(resource = "/moe/tsuna/tsukimi/ui/server_action_row.ui")]
@@ -46,19 +36,27 @@ mod imp {
         #[property(get, set, construct_only)]
         pub item: OnceCell<AccountItem>,
         #[template_child]
+        pub activate_area: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub drag_handle: TemplateChild<gtk::Image>,
+        #[template_child]
         pub server_image: TemplateChild<gtk::Image>,
+        #[template_child]
+        pub title_label: TemplateChild<gtk::Label>,
+        #[template_child]
+        pub subtitle_label: TemplateChild<gtk::Label>,
     }
 
     #[glib::object_subclass]
     impl ObjectSubclass for ServerActionRow {
         const NAME: &'static str = "ServerActionRow";
         type Type = super::ServerActionRow;
-        type ParentType = adw::ActionRow;
+        type ParentType = adw::Bin;
 
         fn class_init(klass: &mut Self::Class) {
             klass.bind_template();
             klass.bind_template_instance_callbacks();
-            klass.set_accessible_role(gtk::AccessibleRole::Group);
+            klass.set_accessible_role(gtk::AccessibleRole::ListItem);
         }
 
         fn instance_init(obj: &InitializingObject<Self>) {
@@ -71,43 +69,82 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             let obj = self.obj();
-            obj.set_title(&obj.item().servername());
-            obj.set_subtitle(&obj.item().username());
-            if matches!(
-                ServerType::from_index(obj.item().server_type()),
-                ServerType::Jellyfin
-            ) {
-                self.server_image.set_icon_name(Some("jellyfin-symbolic"));
-            }
+            let item = obj.item();
+            self.title_label.set_text(&item.servername());
+            self.subtitle_label.set_text(&item.username());
+            self.server_image.set_icon_name(Some(item.icon_name()));
+            self.drag_handle.set_cursor_from_name(Some("grab"));
         }
     }
 
-    impl ListBoxRowImpl for ServerActionRow {}
-    impl PreferencesRowImpl for ServerActionRow {}
-    impl WidgetImpl for ServerActionRow {}
-    impl ActionRowImpl for ServerActionRow {
-        fn activate(&self) {
+    impl WidgetImpl for ServerActionRow {
+        fn focus(&self, direction: gtk::DirectionType) -> bool {
             let obj = self.obj();
-
-            spawn(glib::clone!(
-                #[weak]
-                obj,
-                async move {
-                    let account = obj.item().account();
-                    SETTINGS.set_preferred_server(&account.servername).unwrap();
-                    let _ = JELLYFIN_CLIENT.init(&account).await;
-                    if let Some(w) = obj.root().and_downcast::<Window>() {
-                        w.reset()
-                    }
+            if obj.is_focus() {
+                if matches!(
+                    direction,
+                    gtk::DirectionType::TabBackward
+                        | gtk::DirectionType::Up
+                        | gtk::DirectionType::Left
+                ) {
+                    return false;
                 }
-            ));
+                return obj
+                    .child()
+                    .is_some_and(|child| child.child_focus(direction));
+            }
+
+            if obj.focus_child().is_some() {
+                if obj
+                    .child()
+                    .is_some_and(|child| child.child_focus(direction))
+                {
+                    return true;
+                }
+                if matches!(
+                    direction,
+                    gtk::DirectionType::TabBackward
+                        | gtk::DirectionType::Up
+                        | gtk::DirectionType::Left
+                ) {
+                    return self.grab_focus();
+                }
+                return false;
+            }
+
+            if matches!(
+                direction,
+                gtk::DirectionType::TabBackward | gtk::DirectionType::Up | gtk::DirectionType::Left
+            ) {
+                if obj
+                    .child()
+                    .is_some_and(|child| child.child_focus(direction))
+                {
+                    return true;
+                }
+                return self.grab_focus();
+            }
+
+            self.grab_focus()
+        }
+
+        fn grab_focus(&self) -> bool {
+            let obj = self.obj();
+            if let Some(root) = obj.root() {
+                root.set_focus(Some(&*obj));
+                return true;
+            }
+            false
         }
     }
+
+    impl BinImpl for ServerActionRow {}
 }
 
 glib::wrapper! {
     pub struct ServerActionRow(ObjectSubclass<imp::ServerActionRow>)
-        @extends gtk::Widget, gtk::ListBoxRow, adw::ActionRow, adw::PreferencesRow, @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget, gtk::Actionable;
+        @extends gtk::Widget, adw::Bin,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
 #[template_callbacks]
@@ -116,6 +153,37 @@ impl ServerActionRow {
         glib::Object::builder()
             .property("item", AccountItem::from_simple(&account))
             .build()
+    }
+
+    fn activate_server(&self) {
+        let account = self.item().account();
+        let Some(window) = self.root().and_downcast::<Window>() else {
+            return;
+        };
+        spawn(async move {
+            window.switch_server(account).await;
+        });
+    }
+
+    #[template_callback]
+    fn on_row_clicked(&self, _n_press: i32, x: f64, y: f64, gesture: &gtk::GestureClick) {
+        if !self.imp().activate_area.contains(x, y) {
+            return;
+        }
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+        self.activate_server();
+    }
+
+    #[template_callback]
+    fn on_key_pressed(&self, key: gdk::Key, _keycode: u32, _state: gdk::ModifierType) -> bool {
+        if !self.is_focus() {
+            return false;
+        }
+        if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::space) {
+            self.activate_server();
+            return true;
+        }
+        false
     }
 
     #[template_callback]
@@ -154,16 +222,13 @@ impl ServerActionRow {
     }
 
     #[template_callback]
-    async fn on_delete_clicked(&self) {
+    fn on_delete_clicked(&self) {
         let account = self.item().account();
         SETTINGS
             .remove_account(account)
             .expect("Failed to remove server");
-        let root = self.root();
-        let window = root
-            .and_downcast_ref::<Window>()
-            .expect("Failed to get Window");
-        window.set_servers().await;
-        window.set_nav_servers();
+        if let Some(window) = self.root().and_downcast::<Window>() {
+            window.reload_servers();
+        }
     }
 }

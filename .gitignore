@@ -5,3 +5,13 @@
 /secret/key
 /scripts
 /crates/lycoric
+/android/.pixiewood
+/android/.sysroot-*
+/android/icon.svg
+/android/pixiewood-*.xml
+/android/subprojects/*
+!/android/subprojects/gstreamer-full.wrap
+!/android/subprojects/packagefiles
+!/android/subprojects/packagefiles/**
+/windows/.gtk4-cache
+__pycache__/

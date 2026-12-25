@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - "main"
+      - "feat/cross-platform"
     tags:
       - "*"
     paths-ignore:
@@ -37,9 +38,19 @@ jobs:
     uses: ./.github/workflows/build_linux.yml
     secrets: inherit
 
+  windows:
+    name: Windows
+    uses: ./.github/workflows/build_windows.yml
+    secrets: inherit
+
+  android:
+    name: Android
+    uses: ./.github/workflows/build_android.yml
+    secrets: inherit
+
   artifacts:
     name: Artifacts
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref_type == 'tag') }}
     uses: ./.github/workflows/artifacts.yml
-    needs: [linux]
+    needs: [linux, windows, android]
     secrets: inherit

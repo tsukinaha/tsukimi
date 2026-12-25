@@ -1,0 +1,185 @@
+name: Android
+on:
+  workflow_call:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_REGISTRIES_CRATES_IO_PROTOCOL: sparse
+
+jobs:
+  build:
+    name: Build (${{ matrix.platform }})
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: arm64
+            arch: aarch64
+            abi: arm64-v8a
+            target: aarch64-linux-android
+          - platform: amd64
+            arch: x86_64
+            abi: x86_64
+            target: x86_64-linux-android
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bison \
+            blueprint-compiler \
+            build-essential \
+            ccache \
+            cmake \
+            desktop-file-utils \
+            flex \
+            gettext \
+            gir1.2-adw-1 \
+            gir1.2-appstream \
+            gir1.2-gtk-4.0 \
+            git \
+            glslc \
+            gobject-introspection \
+            gperf \
+            libglib-object-introspection-perl \
+            libglib-perl \
+            libglib2.0-dev \
+            libglib2.0-dev-bin \
+            libipc-run-perl \
+            libjson-perl \
+            libset-scalar-perl \
+            libxml-libxml-perl \
+            libxml-libxslt-perl \
+            libxml2-utils \
+            nasm \
+            ninja-build \
+            pkg-config \
+            python3 \
+            python3-pip \
+            sassc \
+            unzip \
+            xz-utils
+          pip3 install --break-system-packages "meson==1.12.1"
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          target: ${{ matrix.target }}
+          rustflags: ""
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Cache Android SDK/NDK packages
+        id: cache-android-sdk
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/ndk
+            ${{ env.ANDROID_HOME }}/platforms
+            ${{ env.ANDROID_HOME }}/build-tools
+            ${{ env.ANDROID_HOME }}/platform-tools
+            ${{ env.ANDROID_HOME }}/licenses
+          key: android-sdk-${{ hashFiles('android/pixiewood.lock') }}
+
+      - name: Install Android SDK packages
+        if: steps.cache-android-sdk.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          NDK_VER=$(grep -oP '^android-ndk\s*=\s*"\K[^"]+' android/pixiewood.lock)
+          PLATFORM=$(grep -oP '^android-platform\s*=\s*"\K[^"]+' android/pixiewood.lock)
+          BUILD_TOOLS=$(grep -oP '^android-build-tools\s*=\s*"\K[^"]+' android/pixiewood.lock)
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if sdkmanager "platform-tools" "platforms;${PLATFORM}" "build-tools;${BUILD_TOOLS}" "ndk;${NDK_VER}"; then
+              exit 0
+            fi
+            echo "sdkmanager attempt ${attempt} failed, retrying..."
+            sleep 10
+          done
+          exit 1
+
+      - name: Setup ccache
+        uses: hendrikmuhs/ccache-action@v1
+        with:
+          key: android-ccache-${{ matrix.arch }}
+          max-size: 2G
+
+      - name: Cache Android native build tree (.so/.a subprojects)
+        uses: actions/cache@v5
+        with:
+          path: |
+            android/.pixiewood/bin-${{ matrix.arch }}
+            android/.pixiewood/pixiewood.ini
+            android/.pixiewood/toolchain.cross
+            android/subprojects
+            ${{ runner.temp }}/sysroot-${{ matrix.arch }}/downloads
+          key: android-native-v1-${{ matrix.arch }}-${{ hashFiles('android/pixiewood.lock', 'android/pixiewood.xml.in', 'android/meson.build', 'android/subprojects/gstreamer-full.wrap', 'android/subprojects/packagefiles/**') }}
+
+      - name: Cache Cargo registry and Gradle
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.gradle/caches
+          key: android-cargo-gradle-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'android/pixiewood.lock') }}
+          restore-keys: |
+            android-cargo-gradle-${{ matrix.arch }}-
+
+      - name: Clone Pixiewood and mini-studio
+        run: |
+          set -euo pipefail
+          REV=$(grep -oP '^pixiewood\s*=\s*"\K[0-9a-f]+' android/pixiewood.lock)
+          git clone https://github.com/sp1ritCS/gtk-android-builder.git "${RUNNER_TEMP}/pixiewood"
+          git -C "${RUNNER_TEMP}/pixiewood" checkout "$REV"
+          git clone --depth 1 https://github.com/sp1ritCS/mini-studio.git "${RUNNER_TEMP}/mini-studio"
+
+      - name: Prepare signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "${RUNNER_TEMP}/release.keystore"
+            echo "ANDROID_KEYSTORE_PATH=${RUNNER_TEMP}/release.keystore" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Android APK (${{ matrix.platform }})
+        env:
+          PIXIEWOOD_DIR: ${{ runner.temp }}/pixiewood
+          ANDROID_STUDIO_DIR: ${{ runner.temp }}/mini-studio
+          TSUKIMI_ANDROID_SYSROOT: ${{ runner.temp }}/sysroot-${{ matrix.arch }}
+          TSUKIMI_ANDROID_CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target-${{ matrix.arch }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./android/build-android.sh "${{ matrix.arch }}"
+          cp "android/.pixiewood/android/app/build/outputs/apk/release/app-${{ matrix.abi }}-release.apk" \
+            "tsukimi-${{ matrix.platform }}-android.apk"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: tsukimi-${{ matrix.platform }}-android
+          path: tsukimi-${{ matrix.platform }}-android.apk
+          archive: false
+          if-no-files-found: error

@@ -28,8 +28,20 @@ mod imp {
         ui::{
             SETTINGS,
             match_audio_channels,
-            match_hwdec_interop,
+            match_dither,
+            match_hdr_compute_peak,
+            match_interpolation,
+            match_motion_algo,
+            match_motion_pyramid_levels,
+            match_motion_visualize,
+            match_sub_ass_override,
             match_sub_border_style,
+            match_target_peak,
+            match_tone_mapping,
+            match_tscale,
+            match_video_cscale,
+            match_video_downscale,
+            match_video_sync,
             match_video_upscale,
         },
     };
@@ -164,8 +176,12 @@ mod imp {
                 init.set_option("config-dir", SETTINGS.mpv_config_dir().as_str())?;
             }
 
-            init.set_option("hwdec", match_hwdec_interop(SETTINGS.mpv_hwdec()))?;
+            init.set_option(
+                "hwdec",
+                crate::ui::match_hwdec_interop(SETTINGS.mpv_hwdec()),
+            )?;
 
+            #[cfg(target_os = "linux")]
             match SETTINGS.mpv_renderer() {
                 1 => {
                     init.set_option("gpu-context", "waylandvk")?;
@@ -182,16 +198,23 @@ mod imp {
 
             init.set_option("user-agent", crate::USER_AGENT.as_str())?;
             init.set_option("video-timing-offset", 0_i64)?;
-            init.set_option("video-sync", "audio")?;
             init.set_option("osc", false)?;
             init.set_option("osd-level", 0_i64)?;
 
+            let set_optional = |name: &str, value: &str| {
+                if let Err(e) = init.set_option(name, value) {
+                    tracing::debug!("Skipping unsupported mpv option {name}={value}: {e}");
+                }
+            };
+
+            init.set_option("speed", SETTINGS.mpv_playback_speed())?;
             let demuxer_max_bytes = format!("{}MiB", SETTINGS.mpv_cache_size());
             init.set_option("demuxer-max-bytes", demuxer_max_bytes.as_str())?;
             init.set_option("cache-secs", SETTINGS.mpv_cache_time() as f64)?;
             init.set_option("volume-max", MAX_VOLUME)?;
             init.set_option("volume", SETTINGS.mpv_default_volume() as i64)?;
 
+            // Subtitles
             init.set_option("sub-bold", SETTINGS.mpv_subtitle_bold())?;
             init.set_option("sub-italic", SETTINGS.mpv_subtitle_italic())?;
             init.set_option(
@@ -222,6 +245,17 @@ mod imp {
                 "stretch-image-subs-to-screen",
                 SETTINGS.mpv_subtitle_stretch_image_subs_to_screen(),
             )?;
+            init.set_option("sub-delay", SETTINGS.mpv_subtitle_delay() as f64 / 1000.0)?;
+            init.set_option("sub-speed", SETTINGS.mpv_subtitle_speed())?;
+            init.set_option(
+                "sub-ass-override",
+                match_sub_ass_override(SETTINGS.mpv_subtitle_ass_override()),
+            )?;
+            init.set_option("sub-use-margins", SETTINGS.mpv_subtitle_use_margins())?;
+            init.set_option(
+                "sub-ass-force-margins",
+                SETTINGS.mpv_subtitle_ass_force_margins(),
+            )?;
 
             let sub_color =
                 settings_color_to_mpv(SETTINGS.mpv_subtitle_text_color(), (1.0, 1.0, 1.0, 1.0));
@@ -235,7 +269,131 @@ mod imp {
             init.set_option("sub-border-color", sub_border_color.as_str())?;
             init.set_option("sub-back-color", sub_back_color.as_str())?;
 
+            // Video aspect, color grading, deband, deinterlace, scaling & dithering
+            init.set_option(
+                "panscan",
+                if SETTINGS.mpv_video_aspect() == 1 {
+                    1.0
+                } else {
+                    0.0
+                },
+            )?;
+            init.set_option("brightness", SETTINGS.mpv_video_brightness() as f64)?;
+            init.set_option("contrast", SETTINGS.mpv_video_contrast() as f64)?;
+            init.set_option("saturation", SETTINGS.mpv_video_saturation() as f64)?;
+            init.set_option("hue", SETTINGS.mpv_video_hue() as f64)?;
+            init.set_option("gamma", SETTINGS.mpv_video_gamma() as f64)?;
+            init.set_option("deband", SETTINGS.mpv_deband())?;
+            init.set_option("deband-iterations", SETTINGS.mpv_deband_iterations() as i64)?;
+            init.set_option("deband-threshold", SETTINGS.mpv_deband_threshold() as f64)?;
+            init.set_option("deband-range", SETTINGS.mpv_deband_range() as f64)?;
+            init.set_option("deband-grain", SETTINGS.mpv_deband_grain() as f64)?;
+            init.set_option("deinterlace", SETTINGS.mpv_video_deinterlace())?;
             init.set_option("scale", match_video_upscale(SETTINGS.mpv_video_scale()))?;
+            init.set_option(
+                "dscale",
+                match_video_downscale(SETTINGS.mpv_video_dscale()),
+            )?;
+            let cscale = match_video_cscale(SETTINGS.mpv_video_cscale());
+            if !cscale.is_empty() {
+                init.set_option("cscale", cscale)?;
+            }
+            init.set_option("correct-downscaling", SETTINGS.mpv_correct_downscaling())?;
+            init.set_option("sigmoid-upscaling", SETTINGS.mpv_sigmoid_upscaling())?;
+            init.set_option("scale-antiring", SETTINGS.mpv_scale_antiring())?;
+            init.set_option("sharpen", SETTINGS.mpv_video_sharpen())?;
+            init.set_option("dither", match_dither(SETTINGS.mpv_dither()))?;
+            init.set_option("temporal-dither", SETTINGS.mpv_temporal_dither())?;
+
+            // HDR & tone mapping
+            init.set_option(
+                "tone-mapping",
+                match_tone_mapping(SETTINGS.mpv_tone_mapping()),
+            )?;
+            let target_peak = match_target_peak(SETTINGS.mpv_target_peak());
+            init.set_option("target-peak", target_peak.as_str())?;
+            init.set_option(
+                "hdr-compute-peak",
+                match_hdr_compute_peak(SETTINGS.mpv_hdr_compute_peak()),
+            )?;
+            init.set_option(
+                "hdr-contrast-recovery",
+                SETTINGS.mpv_hdr_contrast_recovery(),
+            )?;
+            init.set_option(
+                "inverse-tone-mapping",
+                SETTINGS.mpv_inverse_tone_mapping(),
+            )?;
+
+            // Video sync, frame interpolation & motion estimation (best-effort for newer mpv options)
+            init.set_option("video-sync", match_video_sync(SETTINGS.mpv_video_sync()))?;
+            let interp_mode = SETTINGS.mpv_interpolation();
+            let interp_str = match_interpolation(interp_mode);
+            if let Err(e) = init.set_option("interpolation", interp_str) {
+                if interp_mode == 2 {
+                    tracing::warn!(
+                        "mpv does not support interpolation=motion ({e}); falling back to interpolation=yes"
+                    );
+                    set_optional("interpolation", "yes");
+                } else {
+                    tracing::debug!(
+                        "Skipping unsupported mpv option interpolation={interp_str}: {e}"
+                    );
+                }
+            }
+            init.set_option("tscale", match_tscale(SETTINGS.mpv_tscale()))?;
+            init.set_option(
+                "interpolation-threshold",
+                SETTINGS.mpv_interpolation_threshold(),
+            )?;
+            init.set_option(
+                "interpolation-preserve",
+                SETTINGS.mpv_interpolation_preserve(),
+            )?;
+            set_optional(
+                "motion-algo",
+                match_motion_algo(SETTINGS.mpv_motion_algo()),
+            );
+            set_optional(
+                "motion-visualize",
+                match_motion_visualize(SETTINGS.mpv_motion_visualize()),
+            );
+            if SETTINGS.mpv_motion_bicubic() {
+                set_optional("libplacebo-opts-add", "frame_interp_bicubic=yes");
+            }
+            set_optional("motion-scale", &format!("{:.2}", SETTINGS.mpv_motion_scale()));
+            set_optional(
+                "motion-strength",
+                &format!("{:.2}", SETTINGS.mpv_motion_strength()),
+            );
+            set_optional(
+                "motion-trace-steps",
+                &SETTINGS.mpv_motion_trace_steps().to_string(),
+            );
+            set_optional(
+                "motion-inpaint-threshold",
+                &format!("{:.2}", SETTINGS.mpv_motion_inpaint_threshold()),
+            );
+            set_optional(
+                "motion-quality-radius",
+                &format!("{:.4}", SETTINGS.mpv_motion_quality_radius()),
+            );
+            let coarse_block = (SETTINGS.mpv_motion_block_size_coarse() / 2 * 2).clamp(2, 64);
+            set_optional("motion-block-size-coarse", &coarse_block.to_string());
+            let fine_block = SETTINGS.mpv_motion_block_size_fine().clamp(1, 64);
+            set_optional("motion-block-size-fine", &fine_block.to_string());
+            let pyramid_levels = match_motion_pyramid_levels(SETTINGS.mpv_motion_pyramid_levels());
+            set_optional("motion-pyramid-levels", pyramid_levels.as_str());
+            set_optional(
+                "motion-search-radius-coarse",
+                &SETTINGS.mpv_motion_search_radius_coarse().to_string(),
+            );
+            set_optional(
+                "motion-search-radius-fine",
+                &SETTINGS.mpv_motion_search_radius_fine().to_string(),
+            );
+
+            // Audio & playback end action
             init.set_option(
                 "loop-file",
                 if SETTINGS.mpv_action_after_video_end() == 1 {
@@ -244,10 +402,21 @@ mod imp {
                     "no"
                 },
             )?;
+            init.set_option("audio-delay", SETTINGS.mpv_audio_delay() as f64 / 1000.0)?;
             init.set_option(
-                "audio-channels",
-                match_audio_channels(SETTINGS.mpv_audio_channel()),
+                "audio-pitch-correction",
+                SETTINGS.mpv_audio_pitch_correction(),
             )?;
+            init.set_option(
+                "audio-normalize-downmix",
+                SETTINGS.mpv_audio_normalize_downmix(),
+            )?;
+            let audio_channel_idx = SETTINGS.mpv_audio_channel();
+            if audio_channel_idx == 4 {
+                init.set_option("af", "pan=[stereo|c0=c1|c1=c0]")?;
+            } else {
+                init.set_option("audio-channels", match_audio_channels(audio_channel_idx))?;
+            }
 
             if let Some(uri) = crate::client::proxy::get_proxy_settings() {
                 let url = if Url::parse(&uri).is_ok() {

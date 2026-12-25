@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <template parent="AdwBin" class="ItemPlaybackSelectors">
+    <property name="hexpand">True</property>
+    <property name="child">
+      <object class="AdwBreakpointBin">
+        <property name="width-request">100</property>
+        <property name="height-request">36</property>
+        <property name="hexpand">True</property>
+        <child>
+          <object class="AdwBreakpoint">
+            <condition>max-width: 640px</condition>
+            <setter object="dropdown_box" property="orientation">vertical</setter>
+            <setter object="dropdown_box" property="homogeneous">False</setter>
+            <setter object="dropdown_box" property="spacing">8</setter>
+          </object>
+        </child>
+        <child>
+          <object class="GtkBox" id="dropdown_box">
+            <property name="orientation">horizontal</property>
+            <property name="homogeneous">True</property>
+            <property name="spacing">16</property>
+            <property name="hexpand">True</property>
+            <child>
+              <object class="GtkBox">
+                <property name="orientation">horizontal</property>
+                <property name="spacing">8</property>
+                <property name="hexpand">True</property>
+                <child>
+                  <object class="GtkLabel">
+                    <property name="label" translatable="yes">Video: </property>
+                    <style>
+                      <class name="caption-heading"/>
+                      <class name="dimmed"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkDropDown" id="namedropdown">
+                    <property name="hexpand">True</property>
+                    <signal name="notify::selected-item" handler="on_video_source_selected_cb" swapped="yes"/>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox">
+                <property name="orientation">horizontal</property>
+                <property name="spacing">8</property>
+                <property name="hexpand">True</property>
+                <child>
+                  <object class="GtkLabel">
+                    <property name="label" translatable="yes">Subtitle: </property>
+                    <style>
+                      <class name="caption-heading"/>
+                      <class name="dimmed"/>
+                    </style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkDropDown" id="subdropdown">
+                    <property name="hexpand">True</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </property>
+  </template>
+</interface>

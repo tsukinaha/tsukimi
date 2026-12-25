@@ -6,13 +6,11 @@ use std::{
     },
 };
 
-use crate::{
-    MutsumiMpvError,
-    gdk_hdr_enabled,
-};
+use crate::MutsumiMpvError;
 
 use super::{
     logging,
+    platform,
     *,
 };
 use flume::{
@@ -53,6 +51,8 @@ where
 struct SendMpv {
     mpv: Arc<Mpv>,
     has_file: std::cell::Cell<bool>,
+    #[cfg(target_os = "windows")]
+    has_first_frame: std::cell::Cell<bool>,
 }
 unsafe impl Send for SendMpv {}
 
@@ -177,18 +177,12 @@ impl MpvActor {
     pub fn new() -> Self {
         Self::with_initializer(|mpv| {
             mpv.set_option("input-default-bindings", "yes")?;
-            mpv.set_option("hwdec", "auto-safe")?;
+            mpv.set_option("hwdec", platform::default_hwdec())?;
             mpv.set_option("keep-open", "yes")?;
             mpv.set_option("auto-window-resize", "no")?;
             // GTK owns the viewport size; mpv should fit the video without resizing the viewport.
             mpv.set_option("keepaspect-window", "no")?;
-            mpv.set_option("vo", "gpu-next")?;
-
-            if gdk_hdr_enabled() {
-                mpv.set_option("target-colorspace-hint", "no")?;
-                mpv.set_option("target-prim", "bt.2020")?;
-                mpv.set_option("target-trc", "pq")?;
-            }
+            platform::configure_vo(&mpv)?;
 
             if let Some(initializer) = MPV_INITIALIZER.get() {
                 initializer(mpv)?;
@@ -221,15 +215,21 @@ impl MpvActor {
         mpv.observe_property("speed", Format::Double, 9)?;
         mpv.observe_property("playlist", Format::String, 10)?;
         mpv.observe_property("eof-reached", Format::Flag, 11)?;
+        #[cfg(target_os = "windows")]
+        mpv.observe_property("vo-configured", Format::Flag, 12)?;
 
         let mpv = SendMpv {
             mpv: Arc::new(mpv),
             has_file: std::cell::Cell::new(false),
+            #[cfg(target_os = "windows")]
+            has_first_frame: std::cell::Cell::new(false),
         };
 
         let event_mpv = SendMpv {
             mpv: Arc::clone(&mpv.mpv),
             has_file: std::cell::Cell::new(false),
+            #[cfg(target_os = "windows")]
+            has_first_frame: std::cell::Cell::new(false),
         };
         std::thread::Builder::new()
             .name("mpv event loop".into())
@@ -402,6 +402,21 @@ impl SendMpv {
                                 .send(ListenEvent::PausedForCache(pause || seeking, time_millis));
                         }
                     }
+                    #[cfg(target_os = "windows")]
+                    "vo-configured" => {
+                        if let PropertyData::Flag(configured) = change {
+                            if configured {
+                                if self.has_first_frame.get() {
+                                    self.publish_win32_swapchain();
+                                }
+                            } else {
+                                self.has_first_frame.set(false);
+                                let _ = super::win32_dcomp::WIN32_SWAPCHAIN_CHANNEL
+                                    .tx
+                                    .send(super::win32_dcomp::Win32SwapChainUpdate::Detached);
+                            }
+                        }
+                    }
                     _ => {}
                 },
                 Event::Seek { .. } => {
@@ -409,6 +424,11 @@ impl SendMpv {
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::Seek(time_millis));
                 }
                 Event::PlaybackRestart { .. } => {
+                    #[cfg(target_os = "windows")]
+                    {
+                        self.has_first_frame.set(true);
+                        self.publish_win32_swapchain();
+                    }
                     let time_millis = self.get_property::<f64>("audio-pts").unwrap_or(0.0) * 1000.0;
                     let _ = MPV_EVENT_CHANNEL
                         .tx
@@ -417,17 +437,44 @@ impl SendMpv {
                 Event::FileLoaded => {
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::FileLoaded);
                 }
+                #[cfg(target_os = "windows")]
+                Event::VideoReconfig => {
+                    if self.has_first_frame.get() {
+                        self.publish_win32_swapchain();
+                    }
+                }
                 Event::EndFile(reason) => {
                     self.has_file.set(false);
+                    #[cfg(target_os = "windows")]
+                    {
+                        self.has_first_frame.set(false);
+                        let _ = super::win32_dcomp::WIN32_SWAPCHAIN_CHANNEL
+                            .tx
+                            .send(super::win32_dcomp::Win32SwapChainUpdate::Detached);
+                    }
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::Eof(reason));
                 }
                 Event::StartFile => {
                     self.has_file.set(true);
+                    #[cfg(target_os = "windows")]
+                    {
+                        self.has_first_frame.set(false);
+                        let _ = super::win32_dcomp::WIN32_SWAPCHAIN_CHANNEL
+                            .tx
+                            .send(super::win32_dcomp::Win32SwapChainUpdate::Detached);
+                    }
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::StartFile);
                     let pause = self.get_property::<bool>("pause").unwrap_or(false);
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::Pause(pause));
                 }
                 Event::Shutdown => {
+                    #[cfg(target_os = "windows")]
+                    {
+                        self.has_first_frame.set(false);
+                        let _ = super::win32_dcomp::WIN32_SWAPCHAIN_CHANNEL
+                            .tx
+                            .send(super::win32_dcomp::Win32SwapChainUpdate::Detached);
+                    }
                     let _ = MPV_EVENT_CHANNEL.tx.send(ListenEvent::Shutdown);
                     let _ = MPV_CTRL.tx.send(MpvMessage::Shutdown);
                     return false;
@@ -445,6 +492,22 @@ impl SendMpv {
         }
 
         true
+    }
+
+    #[cfg(target_os = "windows")]
+    fn publish_win32_swapchain(&self) {
+        if let Ok(raw) = self.get_property::<i64>("display-swapchain")
+            && raw != 0
+            && let Some(sc) = unsafe {
+                super::win32_dcomp::ComSwapChain::from_borrowed(
+                    raw as usize as *mut std::ffi::c_void,
+                )
+            }
+        {
+            let _ = super::win32_dcomp::WIN32_SWAPCHAIN_CHANNEL
+                .tx
+                .send(super::win32_dcomp::Win32SwapChainUpdate::Attached(sc));
+        }
     }
 
     fn get_property_value(

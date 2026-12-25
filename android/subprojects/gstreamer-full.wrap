@@ -1,0 +1,11 @@
+# GStreamer monorepo for Android builds (gst-full static linking).
+# [provide] names only gstreamer-full-1.0 so desktop builds never query it.
+[wrap-git]
+directory = gstreamer-full
+url = https://gitlab.freedesktop.org/gstreamer/gstreamer.git
+revision = 1.28.6
+depth = 1
+diff_files = gstreamer-full/shared-glib.patch
+
+[provide]
+dependency_names = gstreamer-full-1.0

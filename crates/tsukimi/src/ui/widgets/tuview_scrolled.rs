@@ -23,6 +23,7 @@ use gtk::{
 
 use super::{
     single_grid::imp::ViewType,
+    spinner_revealer::SpinnerRevealer,
     tu_item::{
         CardOptions,
         CardShape,
@@ -81,7 +82,7 @@ pub(crate) mod imp {
         #[template_child]
         pub list: TemplateChild<gtk::ListView>,
         #[template_child]
-        pub spinner_revealer: TemplateChild<gtk::Revealer>,
+        pub spinner_revealer: TemplateChild<SpinnerRevealer>,
 
         pub selection: NoSelectionWrap,
         pub lock: Arc<AtomicBool>,
@@ -104,6 +105,7 @@ pub(crate) mod imp {
         type ParentType = adw::Bin;
 
         fn class_init(klass: &mut Self::Class) {
+            SpinnerRevealer::ensure_type();
             klass.bind_template();
             klass.bind_template_instance_callbacks();
         }
@@ -273,6 +275,6 @@ impl TuViewScrolled {
     }
 
     pub fn reveal_spinner(&self, reveal: bool) {
-        self.imp().spinner_revealer.set_reveal_child(reveal);
+        self.imp().spinner_revealer.reveal(reveal);
     }
 }
