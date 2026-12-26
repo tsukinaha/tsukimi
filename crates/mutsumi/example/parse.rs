@@ -33,10 +33,10 @@ pub fn parse_bilibili_xml(xml_content: &str) -> Result<Vec<Danmaku>, ParseError>
 
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) if e.name().as_ref() == b"d" => {
+            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) if e.name().as_ref() == "d" => {
                 let p_attr_result = e
                     .attributes()
-                    .find(|attr| attr.as_ref().is_ok_and(|a| a.key.as_ref() == b"p"))
+                    .find(|attr| attr.as_ref().is_ok_and(|a| a.key.as_ref() == "p"))
                     .ok_or_else(|| ParseError::InvalidPFormat("Missing 'p' attribute".to_string()));
 
                 let p_attr = match p_attr_result {
@@ -81,12 +81,9 @@ pub fn parse_bilibili_xml(xml_content: &str) -> Result<Vec<Danmaku>, ParseError>
                 let color = Color { r, g, b, a: 255 };
 
                 let content = match reader.read_text(e.name()) {
-                    Ok(text) => {
-                        let raw = std::str::from_utf8(&text)?;
-                        quick_xml::escape::unescape(raw)
-                            .map_err(quick_xml::Error::from)?
-                            .into_owned()
-                    }
+                    Ok(text) => quick_xml::escape::unescape(&text)
+                        .map_err(quick_xml::Error::from)?
+                        .into_owned(),
                     Err(err) => return Err(ParseError::Xml(err)),
                 };
 
