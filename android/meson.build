@@ -3,7 +3,7 @@
 project(
     'tsukimi-android',
     'c',
-    version: '26.11.1',
+    version: '27.1.1',
     license: 'GPL-3.0-or-later',
     meson_version: '>= 1.9',
 )

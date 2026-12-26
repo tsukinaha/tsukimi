@@ -1,7 +1,8 @@
 # tsukimi
-A simple third-party Jellyfin client for Linux.
+A simple third-party Jellyfin client.
 
-> We use wl-proxy for mpv gpu-next vo embedding, you can find the embedder [here](https://github.com/MutsumiUniverse/Mutsumi). We also made a local player [Fughetta](https://github.com/MutsumiUniverse/Fughetta) using this embedder.
+> We use wl-proxy for mpv gpu-next vo embedding on Linux, you can find the embedder [here](https://github.com/MutsumiUniverse/Mutsumi). We also made a local player [Fughetta](https://github.com/MutsumiUniverse/Fughetta) using this embedder.
+> We use dcomp swap chain on Windows.
 
 <p align="left">
     <a href="https://matrix.to/#/#tsukimi:matrix.org"><img alt="Matrix" src="https://img.shields.io/badge/Matrix-%23tsukimi-7aa2f7?style=flat&logo=matrix&logoColor=white"></a>
@@ -73,6 +74,12 @@ sudo emerge --ask media-video/tsukimi
 ### Nix
 `tsukimi` is available in nixpkgs since 24.11.
 
+### Windows
+```bash
+scoop bucket add extras
+scoop install tsukimi
+```
+
 ## MPV Config
 [MPV-manual#files](https://mpv.io/manual/master/#files)
 
@@ -96,5 +103,5 @@ Thanks to open-source projects like GNOME Music, Fractal, and Clapper—we refer
 <sup>
 Fonts used in screenshots: <a href="https://github.com/lxgw/LxgwWenKai-Screen">LXGW WenKai Screen</a>
 <br />
-Anime in screenshots: <a href="https://goodbyelara.com/">さよならララ</a>
+Anime in screenshots: <a href="https://nama-anaru.com/">生徒会にも穴はある！</a>
 </sup>
