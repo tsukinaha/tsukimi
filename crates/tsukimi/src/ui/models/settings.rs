@@ -33,6 +33,8 @@ impl Settings {
     const KEY_LIST_SORT_ORDER: &'static str = "list-sort-order";
     const KEY_ACCENT_COLOR_CODE: &'static str = "accent-color-code";
     const KEY_USE_CUSTOM_ACCENT_COLOR: &'static str = "use-custom-accent-color";
+    #[cfg(target_os = "windows")]
+    const KEY_UI_FONT_SIZE: &'static str = "ui-font-size";
     const KEY_ITEM_TEXT_DISPLAY: &'static str = "item-text-display";
     const KEY_ITEM_CARD_STYLE: &'static str = "item-card-style";
     const KEY_MUSIC_REPEAT_MODE: &'static str = "music-repeat-mode";
@@ -285,6 +287,16 @@ impl Settings {
 
     pub fn item_card_style_is_integrated(&self) -> bool {
         self.item_card_style() == "integrated"
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn ui_font_size(&self) -> i32 {
+        self.int(Self::KEY_UI_FONT_SIZE)
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn set_ui_font_size(&self, size: i32) -> Result<(), glib::BoolError> {
+        self.set_int(Self::KEY_UI_FONT_SIZE, size)
     }
 
     pub fn mpv_config_dir(&self) -> String {

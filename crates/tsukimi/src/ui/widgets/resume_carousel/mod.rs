@@ -98,6 +98,9 @@ mod imp {
         #[template_child]
         pub hero_overview: TemplateChild<gtk::Label>,
 
+        pub all_raw_items: RefCell<Vec<SimpleListItem>>,
+        pub all_tu_items: RefCell<Vec<TuItem>>,
+        pub current_page: Cell<usize>,
         pub poster_cache: RefCell<HashMap<String, gdk::Paintable>>,
         pub logo_cache: RefCell<HashMap<String, gdk::Paintable>>,
         pub image_cancellables: RefCell<Vec<gio::Cancellable>>,
@@ -148,6 +151,14 @@ mod imp {
                 }
             ));
 
+            self.stage.connect_page_requested(glib::clone!(
+                #[weak]
+                obj,
+                move |_, target_page| {
+                    obj.go_to_page(target_page as usize);
+                }
+            ));
+
             obj.add_controller(obj.gesture_click());
         }
 
@@ -160,6 +171,8 @@ mod imp {
             for cancellable in self.image_cancellables.borrow_mut().drain(..) {
                 cancellable.cancel();
             }
+            self.all_raw_items.borrow_mut().clear();
+            self.all_tu_items.borrow_mut().clear();
             self.poster_cache.borrow_mut().clear();
             self.logo_cache.borrow_mut().clear();
         }
@@ -193,10 +206,15 @@ impl ResumeCarousel {
             for cancellable in imp.image_cancellables.borrow_mut().drain(..) {
                 cancellable.cancel();
             }
+            imp.all_raw_items.borrow_mut().clear();
+            imp.all_tu_items.borrow_mut().clear();
+            imp.current_page.set(0);
             imp.poster_cache.borrow_mut().clear();
             imp.logo_cache.borrow_mut().clear();
             imp.revealer.set_reveal_child(false);
             self.set_visible(false);
+            imp.stage.set_page_info(0, 1);
+            imp.stage.retain_cached_ids(&[]);
             imp.stage.set_items(Vec::new());
             return;
         }
@@ -210,10 +228,23 @@ impl ResumeCarousel {
                 tu
             })
             .collect();
-        self.preload_hud_images(&items, &tu_items);
-        imp.stage.set_items(tu_items);
+        let all_ids: Vec<String> = tu_items.iter().map(|it| it.id()).collect();
 
-        self.sync_active_hud();
+        imp.all_raw_items.replace(items);
+        imp.all_tu_items.replace(tu_items);
+        imp.stage.retain_cached_ids(&all_ids);
+        imp.poster_cache
+            .borrow_mut()
+            .retain(|id, _| all_ids.contains(id));
+        imp.logo_cache
+            .borrow_mut()
+            .retain(|id, _| all_ids.contains(id));
+
+        let page_count = self.page_count();
+        let page = imp.current_page.get().min(page_count.saturating_sub(1));
+        imp.current_page.set(page);
+
+        self.apply_page(page, 0);
         self.set_visible(true);
         imp.revealer.set_reveal_child(true);
     }
@@ -222,10 +253,105 @@ impl ResumeCarousel {
         let imp = self.imp();
         imp.poster_cache.borrow_mut().remove(item_id);
         imp.logo_cache.borrow_mut().remove(item_id);
-        if !imp.stage.remove_item(item_id) {
+
+        let removed = {
+            let mut raw = imp.all_raw_items.borrow_mut();
+            let mut tu = imp.all_tu_items.borrow_mut();
+            if let Some(pos) = tu.iter().position(|it| it.id() == item_id) {
+                tu.remove(pos);
+                if pos < raw.len() {
+                    raw.remove(pos);
+                }
+                true
+            } else {
+                false
+            }
+        };
+
+        if !removed {
+            return;
+        }
+
+        let total = imp.all_tu_items.borrow().len();
+        if total == 0 {
+            imp.current_page.set(0);
             imp.revealer.set_reveal_child(false);
             self.set_visible(false);
+            imp.stage.set_page_info(0, 1);
+            imp.stage.retain_cached_ids(&[]);
+            imp.stage.set_items(Vec::new());
+            return;
         }
+
+        let page_count = self.page_count();
+        let prev_page = imp.current_page.get();
+        let next_page = prev_page.min(page_count - 1);
+        imp.current_page.set(next_page);
+        let dir = if next_page < prev_page { -1 } else { 0 };
+        self.apply_page(next_page, dir);
+    }
+
+    fn page_count(&self) -> usize {
+        let total = self.imp().all_tu_items.borrow().len();
+        total.div_ceil(slice_stage::MAX_CAROUSEL_SLIDES).max(1)
+    }
+
+    fn go_to_page(&self, target_page: usize) {
+        let imp = self.imp();
+        let page_count = self.page_count();
+        if page_count <= 1 {
+            return;
+        }
+        let target = target_page.min(page_count - 1);
+        let current = imp.current_page.get();
+        if target == current {
+            return;
+        }
+        let dir = if (current == page_count - 1 && target == 0)
+            || (target > current && !(current == 0 && target == page_count - 1))
+        {
+            1
+        } else {
+            -1
+        };
+        imp.current_page.set(target);
+        self.apply_page(target, dir);
+    }
+
+    fn apply_page(&self, page: usize, page_dir: i32) {
+        let imp = self.imp();
+        let page_size = slice_stage::MAX_CAROUSEL_SLIDES;
+        let page_count = self.page_count();
+        let (page_raw, page_tu, next_page_raw, next_page_tu) = {
+            let raw = imp.all_raw_items.borrow();
+            let tu = imp.all_tu_items.borrow();
+            let start = (page * page_size).min(tu.len());
+            let end = (start + page_size).min(tu.len());
+            let page_raw = raw.get(start..end).unwrap_or(&[]).to_vec();
+            let page_tu = tu[start..end].to_vec();
+
+            let (next_raw, next_tu) = if page_count > 1 {
+                let next_p = (page + 1) % page_count;
+                let n_start = (next_p * page_size).min(tu.len());
+                let n_end = (n_start + page_size).min(tu.len());
+                (
+                    raw.get(n_start..n_end).unwrap_or(&[]).to_vec(),
+                    tu[n_start..n_end].to_vec(),
+                )
+            } else {
+                (Vec::new(), Vec::new())
+            };
+
+            (page_raw, page_tu, next_raw, next_tu)
+        };
+
+        imp.stage.set_page_info(page, page_count);
+        self.preload_hud_images(&page_raw, &page_tu, &next_page_raw, &next_page_tu);
+        imp.stage.set_items_with_transition(page_tu, page_dir);
+        if !next_page_tu.is_empty() {
+            imp.stage.preload_backdrops(&next_page_tu);
+        }
+        self.sync_active_hud();
     }
 
     pub fn active_item_id(&self) -> Option<String> {
@@ -247,7 +373,10 @@ impl ResumeCarousel {
         self.imp().poster_hover.reset_hover();
     }
 
-    fn preload_hud_images(&self, raw_items: &[SimpleListItem], tu_items: &[TuItem]) {
+    fn preload_hud_images(
+        &self, raw_items: &[SimpleListItem], tu_items: &[TuItem],
+        next_raw_items: &[SimpleListItem], next_tu_items: &[TuItem],
+    ) {
         let imp = self.imp();
         let generation = imp.image_generation.get().wrapping_add(1);
         imp.image_generation.set(generation);
@@ -255,18 +384,6 @@ impl ResumeCarousel {
         for cancellable in imp.image_cancellables.borrow_mut().drain(..) {
             cancellable.cancel();
         }
-
-        let active_ids: Vec<String> = tu_items
-            .iter()
-            .take(slice_stage::MAX_CAROUSEL_SLIDES)
-            .map(|it| it.id())
-            .collect();
-        imp.poster_cache
-            .borrow_mut()
-            .retain(|id, _| active_ids.contains(id));
-        imp.logo_cache
-            .borrow_mut()
-            .retain(|id, _| active_ids.contains(id));
 
         let poster_opts = CardOptions {
             shape: CardShape::Portrait,
@@ -277,7 +394,7 @@ impl ResumeCarousel {
         for (raw, item) in raw_items
             .iter()
             .zip(tu_items.iter())
-            .take(slice_stage::MAX_CAROUSEL_SLIDES)
+            .chain(next_raw_items.iter().zip(next_tu_items.iter()))
         {
             let item_id = item.id();
 

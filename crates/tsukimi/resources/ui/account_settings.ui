@@ -107,6 +107,32 @@
               </object>
             </child>
             <child>
+              <object class="AdwSpinRow" id="ui_font_size_spinrow">
+                <property name="visible">False</property>
+                <property name="title" translatable="yes">UI Font Size</property>
+                <property name="subtitle" translatable="yes">Global interface font size in points</property>
+                <property name="adjustment">
+                  <object class="GtkAdjustment">
+                    <property name="lower">8</property>
+                    <property name="upper">24</property>
+                    <property name="value">10</property>
+                    <property name="page-increment">2</property>
+                    <property name="step-increment">1</property>
+                  </object>
+                </property>
+                <child type="suffix">
+                  <object class="GtkButton" id="ui_font_size_reset">
+                    <property name="icon-name">edit-undo-symbolic</property>
+                    <property name="valign">center</property>
+                    <property name="tooltip-text" translatable="yes">Reset to System Default</property>
+                    <style>
+                      <class name="flat"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
               <object class="AdwSwitchRow" id="sidebarcontrol">
                 <property name="title" translatable="yes">Hide Sidebar</property>
               </object>

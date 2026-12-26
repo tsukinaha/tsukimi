@@ -327,13 +327,13 @@ impl HomePage {
                 .replace(next_up_date_cutoff.clone());
             fetch_with_cache("next_up_merged", cache_policy, async move {
                 JELLYFIN_CLIENT
-                    .get_next_up_merged(12, &next_up_date_cutoff)
+                    .get_next_up_merged(30, &next_up_date_cutoff)
                     .await
             })
             .await
         } else {
             fetch_with_cache("history", cache_policy, async {
-                JELLYFIN_CLIENT.get_resume(12).await
+                JELLYFIN_CLIENT.get_resume(30).await
             })
             .await
         };

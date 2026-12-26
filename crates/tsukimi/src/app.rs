@@ -67,6 +67,8 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             self.update_accent_provider();
+            #[cfg(target_os = "windows")]
+            self.update_ui_font_size();
 
             SETTINGS.connect_changed(
                 Some("use-custom-accent-color"),
@@ -82,6 +84,15 @@ mod imp {
                     #[weak(rename_to = obj)]
                     self.obj(),
                     move |_, _| obj.imp().update_accent_provider()
+                ),
+            );
+            #[cfg(target_os = "windows")]
+            SETTINGS.connect_changed(
+                Some("ui-font-size"),
+                glib::clone!(
+                    #[weak(rename_to = obj)]
+                    self.obj(),
+                    move |_, _| obj.imp().update_ui_font_size()
                 ),
             );
 
@@ -162,6 +173,21 @@ mod imp {
                     gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
                 );
                 self.accent_provider_added.set(true);
+            }
+        }
+
+        #[cfg(target_os = "windows")]
+        fn update_ui_font_size(&self) {
+            let Some(settings) = gtk::Settings::default() else {
+                return;
+            };
+            let base = default_ui_font_name(&settings);
+            let size = SETTINGS.ui_font_size();
+            if size <= 0 {
+                settings.set_gtk_font_name(Some(base));
+            } else {
+                let overridden = font_name_with_size(base, size);
+                settings.set_gtk_font_name(Some(&overridden));
             }
         }
     }
@@ -503,5 +529,79 @@ impl Default for TsukimiApplication {
 impl TsukimiApplication {
     pub fn new() -> Self {
         glib::Object::new()
+    }
+}
+
+#[cfg(any(target_os = "windows", test))]
+pub(crate) const UI_FONT_SIZE_MIN: i32 = 8;
+#[cfg(any(target_os = "windows", test))]
+pub(crate) const UI_FONT_SIZE_MAX: i32 = 24;
+#[cfg(any(target_os = "windows", test))]
+const DEFAULT_FALLBACK_FONT_PT: i32 = 10;
+
+#[cfg(target_os = "windows")]
+static DEFAULT_UI_FONT_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+#[cfg(target_os = "windows")]
+fn default_ui_font_name(settings: &gtk::Settings) -> &'static str {
+    DEFAULT_UI_FONT_NAME
+        .get_or_init(|| {
+            settings
+                .gtk_font_name()
+                .map(|name| name.to_string())
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| format!("Sans {DEFAULT_FALLBACK_FONT_PT}"))
+        })
+        .as_str()
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn default_ui_font_size_pt() -> i32 {
+    if let Some(name) = DEFAULT_UI_FONT_NAME.get() {
+        return font_size_pt_from_name(name);
+    }
+    gtk::Settings::default()
+        .map(|settings| font_size_pt_from_name(default_ui_font_name(&settings)))
+        .unwrap_or(DEFAULT_FALLBACK_FONT_PT)
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn font_name_with_size(base_font_name: &str, size_pt: i32) -> String {
+    let mut desc = gtk::pango::FontDescription::from_string(base_font_name);
+    if desc.family().is_none() {
+        desc.set_family("Sans");
+    }
+    desc.set_size(size_pt.clamp(UI_FONT_SIZE_MIN, UI_FONT_SIZE_MAX) * gtk::pango::SCALE);
+    desc.to_string()
+}
+
+#[cfg(any(target_os = "windows", test))]
+fn font_size_pt_from_name(font_name: &str) -> i32 {
+    let desc = gtk::pango::FontDescription::from_string(font_name);
+    let size = desc.size();
+    if size > 0 && !desc.is_size_absolute() {
+        ((size as f64) / (gtk::pango::SCALE as f64))
+            .round()
+            .clamp(UI_FONT_SIZE_MIN as f64, UI_FONT_SIZE_MAX as f64) as i32
+    } else {
+        DEFAULT_FALLBACK_FONT_PT
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_font_size_preserves_family_and_clamps() {
+        assert_eq!(font_name_with_size("Segoe UI 9", 12), "Segoe UI 12");
+        assert_eq!(
+            font_name_with_size("Microsoft YaHei UI 9", 11),
+            "Microsoft YaHei UI 11"
+        );
+        assert_eq!(font_name_with_size("Segoe UI 9", 4), "Segoe UI 8");
+        assert_eq!(font_name_with_size("Segoe UI 9", 40), "Segoe UI 24");
+        assert_eq!(font_size_pt_from_name("Segoe UI 9"), 9);
+        assert_eq!(font_size_pt_from_name("Sans"), DEFAULT_FALLBACK_FONT_PT);
     }
 }

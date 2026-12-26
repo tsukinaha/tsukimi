@@ -3,6 +3,10 @@ use std::{
         Cell,
         RefCell,
     },
+    collections::{
+        HashMap,
+        HashSet,
+    },
     sync::LazyLock,
 };
 
@@ -53,6 +57,23 @@ const HUD_RISE_PX: f32 = 10.0;
 const HUD_FADE_IN_SECS: f64 = 0.28;
 const HUD_FADE_OUT_SECS: f64 = 0.22;
 const IMAGE_FADE_RATE: f64 = 7.0;
+const PAGE_TRANS_SECS: f64 = 0.34;
+const PAGE_SLIDE_PX: f32 = 72.0;
+const DOT_ACTIVE_W: f32 = 22.0;
+const DOT_IDLE_W: f32 = 6.0;
+const DOT_HEIGHT: f32 = 6.0;
+const DOT_GAP: f32 = 8.0;
+const DOTS_BOTTOM_MARGIN: f32 = 11.0;
+const DOTS_HIT_PAD_X: f32 = 10.0;
+const DOTS_HIT_HEIGHT: f32 = 28.0;
+const SCROLL_PAGE_THRESHOLD: f64 = 0.6;
+const SCROLL_PAGE_COOLDOWN_US: i64 = 320_000;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum DotsHit {
+    Page(usize),
+    Strip,
+}
 
 static CAROUSEL_IMAGE_SEMAPHORE: LazyLock<tokio::sync::Semaphore> =
     LazyLock::new(|| tokio::sync::Semaphore::new(4));
@@ -258,6 +279,58 @@ fn compute_ribbon_geom(w: f32, h: f32, n: usize, label_w: f32, label_h: f32) -> 
     }
 }
 
+#[derive(Clone)]
+struct DotsGeom {
+    cy: f32,
+    left: f32,
+    right: f32,
+    dots: Vec<(f32, f32)>,
+}
+
+fn compute_dots_geom(w: f32, h: f32, page_count: usize, weights: &[f64]) -> Option<DotsGeom> {
+    if page_count <= 1 || w <= 1.0 || h <= DOTS_HIT_HEIGHT {
+        return None;
+    }
+
+    let mut widths = Vec::with_capacity(page_count);
+    let mut total_w = 0.0_f32;
+    for i in 0..page_count {
+        let weight = weights.get(i).copied().unwrap_or(0.0).clamp(0.0, 1.0) as f32;
+        let dw = DOT_IDLE_W + (DOT_ACTIVE_W - DOT_IDLE_W) * weight;
+        widths.push(dw);
+        total_w += dw;
+    }
+    total_w += (page_count.saturating_sub(1) as f32) * DOT_GAP;
+
+    let start_x = (w - total_w) * 0.5;
+    let mut dots = Vec::with_capacity(page_count);
+    let mut cur_x = start_x;
+    for dw in widths {
+        dots.push((cur_x, dw));
+        cur_x += dw + DOT_GAP;
+    }
+
+    Some(DotsGeom {
+        cy: h - DOTS_BOTTOM_MARGIN,
+        left: start_x - DOTS_HIT_PAD_X,
+        right: start_x + total_w + DOTS_HIT_PAD_X,
+        dots,
+    })
+}
+
+fn hit_test_dots(mx: f32, my: f32, h: f32, geom: &DotsGeom) -> Option<DotsHit> {
+    if my < h - DOTS_HIT_HEIGHT || my > h || mx < geom.left || mx > geom.right {
+        return None;
+    }
+    let half_gap = DOT_GAP * 0.5;
+    for (idx, &(dx, dw)) in geom.dots.iter().enumerate() {
+        if mx >= dx - half_gap && mx <= dx + dw + half_gap {
+            return Some(DotsHit::Page(idx));
+        }
+    }
+    Some(DotsHit::Strip)
+}
+
 fn draw_cover_paintable(
     snapshot: &gtk::Snapshot, paintable: &gdk::Paintable, target_rect: &graphene::Rect, zoom: f32,
     parallax_x: f32,
@@ -306,6 +379,9 @@ mod imp {
         pub active_index: Cell<u32>,
 
         pub(super) slices: RefCell<Vec<SliceState>>,
+        pub(super) backdrop_cache: RefCell<HashMap<String, gdk::Paintable>>,
+        pub(super) preload_cancellables: RefCell<Vec<gio::Cancellable>>,
+        pub(super) preload_generation: Cell<u64>,
         pub hovered_index: Cell<Option<usize>>,
         pub last_hover_switch_us: Cell<i64>,
         pub generation: Cell<u64>,
@@ -313,6 +389,16 @@ mod imp {
         pub outgoing_progress: Cell<f64>,
         pub last_overlay_node: RefCell<Option<gsk::RenderNode>>,
         pub outgoing_overlay_node: RefCell<Option<gsk::RenderNode>>,
+        pub last_stage_node: RefCell<Option<gsk::RenderNode>>,
+        pub outgoing_page_node: RefCell<Option<gsk::RenderNode>>,
+        pub page_trans_progress: Cell<f64>,
+        pub page_trans_dir: Cell<f32>,
+        pub page_count: Cell<usize>,
+        pub current_page: Cell<usize>,
+        pub slash_weights: RefCell<Vec<f64>>,
+        pub(super) dots_hover: Cell<Option<DotsHit>>,
+        pub scroll_accum_x: Cell<f64>,
+        pub last_scroll_page_us: Cell<i64>,
         pub accent_probe: gtk::Box,
         pub ribbon_label: gtk::Label,
         pub dark_handler: RefCell<Option<glib::SignalHandlerId>>,
@@ -337,6 +423,9 @@ mod imp {
                 logo: RefCell::new(None),
                 active_index: Cell::new(0),
                 slices: RefCell::new(Vec::new()),
+                backdrop_cache: RefCell::new(HashMap::new()),
+                preload_cancellables: RefCell::new(Vec::new()),
+                preload_generation: Cell::new(0),
                 hovered_index: Cell::new(None),
                 last_hover_switch_us: Cell::new(0),
                 generation: Cell::new(0),
@@ -344,6 +433,16 @@ mod imp {
                 outgoing_progress: Cell::new(0.0),
                 last_overlay_node: RefCell::new(None),
                 outgoing_overlay_node: RefCell::new(None),
+                last_stage_node: RefCell::new(None),
+                outgoing_page_node: RefCell::new(None),
+                page_trans_progress: Cell::new(0.0),
+                page_trans_dir: Cell::new(1.0),
+                page_count: Cell::new(1),
+                current_page: Cell::new(0),
+                slash_weights: RefCell::new(Vec::new()),
+                dots_hover: Cell::new(None),
+                scroll_accum_x: Cell::new(0.0),
+                last_scroll_page_us: Cell::new(0),
                 accent_probe,
                 ribbon_label,
                 dark_handler: RefCell::new(None),
@@ -402,9 +501,15 @@ mod imp {
                 obj,
                 move |_| {
                     let imp = obj.imp();
-                    if imp.hovered_index.replace(None).is_some() {
+                    let cleared_dots = imp.dots_hover.replace(None).is_some();
+                    let cleared_slice = imp.hovered_index.replace(None).is_some();
+                    if cleared_dots || cleared_slice {
                         obj.set_cursor_from_name(None);
-                        imp.ensure_ticking();
+                        if cleared_slice {
+                            imp.ensure_ticking();
+                        } else {
+                            obj.queue_draw();
+                        }
                     }
                 }
             ));
@@ -417,6 +522,18 @@ mod imp {
                 obj,
                 move |gesture, _, x, y| {
                     let imp = obj.imp();
+                    if let Some(hit) = imp.hit_test_dots(x as f32, y as f32) {
+                        gesture.set_state(gtk::EventSequenceState::Claimed);
+                        let page_count = imp.page_count.get();
+                        let cur = imp.current_page.get();
+                        if let DotsHit::Page(target) = hit
+                            && target != cur
+                            && target < page_count
+                        {
+                            obj.emit_by_name::<()>("page-requested", &[&(target as u32)]);
+                        }
+                        return;
+                    }
                     if let Some(idx) = imp.hit_test(x as f32, y as f32) {
                         gesture.set_state(gtk::EventSequenceState::Claimed);
                         if idx == imp.active_index.get() as usize {
@@ -429,6 +546,49 @@ mod imp {
             ));
             obj.add_controller(click);
 
+            let scroll =
+                gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::HORIZONTAL);
+            scroll.connect_scroll(glib::clone!(
+                #[weak]
+                obj,
+                #[upgrade_or]
+                glib::Propagation::Proceed,
+                move |_, dx, dy| {
+                    let imp = obj.imp();
+                    let page_count = imp.page_count.get();
+                    if page_count <= 1 || dx.abs() <= dy.abs() || dx.abs() < 0.01 {
+                        return glib::Propagation::Proceed;
+                    }
+                    let now_us = glib::monotonic_time();
+                    if now_us - imp.last_scroll_page_us.get() < SCROLL_PAGE_COOLDOWN_US {
+                        return glib::Propagation::Stop;
+                    }
+                    let accum = imp.scroll_accum_x.get() + dx;
+                    if accum.abs() >= SCROLL_PAGE_THRESHOLD {
+                        imp.scroll_accum_x.set(0.0);
+                        imp.last_scroll_page_us.set(now_us);
+                        let cur = imp.current_page.get();
+                        let next = if accum > 0.0 {
+                            (cur + 1) % page_count
+                        } else {
+                            (cur + page_count - 1) % page_count
+                        };
+                        obj.emit_by_name::<()>("page-requested", &[&(next as u32)]);
+                    } else {
+                        imp.scroll_accum_x.set(accum);
+                    }
+                    glib::Propagation::Stop
+                }
+            ));
+            scroll.connect_scroll_end(glib::clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    obj.imp().scroll_accum_x.set(0.0);
+                }
+            ));
+            obj.add_controller(scroll);
+
             let key = gtk::EventControllerKey::new();
             key.connect_key_pressed(glib::clone!(
                 #[weak]
@@ -436,17 +596,40 @@ mod imp {
                 #[upgrade_or]
                 glib::Propagation::Proceed,
                 move |_, keyval, _, _| {
-                    let count = obj.imp().slices.borrow().len();
+                    let imp = obj.imp();
+                    let count = imp.slices.borrow().len();
                     if count == 0 {
                         return glib::Propagation::Proceed;
                     }
+                    let page_count = imp.page_count.get();
+                    let cur_page = imp.current_page.get();
                     match keyval {
                         gdk::Key::Left => {
-                            obj.step(-1);
+                            if page_count > 1 && obj.active_index() == 0 {
+                                let prev = (cur_page + page_count - 1) % page_count;
+                                obj.emit_by_name::<()>("page-requested", &[&(prev as u32)]);
+                            } else {
+                                obj.step(-1);
+                            }
                             glib::Propagation::Stop
                         }
                         gdk::Key::Right => {
-                            obj.step(1);
+                            if page_count > 1 && obj.active_index() as usize + 1 >= count {
+                                let next = (cur_page + 1) % page_count;
+                                obj.emit_by_name::<()>("page-requested", &[&(next as u32)]);
+                            } else {
+                                obj.step(1);
+                            }
+                            glib::Propagation::Stop
+                        }
+                        gdk::Key::Page_Up if page_count > 1 => {
+                            let prev = (cur_page + page_count - 1) % page_count;
+                            obj.emit_by_name::<()>("page-requested", &[&(prev as u32)]);
+                            glib::Propagation::Stop
+                        }
+                        gdk::Key::Page_Down if page_count > 1 => {
+                            let next = (cur_page + 1) % page_count;
+                            obj.emit_by_name::<()>("page-requested", &[&(next as u32)]);
                             glib::Propagation::Stop
                         }
                         gdk::Key::Return | gdk::Key::KP_Enter | gdk::Key::space => {
@@ -470,8 +653,14 @@ mod imp {
             for slice in self.slices.borrow_mut().iter_mut() {
                 slice.cancel_load();
             }
+            for cancellable in self.preload_cancellables.borrow_mut().drain(..) {
+                cancellable.cancel();
+            }
+            self.backdrop_cache.borrow_mut().clear();
             self.last_overlay_node.borrow_mut().take();
             self.outgoing_overlay_node.borrow_mut().take();
+            self.last_stage_node.borrow_mut().take();
+            self.outgoing_page_node.borrow_mut().take();
             self.accent_probe.unparent();
             self.ribbon_label.unparent();
             if let Some(hud) = self.hud.borrow_mut().take() {
@@ -488,6 +677,9 @@ mod imp {
                 vec![
                     Signal::builder("active-clicked").build(),
                     Signal::builder("slide-changed")
+                        .param_types([u32::static_type()])
+                        .build(),
+                    Signal::builder("page-requested")
                         .param_types([u32::static_type()])
                         .build(),
                 ]
@@ -959,18 +1151,53 @@ mod imp {
                     &graphene::Point::new(0.0, h),
                     &fade_stops,
                 );
-                if let Some(fade_mask_node) = fade_mask.to_node() {
-                    snapshot.append_node(gsk::MaskNode::new(
-                        stage_node,
-                        fade_mask_node,
-                        gsk::MaskMode::Alpha,
-                    ));
+                let faded_stage = if let Some(fade_mask_node) = fade_mask.to_node() {
+                    gsk::MaskNode::new(stage_node, fade_mask_node, gsk::MaskMode::Alpha).upcast()
                 } else {
-                    snapshot.append_node(stage_node);
+                    stage_node
+                };
+                self.last_stage_node.replace(Some(faded_stage.clone()));
+
+                let trans_rem = self.page_trans_progress.get().clamp(0.0, 1.0);
+                if trans_rem > 0.001
+                    && let Some(out_page) = self.outgoing_page_node.borrow().as_ref()
+                {
+                    let p = 1.0 - trans_rem;
+                    let eased = 1.0 - (1.0 - p).powi(3);
+                    let dir = self.page_trans_dir.get();
+
+                    snapshot.push_clip(&outer_bounds);
+
+                    let out_alpha = (1.0 - eased).clamp(0.0, 1.0);
+                    let out_dx = -dir * PAGE_SLIDE_PX * eased as f32;
+                    if out_alpha > 0.001 {
+                        snapshot.save();
+                        snapshot.push_opacity(out_alpha);
+                        snapshot.translate(&graphene::Point::new(out_dx, 0.0));
+                        snapshot.append_node(out_page.clone());
+                        snapshot.pop();
+                        snapshot.restore();
+                    }
+
+                    let in_alpha = eased.clamp(0.0, 1.0);
+                    let in_dx = dir * PAGE_SLIDE_PX * (1.0 - eased as f32);
+                    if in_alpha > 0.001 {
+                        snapshot.save();
+                        snapshot.push_opacity(in_alpha);
+                        snapshot.translate(&graphene::Point::new(in_dx, 0.0));
+                        snapshot.append_node(faded_stage);
+                        snapshot.pop();
+                        snapshot.restore();
+                    }
+
+                    snapshot.pop();
+                } else {
+                    snapshot.append_node(faded_stage);
                 }
             }
 
             // Top-right slanted accent ribbon ("Continue Watching") flush to the right edge.
+            let accent = self.accent_probe.color();
             {
                 let lbl_w = self.ribbon_label.width().max(1) as f32;
                 let lbl_h = self.ribbon_label.height().max(1) as f32;
@@ -986,7 +1213,6 @@ mod imp {
                     b.to_path()
                 };
 
-                let accent = self.accent_probe.color();
                 let shadow_alpha = if is_dark { 0.36 } else { 0.20 };
                 snapshot.append_fill(
                     &ribbon_path(3.0),
@@ -1010,6 +1236,55 @@ mod imp {
                     );
                 }
                 obj.snapshot_child(&self.ribbon_label, snapshot);
+            }
+
+            // Minimal centered page indicator dots in the dissolved bottom margin.
+            {
+                let weights = self.slash_weights.borrow();
+                if let Some(dots_geom) = compute_dots_geom(w, h, self.page_count.get(), &weights) {
+                    let hovered = self.dots_hover.get();
+                    let active_rgba = if is_dark {
+                        gdk::RGBA::new(
+                            (accent.red() * 0.65 + 0.35).min(1.0),
+                            (accent.green() * 0.65 + 0.35).min(1.0),
+                            (accent.blue() * 0.65 + 0.35).min(1.0),
+                            0.95,
+                        )
+                    } else {
+                        accent
+                    };
+                    let idle_rgba = if is_dark {
+                        gdk::RGBA::new(1.0, 1.0, 1.0, 0.30)
+                    } else {
+                        gdk::RGBA::new(0.08, 0.08, 0.12, 0.22)
+                    };
+                    let hover_rgba = if is_dark {
+                        gdk::RGBA::new(1.0, 1.0, 1.0, 0.62)
+                    } else {
+                        gdk::RGBA::new(0.08, 0.08, 0.12, 0.48)
+                    };
+
+                    let radius = DOT_HEIGHT * 0.5;
+                    for (idx, &(dx, dw)) in dots_geom.dots.iter().enumerate() {
+                        let w_act = weights.get(idx).copied().unwrap_or(0.0).clamp(0.0, 1.0) as f32;
+                        let base = if hovered == Some(DotsHit::Page(idx)) {
+                            hover_rgba
+                        } else {
+                            idle_rgba
+                        };
+                        let rgba = gdk::RGBA::new(
+                            base.red() + (active_rgba.red() - base.red()) * w_act,
+                            base.green() + (active_rgba.green() - base.green()) * w_act,
+                            base.blue() + (active_rgba.blue() - base.blue()) * w_act,
+                            base.alpha() + (active_rgba.alpha() - base.alpha()) * w_act,
+                        );
+                        let rect = graphene::Rect::new(dx, dots_geom.cy - radius, dw, DOT_HEIGHT);
+                        let rounded = gsk::RoundedRect::from_rect(rect, radius);
+                        snapshot.push_rounded_clip(&rounded);
+                        snapshot.append_color(&rgba, &rect);
+                        snapshot.pop();
+                    }
+                }
             }
 
             // Capture active logo + HUD at full opacity so slice transitions can smoothly
@@ -1139,7 +1414,31 @@ mod imp {
             None
         }
 
+        fn hit_test_dots(&self, mx: f32, my: f32) -> Option<DotsHit> {
+            let obj = self.obj();
+            let w = obj.width() as f32;
+            let h = obj.height() as f32;
+            let weights = self.slash_weights.borrow();
+            let geom = compute_dots_geom(w, h, self.page_count.get(), &weights)?;
+            hit_test_dots(mx, my, h, &geom)
+        }
+
         fn update_pointer(&self, x: f32, y: f32) {
+            if let Some(hit) = self.hit_test_dots(x, y) {
+                let prev = self.dots_hover.replace(Some(hit));
+                let interactive = matches!(hit, DotsHit::Page(_));
+                self.obj()
+                    .set_cursor_from_name(if interactive { Some("pointer") } else { None });
+                if prev != Some(hit) {
+                    self.obj().queue_draw();
+                }
+                return;
+            }
+
+            if self.dots_hover.replace(None).is_some() {
+                self.obj().queue_draw();
+            }
+
             let Some(hit) = self.hit_test(x, y) else {
                 return;
             };
@@ -1278,6 +1577,32 @@ mod imp {
                 }
             }
 
+            let trans_rem = self.page_trans_progress.get();
+            if trans_rem > 0.0 {
+                let next_rem = (trans_rem - dt / PAGE_TRANS_SECS).max(0.0);
+                self.page_trans_progress.set(next_rem);
+                if next_rem > 0.001 {
+                    moving = true;
+                } else {
+                    self.page_trans_progress.set(0.0);
+                    self.outgoing_page_node.borrow_mut().take();
+                }
+            }
+
+            let cur_page = self.current_page.get();
+            let mut weights = self.slash_weights.borrow_mut();
+            let exp_slash = 1.0 - (-12.0 * dt).exp();
+            for (idx, weight) in weights.iter_mut().enumerate() {
+                let target = if idx == cur_page { 1.0 } else { 0.0 };
+                let diff = target - *weight;
+                if diff.abs() < 0.002 {
+                    *weight = target;
+                } else {
+                    *weight += diff * exp_slash;
+                    moving = true;
+                }
+            }
+
             moving
         }
     }
@@ -1300,7 +1625,85 @@ impl ResumeSliceStage {
         glib::Object::new()
     }
 
+    pub fn set_page_info(&self, current_page: usize, page_count: usize) {
+        let imp = self.imp();
+        let page_count = page_count.max(1);
+        let current_page = current_page.min(page_count - 1);
+        let prev_count = imp.page_count.replace(page_count);
+        let prev_page = imp.current_page.replace(current_page);
+
+        {
+            let mut weights = imp.slash_weights.borrow_mut();
+            if weights.len() != page_count {
+                *weights = (0..page_count)
+                    .map(|i| if i == current_page { 1.0 } else { 0.0 })
+                    .collect();
+            }
+        }
+
+        if prev_count != page_count || prev_page != current_page {
+            imp.ensure_ticking();
+            self.queue_draw();
+        }
+    }
+
+    pub fn retain_cached_ids(&self, ids: &[String]) {
+        let keep: HashSet<&str> = ids.iter().map(String::as_str).collect();
+        self.imp()
+            .backdrop_cache
+            .borrow_mut()
+            .retain(|id, _| keep.contains(id.as_str()));
+    }
+
+    pub fn preload_backdrops(&self, items: &[TuItem]) {
+        let imp = self.imp();
+        let preload_gen = imp.preload_generation.get().wrapping_add(1);
+        imp.preload_generation.set(preload_gen);
+        for cancellable in imp.preload_cancellables.borrow_mut().drain(..) {
+            cancellable.cancel();
+        }
+
+        for item in items {
+            let item_id = item.id();
+            if imp.backdrop_cache.borrow().contains_key(&item_id) {
+                continue;
+            }
+            let Some(source) = select_carousel_image(item) else {
+                continue;
+            };
+            let cancellable = gio::Cancellable::new();
+            imp.preload_cancellables
+                .borrow_mut()
+                .push(cancellable.clone());
+            spawn(glib::clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    let Ok(paintable) = paintable_from_source(
+                        source,
+                        None,
+                        Some(cancellable),
+                        &CAROUSEL_IMAGE_SEMAPHORE,
+                    )
+                    .await
+                    else {
+                        return;
+                    };
+                    let imp = obj.imp();
+                    if imp.preload_generation.get() != preload_gen {
+                        return;
+                    }
+                    imp.backdrop_cache.borrow_mut().insert(item_id, paintable);
+                }
+            ));
+        }
+    }
+
     pub fn set_items(&self, items: Vec<TuItem>) {
+        self.set_items_with_transition(items, 0);
+    }
+
+    pub fn set_items_with_transition(&self, items: Vec<TuItem>, page_dir: i32) {
         let imp = self.imp();
         let capped: Vec<TuItem> = items.into_iter().take(MAX_CAROUSEL_SLIDES).collect();
         let new_ids: Vec<String> = capped.iter().map(|it| it.id()).collect();
@@ -1328,25 +1731,49 @@ impl ResumeSliceStage {
         let generation = imp.generation.get().wrapping_add(1);
         imp.generation.set(generation);
 
+        if page_dir != 0 {
+            if let Some(prev_stage) = imp.last_stage_node.borrow().clone() {
+                imp.outgoing_page_node.replace(Some(prev_stage));
+                imp.page_trans_progress.set(1.0);
+                imp.page_trans_dir
+                    .set(if page_dir > 0 { 1.0 } else { -1.0 });
+            }
+            if let Some(prev_overlay) = imp.last_overlay_node.borrow().clone() {
+                let cur_vis = imp.hud_progress.get().clamp(0.0, 1.0);
+                if cur_vis > 0.02 {
+                    imp.outgoing_overlay_node.replace(Some(prev_overlay));
+                    imp.outgoing_progress.set(cur_vis);
+                }
+            }
+        } else {
+            imp.outgoing_page_node.borrow_mut().take();
+            imp.page_trans_progress.set(0.0);
+            imp.outgoing_progress.set(0.0);
+            imp.outgoing_overlay_node.borrow_mut().take();
+        }
+
         let count = capped.len();
-        let active = if count == 0 {
+        let active = if count == 0 || page_dir != 0 {
             0
         } else {
             (imp.active_index.get() as usize).min(count - 1)
         };
         imp.active_index.set(active as u32);
         imp.hovered_index.set(None);
-        imp.outgoing_progress.set(0.0);
-        imp.outgoing_overlay_node.borrow_mut().take();
         imp.hud_progress.set(0.0);
 
         let initial_fracs = target_fractions(count, active, false);
         let mut new_slices = Vec::with_capacity(count);
         for (i, item) in capped.into_iter().enumerate() {
+            let item_id = item.id();
             let mut slice = SliceState::new(item, initial_fracs[i], i == active);
-            if let Some(source) = select_carousel_image(&slice.item) {
+            if let Some(cached) = imp.backdrop_cache.borrow().get(&item_id).cloned() {
+                slice.paintable = Some(cached);
+                slice.image_alpha = 1.0;
+            } else if let Some(source) = select_carousel_image(&slice.item) {
                 let cancellable = gio::Cancellable::new();
                 slice.cancellable = Some(cancellable.clone());
+                let cache_id = item_id;
                 spawn(glib::clone!(
                     #[weak(rename_to = obj)]
                     self,
@@ -1362,6 +1789,9 @@ impl ResumeSliceStage {
                             return;
                         };
                         let imp = obj.imp();
+                        imp.backdrop_cache
+                            .borrow_mut()
+                            .insert(cache_id, paintable.clone());
                         if imp.generation.get() != generation {
                             return;
                         }
@@ -1389,45 +1819,6 @@ impl ResumeSliceStage {
         let slices = self.imp().slices.borrow();
         let idx = self.active_index() as usize;
         slices.get(idx).map(|s| s.item.clone())
-    }
-
-    pub fn remove_item(&self, item_id: &str) -> bool {
-        let imp = self.imp();
-        let remaining = {
-            let mut slices = imp.slices.borrow_mut();
-            let Some(pos) = slices.iter().position(|s| s.item.id() == item_id) else {
-                return !slices.is_empty();
-            };
-            let mut removed = slices.remove(pos);
-            removed.cancel_load();
-            slices.len()
-        };
-
-        if remaining == 0 {
-            imp.active_index.set(0);
-            imp.hovered_index.set(None);
-            imp.outgoing_progress.set(0.0);
-            imp.outgoing_overlay_node.borrow_mut().take();
-            self.notify_active_index();
-            self.queue_resize();
-            self.queue_draw();
-            return false;
-        }
-
-        let new_active = (imp.active_index.get() as usize).min(remaining - 1) as u32;
-        imp.active_index.set(new_active);
-        if let Some(hovered) = imp.hovered_index.get() {
-            imp.hovered_index.set(Some(hovered.min(remaining - 1)));
-        }
-        imp.outgoing_progress.set(0.0);
-        imp.outgoing_overlay_node.borrow_mut().take();
-        imp.hud_progress.set(0.0);
-        self.notify_active_index();
-        self.emit_by_name::<()>("slide-changed", &[&new_active]);
-        imp.ensure_ticking();
-        self.queue_resize();
-        self.queue_draw();
-        true
     }
 
     pub fn step(&self, delta: i32) {
@@ -1459,5 +1850,42 @@ impl ResumeSliceStage {
             false,
             glib::closure_local!(move |obj: Self, idx: u32| f(&obj, idx)),
         )
+    }
+
+    pub fn connect_page_requested<F: Fn(&Self, u32) + 'static>(
+        &self, f: F,
+    ) -> glib::SignalHandlerId {
+        self.connect_closure(
+            "page-requested",
+            false,
+            glib::closure_local!(move |obj: Self, page: u32| f(&obj, page)),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bottom_centered_dots_layout_and_hit_testing() {
+        assert!(compute_dots_geom(1280.0, 540.0, 1, &[1.0]).is_none());
+
+        let geom = compute_dots_geom(1280.0, 540.0, 3, &[1.0, 0.0, 0.0]).expect("dots for 3 pages");
+        let first_x = geom.dots[0].0;
+        let last_end = geom.dots[2].0 + geom.dots[2].1;
+        assert!(((first_x + last_end) * 0.5 - 640.0).abs() < 0.01);
+
+        for (idx, &(dx, dw)) in geom.dots.iter().enumerate() {
+            assert_eq!(
+                hit_test_dots(dx + dw * 0.5, geom.cy, 540.0, &geom),
+                Some(DotsHit::Page(idx))
+            );
+        }
+        assert_eq!(hit_test_dots(640.0, 200.0, 540.0, &geom), None);
+
+        // Morphing between pages keeps the centered strip width constant.
+        let mid = compute_dots_geom(1280.0, 540.0, 3, &[0.35, 0.65, 0.0]).expect("mid-morph");
+        assert!(((geom.right - geom.left) - (mid.right - mid.left)).abs() < 0.01);
     }
 }
