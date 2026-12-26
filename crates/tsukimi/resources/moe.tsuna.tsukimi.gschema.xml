@@ -57,6 +57,11 @@
       <default>true</default>
       <summary>Whether to override the system accent color</summary>
     </key>
+    <key name="ui-font-size" type="i">
+      <default>0</default>
+      <range min="0" max="24"/>
+      <summary>Global UI font size override in points on Windows (0 follows system default)</summary>
+    </key>
     <key name="item-text-display" type="s">
       <default>"compact"</default>
       <summary>Item text display mode</summary>

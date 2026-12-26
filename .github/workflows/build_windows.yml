@@ -38,6 +38,7 @@ jobs:
           install: >-
             mingw-w64-${{ matrix.env }}-pkgconf
             mingw-w64-${{ matrix.env }}-libadwaita
+            mingw-w64-${{ matrix.env }}-webp-pixbuf-loader
             mingw-w64-${{ matrix.env }}-blueprint-compiler
             mingw-w64-${{ matrix.env }}-gettext
             mingw-w64-${{ matrix.env }}-gstreamer
@@ -154,10 +155,14 @@ jobs:
           fi
 
           if [ -d "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" ]; then
+            if command -v gdk-pixbuf-query-loaders.exe >/dev/null 2>&1; then
+              gdk-pixbuf-query-loaders.exe --update-cache
+            fi
             cp -rv "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" lib/
             if [ -d lib/gdk-pixbuf-2.0/2.10.0/loaders ]; then
               find lib/gdk-pixbuf-2.0/2.10.0/loaders -type f ! -name "*.dll" -exec rm -vf "{}" \;
             fi
+            grep -qi "webp" lib/gdk-pixbuf-2.0/2.10.0/loaders.cache
           fi
 
           if [ -d "/${{ matrix.msystem }}/lib/gio" ]; then

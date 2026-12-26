@@ -79,6 +79,10 @@ mod imp {
         #[template_child]
         pub custom_accent_color_control: TemplateChild<adw::SwitchRow>,
         #[template_child]
+        pub ui_font_size_spinrow: TemplateChild<adw::SpinRow>,
+        #[template_child]
+        pub ui_font_size_reset: TemplateChild<gtk::Button>,
+        #[template_child]
         pub backgroundblurspinrow: TemplateChild<adw::SpinRow>,
         #[template_child]
         pub backgroundblurcontrol: TemplateChild<adw::SwitchRow>,
@@ -140,6 +144,9 @@ mod imp {
         pub folder_button_content: TemplateChild<adw::ButtonContent>,
 
         pub now_editing_descriptor: RefCell<Option<Descriptor>>,
+
+        #[cfg(target_os = "windows")]
+        pub syncing_ui_font_size: Cell<bool>,
 
         pub descriptor_grab_x: Cell<f64>,
         pub descriptor_grab_y: Cell<f64>,
@@ -453,6 +460,9 @@ impl AccountSettings {
             )
             .build();
 
+        #[cfg(target_os = "windows")]
+        self.setup_ui_font_size();
+
         if JELLYFIN_CLIENT.session().account.user_id.is_empty() {
             return;
         }
@@ -477,6 +487,56 @@ impl AccountSettings {
                 {
                     obj.imp().avatar.set_custom_image(Some(&texture));
                 }
+            }
+        ));
+    }
+
+    #[cfg(target_os = "windows")]
+    fn setup_ui_font_size(&self) {
+        let imp = self.imp();
+        let spin = imp.ui_font_size_spinrow.get();
+        let reset = imp.ui_font_size_reset.get();
+
+        spin.set_visible(true);
+
+        let configured = SETTINGS.ui_font_size();
+        let initial_pt = if configured > 0 {
+            configured.clamp(crate::app::UI_FONT_SIZE_MIN, crate::app::UI_FONT_SIZE_MAX)
+        } else {
+            crate::app::default_ui_font_size_pt()
+        };
+
+        imp.syncing_ui_font_size.set(true);
+        spin.set_value(initial_pt as f64);
+        reset.set_sensitive(configured > 0);
+        imp.syncing_ui_font_size.set(false);
+
+        spin.connect_value_notify(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |control| {
+                let imp = obj.imp();
+                if imp.syncing_ui_font_size.get() {
+                    return;
+                }
+                let size = (control.value().round() as i32)
+                    .clamp(crate::app::UI_FONT_SIZE_MIN, crate::app::UI_FONT_SIZE_MAX);
+                let _ = SETTINGS.set_ui_font_size(size);
+                imp.ui_font_size_reset.set_sensitive(true);
+            }
+        ));
+
+        reset.connect_clicked(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_| {
+                let imp = obj.imp();
+                imp.syncing_ui_font_size.set(true);
+                let _ = SETTINGS.set_ui_font_size(0);
+                imp.ui_font_size_spinrow
+                    .set_value(crate::app::default_ui_font_size_pt() as f64);
+                imp.ui_font_size_reset.set_sensitive(false);
+                imp.syncing_ui_font_size.set(false);
             }
         ));
     }
