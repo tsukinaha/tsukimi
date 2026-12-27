@@ -485,13 +485,17 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
 +    gdk_win32_d3d12_configure_diagnostics ();
 +
    if (d3d11_device && !gdk_has_feature (GDK_FEATURE_D3D11))
-@@ -445,9 +515,29 @@
+@@ -445,9 +515,33 @@
    /* This function records the first error in the error variable and then
       sets error = NULL to ignore future errors. */
  
 -  for (i = 0; IDXGIFactory4_EnumAdapters1 (self->dxgi_factory, i, &adapter) != DXGI_ERROR_NOT_FOUND; i++)
 +#ifdef __IDXGIFactory6_INTERFACE_DEFINED__
-+  if (required == 0 && g_getenv ("GDK_WIN32_NO_HIGH_PERF_GPU") == NULL)
++  /* Respect Windows per-app Graphics Settings (EnumAdapters1) by default so
++   * GTK and embedded video players (e.g. mpv D3D11 underlay) always land on
++   * the same adapter; allow opting into HIGH_PERFORMANCE via env var.
++   */
++  if (required == 0 && g_getenv ("GDK_WIN32_HIGH_PERF_GPU") != NULL)
 +    IDXGIFactory4_QueryInterface (self->dxgi_factory, &IID_IDXGIFactory6, (void **) &dxgi_factory6);
 +#endif
 +
@@ -516,7 +520,7 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
  
        hr = IDXGIAdapter1_GetDesc1 (adapter, &desc);
        if (!gdk_win32_check_hresult (hr, error, "Failed to get adapter description"))
-@@ -501,9 +591,15 @@
+@@ -501,9 +595,15 @@
          }
  
        gdk_win32_com_clear (&adapter);
@@ -532,7 +536,7 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
    g_set_error (error, GDK_WIN32_HRESULT_ERROR, DXGI_ERROR_NOT_FOUND, "No adapters available");
    return FALSE;
  }
-@@ -514,11 +610,7 @@
+@@ -514,11 +614,7 @@
    const GUID my_IID_IDCompositionDevice = { 0xC37EA93A,0xE7AA,0x450D, { 0xB1,0x6F,0x97,0x46,0xCB,0x04,0x07,0xF3 } };
    IDXGIDevice *dxgi_device;
  

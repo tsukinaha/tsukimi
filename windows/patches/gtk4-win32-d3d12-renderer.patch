@@ -230,7 +230,7 @@
    'gdkdevicetool.c',
 --- a/gdk/win32/gdkd3d12context.c	1970-01-01 08:00:00.000000000 +0800
 +++ b/gdk/win32/gdkd3d12context.c	2026-12-22 23:40:10.593885118 +0800
-@@ -0,0 +1,599 @@
+@@ -0,0 +1,617 @@
 +/* GDK - The GIMP Drawing Kit
 + *
 + * Copyright © 2025  Benjamin Otte
@@ -345,6 +345,24 @@
 +  if (d3d12_device == NULL || logged)
 +    return;
 +  logged = TRUE;
++
++  {
++    static const char *const hook_dlls[] = {
++      "RTSSHooks64.dll",
++      "RTSSHooks.dll",
++      "SpecialK64.dll",
++      "ReShade64.dll",
++      "ow-graphics-hook64.dll",
++    };
++    gsize h;
++
++    for (h = 0; h < G_N_ELEMENTS (hook_dlls); h++)
++      {
++        if (GetModuleHandleA (hook_dlls[h]) != NULL)
++          g_warning ("D3D12 third-party overlay hook detected: %s (known to conflict with multi-swapchain D3D12 DirectComposition popups)",
++                     hook_dlls[h]);
++      }
++  }
 +
 +#ifdef __ID3D12DeviceRemovedExtendedData_INTERFACE_DEFINED__
 +  {
@@ -3016,7 +3034,7 @@
 +G_END_DECLS
 --- a/gsk/gpu/gskd3d12frame.c
 +++ b/gsk/gpu/gskd3d12frame.c
-@@ -0,0 +1,559 @@
+@@ -0,0 +1,582 @@
 +#include "config.h"
 +
 +#include "gskd3d12frameprivate.h"
@@ -3199,7 +3217,24 @@
 +    {
 +      HRESULT hr = ID3D12Fence_SetEventOnCompletion (self->fence, self->fence_wait, self->fence_event);
 +      if (SUCCEEDED (hr))
-+        WaitForSingleObject (self->fence_event, INFINITE);
++        {
++          GskGpuDevice *gpu_device = gsk_gpu_frame_get_device (GSK_GPU_FRAME (self));
++          ID3D12Device *d3d12_device = gpu_device ? gsk_d3d12_device_get_d3d12_device (GSK_D3D12_DEVICE (gpu_device)) : NULL;
++          guint attempt;
++
++          for (attempt = 0; attempt < 2; attempt++)
++            {
++              DWORD res = WaitForSingleObject (self->fence_event, 2000);
++              if (res == WAIT_OBJECT_0 ||
++                  ID3D12Fence_GetCompletedValue (self->fence) >= self->fence_wait)
++                return;
++              if (d3d12_device != NULL && ID3D12Device_GetDeviceRemovedReason (d3d12_device) != S_OK)
++                return;
++            }
++          g_warning ("D3D12 fence wait timed out after 4s (completed=%" G_GUINT64_FORMAT ", wait=%" G_GUINT64_FORMAT ")",
++                     (guint64) ID3D12Fence_GetCompletedValue (self->fence),
++                     self->fence_wait);
++        }
 +      else
 +        hr_warn (hr);
 +    }
@@ -3357,8 +3392,14 @@
 +  if (queue == NULL)
 +    return;
 +
-+  self->fence_wait++;
-+  hr_warn (ID3D12CommandQueue_Signal (queue, self->fence, self->fence_wait));
++  {
++    guint64 next_wait = self->fence_wait + 1;
++    HRESULT hr = ID3D12CommandQueue_Signal (queue, self->fence, next_wait);
++    if (SUCCEEDED (hr))
++      self->fence_wait = next_wait;
++    else
++      hr_warn (hr);
++  }
 +}
 +
 +static GskGpuImage *
