@@ -919,8 +919,7 @@
                     <child>
                       <object class="AdwComboRow" id="tone_mapping_combo">
                         <property name="title" translatable="yes">Tone Mapping</property>
-                        <property name="use-markup">False</property>
-                        <property name="subtitle" translatable="yes">Specifies the algorithm used for tone-mapping images onto the target display. This is relevant for both HDR-&gt;SDR conversion as well as gamut reduction.</property>
+                        <property name="subtitle" translatable="yes">Specifies the algorithm used for tone-mapping images onto the target display. This is relevant for both HDR-&amp;gt;SDR conversion as well as gamut reduction.</property>
                         <signal name="notify::selected" handler="on_tone_mapping" swapped="yes"/>
                         <property name="model">
                           <object class="GtkStringList">
@@ -1080,8 +1079,7 @@
                 <child>
                   <object class="AdwSpinRow">
                     <property name="title" translatable="yes">Interpolation Threshold</property>
-                    <property name="use-markup">False</property>
-                    <property name="subtitle" translatable="yes">Threshold below which frame ratio interpolation gets disabled (default: 0.01). This is calculated as abs(disphz/vfps - 1) &lt; threshold. Set this to -1 to disable this logic.</property>
+                    <property name="subtitle" translatable="yes">Threshold below which frame ratio interpolation gets disabled (default: 0.01). This is calculated as abs(disphz/vfps - 1) &amp;lt; threshold. Set this to -1 to disable this logic.</property>
                     <property name="digits">2</property>
                     <signal name="notify::value" handler="on_interpolation_threshold" swapped="yes"/>
                     <property name="adjustment">

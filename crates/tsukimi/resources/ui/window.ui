@@ -488,7 +488,7 @@
                                             </property>
                                             <property name="content">
                                               <object class="AdwNavigationPage" id="navipage">
-                                                <property name="title" translatable="yes"/>
+                                                <property name="title">Tsukimi</property>
                                                 <property name="child">
                                                   <object class="AdwToolbarView" id="nav_toolbar_view">
                                                     <child type="top">
