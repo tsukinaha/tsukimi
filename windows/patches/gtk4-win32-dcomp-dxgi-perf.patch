@@ -392,7 +392,7 @@ diff -ruN gtk-orig/gdk/gdkglcontextprivate.h gtk-patched/gdk/gdkglcontextprivate
 diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay-win32.c
 --- gtk-orig/gdk/win32/gdkdisplay-win32.c	2026-12-22 23:38:00.049312656 +0800
 +++ gtk-patched/gdk/win32/gdkdisplay-win32.c	2026-12-22 23:42:18.499195263 +0800
-@@ -39,6 +39,11 @@
+@@ -39,6 +39,14 @@
  
  #include <dwmapi.h>
  #include <shellscalingapi.h>
@@ -400,11 +400,76 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
 +#if __has_include(<dxgi1_6.h>)
 +#include <dxgi1_6.h>
 +#endif
++#if __has_include(<d3d12sdklayers.h>)
++#include <d3d12sdklayers.h>
++#endif
 +#endif
  
  #ifdef HAVE_EGL
  # include <epoxy/egl.h>
-@@ -427,7 +432,10 @@
+@@ -421,14 +429,76 @@
+ 
++static void
++gdk_win32_d3d12_configure_diagnostics (void)
++{
++  static gsize initialized = 0;
++
++  if (g_once_init_enter (&initialized))
++    {
++      HMODULE d3d12_mod = GetModuleHandleA ("d3d12.dll");
++      PFN_D3D12_GET_DEBUG_INTERFACE pfn_get_debug = NULL;
++
++      if (d3d12_mod != NULL)
++        pfn_get_debug = (PFN_D3D12_GET_DEBUG_INTERFACE) (void *) GetProcAddress (d3d12_mod, "D3D12GetDebugInterface");
++
++      if (pfn_get_debug != NULL)
++        {
++#ifdef __ID3D12Debug_INTERFACE_DEFINED__
++          const char *debug_env = g_getenv ("GDK_D3D12_DEBUG");
++          if (debug_env != NULL && debug_env[0] != '\0' && g_strcmp0 (debug_env, "0") != 0)
++            {
++              static const GUID my_IID_ID3D12Debug = {
++                0x344488b7, 0x6846, 0x474b, { 0xb9, 0x89, 0xf0, 0x27, 0x44, 0x82, 0x45, 0xe0 }
++              };
++              ID3D12Debug *debug_ctrl = NULL;
++
++              if (SUCCEEDED (pfn_get_debug (&my_IID_ID3D12Debug, (void **) &debug_ctrl)) && debug_ctrl != NULL)
++                {
++                  ID3D12Debug_EnableDebugLayer (debug_ctrl);
++                  ID3D12Debug_Release (debug_ctrl);
++                  g_message ("D3D12 debug layer enabled via GDK_D3D12_DEBUG");
++                }
++            }
++#endif
++#ifdef __ID3D12DeviceRemovedExtendedDataSettings_INTERFACE_DEFINED__
++          if (g_getenv ("GDK_D3D12_NO_DRED") == NULL)
++            {
++              static const GUID my_IID_ID3D12DredSettings = {
++                0x82bc481c, 0x6b9b, 0x4030, { 0xae, 0xdb, 0x7e, 0xe3, 0xd1, 0xdf, 0x1e, 0x63 }
++              };
++              ID3D12DeviceRemovedExtendedDataSettings *dred_settings = NULL;
++
++              if (SUCCEEDED (pfn_get_debug (&my_IID_ID3D12DredSettings, (void **) &dred_settings)) && dred_settings != NULL)
++                {
++                  ID3D12DeviceRemovedExtendedDataSettings_SetAutoBreadcrumbsEnablement (
++                      dred_settings, D3D12_DRED_ENABLEMENT_FORCED_ON);
++                  ID3D12DeviceRemovedExtendedDataSettings_SetPageFaultEnablement (
++                      dred_settings, D3D12_DRED_ENABLEMENT_FORCED_ON);
++                  ID3D12DeviceRemovedExtendedDataSettings_Release (dred_settings);
++                }
++            }
++#endif
++        }
++
++      g_once_init_leave (&initialized, 1);
++    }
++}
++
+ static gboolean
+ gdk_win32_display_create_d3d_devices (GdkWin32Display    *self,
+                                       DXGI_ADAPTER_FLAG   required,
+                                       DXGI_ADAPTER_FLAG   disallowed,
+                                       ID3D11Device      **d3d11_device,
                                        ID3D12Device      **d3d12_device,
                                        GError            **error)
  {
@@ -416,13 +481,21 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
    HRESULT hr;
    guint i;
  
-@@ -445,9 +453,29 @@
++  if (d3d12_device != NULL)
++    gdk_win32_d3d12_configure_diagnostics ();
++
+   if (d3d11_device && !gdk_has_feature (GDK_FEATURE_D3D11))
+@@ -445,9 +515,33 @@
    /* This function records the first error in the error variable and then
       sets error = NULL to ignore future errors. */
  
 -  for (i = 0; IDXGIFactory4_EnumAdapters1 (self->dxgi_factory, i, &adapter) != DXGI_ERROR_NOT_FOUND; i++)
 +#ifdef __IDXGIFactory6_INTERFACE_DEFINED__
-+  if (required == 0 && g_getenv ("GDK_WIN32_NO_HIGH_PERF_GPU") == NULL)
++  /* Respect Windows per-app Graphics Settings (EnumAdapters1) by default so
++   * GTK and embedded video players (e.g. mpv D3D11 underlay) always land on
++   * the same adapter; allow opting into HIGH_PERFORMANCE via env var.
++   */
++  if (required == 0 && g_getenv ("GDK_WIN32_HIGH_PERF_GPU") != NULL)
 +    IDXGIFactory4_QueryInterface (self->dxgi_factory, &IID_IDXGIFactory6, (void **) &dxgi_factory6);
 +#endif
 +
@@ -447,7 +520,7 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
  
        hr = IDXGIAdapter1_GetDesc1 (adapter, &desc);
        if (!gdk_win32_check_hresult (hr, error, "Failed to get adapter description"))
-@@ -501,9 +529,15 @@
+@@ -501,9 +595,15 @@
          }
  
        gdk_win32_com_clear (&adapter);
@@ -463,7 +536,7 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
    g_set_error (error, GDK_WIN32_HRESULT_ERROR, DXGI_ERROR_NOT_FOUND, "No adapters available");
    return FALSE;
  }
-@@ -514,11 +548,7 @@
+@@ -514,11 +614,7 @@
    const GUID my_IID_IDCompositionDevice = { 0xC37EA93A,0xE7AA,0x450D, { 0xB1,0x6F,0x97,0x46,0xCB,0x04,0x07,0xF3 } };
    IDXGIDevice *dxgi_device;
  

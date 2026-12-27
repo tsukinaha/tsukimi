@@ -230,7 +230,7 @@
    'gdkdevicetool.c',
 --- a/gdk/win32/gdkd3d12context.c	1970-01-01 08:00:00.000000000 +0800
 +++ b/gdk/win32/gdkd3d12context.c	2026-12-22 23:40:10.593885118 +0800
-@@ -0,0 +1,390 @@
+@@ -0,0 +1,617 @@
 +/* GDK - The GIMP Drawing Kit
 + *
 + * Copyright © 2025  Benjamin Otte
@@ -262,6 +262,12 @@
 +#include "gdktoplevel.h"
 +#include "gdkwin32misc.h"
 +
++#if defined(__has_include)
++#if __has_include(<d3d12sdklayers.h>)
++#include <d3d12sdklayers.h>
++#endif
++#endif
++
 +#define SWAP_CHAIN_BUFFER_COUNT 3
 +
 +struct _GdkD3d12Context
@@ -273,6 +279,7 @@
 +  guint swapchain_width;
 +  guint swapchain_height;
 +  guint first_present : 1;
++  guint device_lost : 1;
 +};
 +
 +struct _GdkD3d12ContextClass
@@ -290,6 +297,199 @@
 +
 +G_DEFINE_TYPE (GdkD3d12Context, gdk_d3d12_context, GDK_TYPE_DRAW_CONTEXT)
 +
++static gboolean
++gdk_d3d12_hr_is_device_removed (HRESULT hr)
++{
++  return hr == DXGI_ERROR_DEVICE_REMOVED ||
++         hr == DXGI_ERROR_DEVICE_RESET ||
++         hr == DXGI_ERROR_DEVICE_HUNG ||
++         hr == DXGI_ERROR_DRIVER_INTERNAL_ERROR;
++}
++
++static void
++gdk_d3d12_log_alloc_nodes (const char                       *kind,
++                           const D3D12_DRED_ALLOCATION_NODE *node)
++{
++  guint count = 0;
++
++  while (node != NULL && count < 8)
++    {
++      char *utf8_name = NULL;
++      const char *name = "(unnamed)";
++
++      if (node->ObjectNameA != NULL && node->ObjectNameA[0] != '\0')
++        name = node->ObjectNameA;
++      else if (node->ObjectNameW != NULL && node->ObjectNameW[0] != 0)
++        {
++          utf8_name = g_utf16_to_utf8 ((const gunichar2 *) node->ObjectNameW, -1, NULL, NULL, NULL);
++          if (utf8_name != NULL && utf8_name[0] != '\0')
++            name = utf8_name;
++        }
++
++      g_warning ("  DRED %s[%u]: type=%u name=%s",
++                 kind,
++                 count,
++                 (guint) node->AllocationType,
++                 name);
++      g_free (utf8_name);
++      node = node->pNext;
++      count++;
++    }
++}
++
++static void
++gdk_d3d12_context_log_diagnostics (ID3D12Device *d3d12_device)
++{
++  static gboolean logged = FALSE;
++
++  if (d3d12_device == NULL || logged)
++    return;
++  logged = TRUE;
++
++  {
++    static const char *const hook_dlls[] = {
++      "RTSSHooks64.dll",
++      "RTSSHooks.dll",
++      "SpecialK64.dll",
++      "ReShade64.dll",
++      "ow-graphics-hook64.dll",
++    };
++    gsize h;
++
++    for (h = 0; h < G_N_ELEMENTS (hook_dlls); h++)
++      {
++        if (GetModuleHandleA (hook_dlls[h]) != NULL)
++          g_warning ("D3D12 third-party overlay hook detected: %s (known to conflict with multi-swapchain D3D12 DirectComposition popups)",
++                     hook_dlls[h]);
++      }
++  }
++
++#ifdef __ID3D12DeviceRemovedExtendedData_INTERFACE_DEFINED__
++  {
++    static const GUID my_IID_ID3D12Dred = {
++      0x98931d33, 0x5ae8, 0x4791, { 0xaa, 0x3c, 0x1a, 0x73, 0xa2, 0x93, 0x4e, 0x71 }
++    };
++    ID3D12DeviceRemovedExtendedData *dred = NULL;
++
++    if (SUCCEEDED (ID3D12Device_QueryInterface (d3d12_device, &my_IID_ID3D12Dred, (void **) &dred)) && dred != NULL)
++      {
++        D3D12_DRED_PAGE_FAULT_OUTPUT pf;
++        D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT ab;
++
++        memset (&pf, 0, sizeof (pf));
++        if (SUCCEEDED (ID3D12DeviceRemovedExtendedData_GetPageFaultAllocationOutput (dred, &pf)))
++          {
++            g_warning ("DRED PageFaultVA=0x%" G_GINT64_MODIFIER "x", (guint64) pf.PageFaultVA);
++            gdk_d3d12_log_alloc_nodes ("existing", pf.pHeadExistingAllocationNode);
++            gdk_d3d12_log_alloc_nodes ("freed", pf.pHeadRecentFreedAllocationNode);
++          }
++
++        memset (&ab, 0, sizeof (ab));
++        if (SUCCEEDED (ID3D12DeviceRemovedExtendedData_GetAutoBreadcrumbsOutput (dred, &ab)))
++          {
++            const D3D12_AUTO_BREADCRUMB_NODE *node = ab.pHeadAutoBreadcrumbNode;
++            guint idx = 0;
++
++            while (node != NULL && idx < 8)
++              {
++                UINT32 completed = node->pLastBreadcrumbValue ? *node->pLastBreadcrumbValue : 0;
++                UINT32 last_op = (node->pCommandHistory && completed > 0 && completed <= node->BreadcrumbCount)
++                                   ? (UINT32) node->pCommandHistory[completed - 1]
++                                   : 0;
++                UINT32 next_op = (node->pCommandHistory && completed < node->BreadcrumbCount)
++                                   ? (UINT32) node->pCommandHistory[completed]
++                                   : 0;
++
++                if (node->BreadcrumbCount > 0 && completed < node->BreadcrumbCount)
++                  {
++                    g_warning ("DRED Breadcrumb[%u]: completed=%u/%u last_op=%u next_op=%u",
++                               idx,
++                               (guint) completed,
++                               (guint) node->BreadcrumbCount,
++                               (guint) last_op,
++                               (guint) next_op);
++                  }
++                node = node->pNext;
++                idx++;
++              }
++          }
++
++        ID3D12DeviceRemovedExtendedData_Release (dred);
++      }
++  }
++#endif
++
++#ifdef __ID3D12InfoQueue_INTERFACE_DEFINED__
++  {
++    static const GUID my_IID_ID3D12InfoQueue = {
++      0x0742a90b, 0xc387, 0x483f, { 0xb9, 0x46, 0x30, 0xa7, 0xe4, 0xe6, 0x14, 0x58 }
++    };
++    ID3D12InfoQueue *info_queue = NULL;
++
++    if (SUCCEEDED (ID3D12Device_QueryInterface (d3d12_device, &my_IID_ID3D12InfoQueue, (void **) &info_queue)) &&
++        info_queue != NULL)
++      {
++        UINT64 n_msgs = ID3D12InfoQueue_GetNumStoredMessages (info_queue);
++        UINT64 start = n_msgs > 16 ? n_msgs - 16 : 0;
++        UINT64 i;
++
++        for (i = start; i < n_msgs; i++)
++          {
++            SIZE_T msg_len = 0;
++            if (SUCCEEDED (ID3D12InfoQueue_GetMessage (info_queue, i, NULL, &msg_len)) && msg_len > 0)
++              {
++                D3D12_MESSAGE *msg = g_malloc (msg_len);
++                if (SUCCEEDED (ID3D12InfoQueue_GetMessage (info_queue, i, msg, &msg_len)) && msg->pDescription != NULL)
++                  g_warning ("D3D12 InfoQueue[sev=%d id=%d]: %s", (int) msg->Severity, (int) msg->ID, msg->pDescription);
++                g_free (msg);
++              }
++          }
++
++        ID3D12InfoQueue_Release (info_queue);
++      }
++  }
++#endif
++}
++
++static void
++gdk_d3d12_context_handle_hr (GdkD3d12Context *self,
++                             HRESULT          hr,
++                             const char      *op)
++{
++  GdkDisplay *display;
++  ID3D12Device *d3d12_device;
++  HRESULT reason;
++
++  if (SUCCEEDED (hr))
++    return;
++
++  display = gdk_draw_context_get_display (GDK_DRAW_CONTEXT (self));
++  d3d12_device = display ? gdk_win32_display_get_d3d12_device (GDK_WIN32_DISPLAY (display)) : NULL;
++  reason = d3d12_device ? ID3D12Device_GetDeviceRemovedReason (d3d12_device) : S_OK;
++
++  if (gdk_d3d12_hr_is_device_removed (hr) || FAILED (reason))
++    {
++      if (!self->device_lost)
++        {
++          GdkSurface *surface = gdk_draw_context_get_surface (GDK_DRAW_CONTEXT (self));
++          const char *surface_type = surface ? G_OBJECT_TYPE_NAME (surface) : "none";
++
++          self->device_lost = TRUE;
++          g_warning ("D3D12 device lost during %s on %s (%ux%u): hr=0x%08lx, GetDeviceRemovedReason=0x%08lx",
++                     op,
++                     surface_type,
++                     self->swapchain_width,
++                     self->swapchain_height,
++                     (unsigned long) hr,
++                     (unsigned long) (FAILED (reason) ? reason : hr));
++          gdk_d3d12_context_log_diagnostics (d3d12_device);
++        }
++      return;
++    }
++
++  hr_warn (hr);
++}
++
 +static void
 +gdk_d3d12_context_begin_frame (GdkDrawContext  *draw_context,
 +                               gpointer         context_data,
@@ -305,6 +505,7 @@
 +  height = MAX (height, 1);
 +
 +  if (self->swap_chain &&
++      !self->device_lost &&
 +      (self->swapchain_width != width || self->swapchain_height != height))
 +    {
 +      HRESULT hr;
@@ -316,7 +517,7 @@
 +                                          height,
 +                                          DXGI_FORMAT_R8G8B8A8_UNORM,
 +                                          0);
-+      hr_warn (hr);
++      gdk_d3d12_context_handle_hr (self, hr, "ResizeBuffers(begin_frame)");
 +      if (SUCCEEDED (hr))
 +        {
 +          self->swapchain_width = width;
@@ -362,7 +563,7 @@
 +  guint sync_interval = 0;
 +  DXGI_PRESENT_PARAMETERS params = { 0 };
 +
-+  if (self->swap_chain == NULL)
++  if (self->swap_chain == NULL || self->device_lost)
 +    return;
 +
 +  surface = gdk_draw_context_get_surface (draw_context);
@@ -379,10 +580,12 @@
 +      sync_interval = gdk_d3d12_get_configured_sync_interval ();
 +    }
 +
-+  hr_warn (IDXGISwapChain3_Present1 (self->swap_chain,
-+                                     sync_interval,
-+                                     0,
-+                                     &params));
++  gdk_d3d12_context_handle_hr (self,
++                               IDXGISwapChain3_Present1 (self->swap_chain,
++                                                         sync_interval,
++                                                         0,
++                                                         &params),
++                               "Present1");
 +  self->first_present = FALSE;
 +}
 +
@@ -396,28 +599,46 @@
 +                         GError          **error)
 +{
 +  ID3D12Device *d3d12_device;
++  ID3D12CommandQueue *shared_queue;
 +  GdkWin32Display *display;
 +  HRESULT hr;
 +
 +  display = GDK_WIN32_DISPLAY (gdk_draw_context_get_display (GDK_DRAW_CONTEXT (self)));
 +  d3d12_device = gdk_win32_display_get_d3d12_device (display);
-+  if (d3d12_device == NULL)
++  if (d3d12_device == NULL || ID3D12Device_GetDeviceRemovedReason (d3d12_device) != S_OK)
 +    {
 +      g_set_error (error, GDK_D3D12_ERROR, GDK_D3D12_ERROR_NOT_AVAILABLE, "No Direct3D 12 device available");
 +      return FALSE;
 +    }
 +
-+  hr = ID3D12Device_CreateCommandQueue (d3d12_device,
-+                                        (&(D3D12_COMMAND_QUEUE_DESC) {
-+                                            .Type = D3D12_COMMAND_LIST_TYPE_DIRECT,
-+                                            .Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL,
-+                                            .Flags = D3D12_COMMAND_QUEUE_FLAG_NONE,
-+                                            .NodeMask = 0,
-+                                        }),
-+                                        &IID_ID3D12CommandQueue,
-+                                        (void **) &self->command_queue);
-+  if (!gdk_win32_check_hresult (hr, error, "Failed to create command queue"))
-+    return FALSE;
++  /* Share a single Direct command queue across all surfaces on the display so
++   * resource-state transitions on GskD3d12Device's shared glyph atlas, texture
++   * cache, and offscreen pool execute strictly in FIFO order without cross-queue
++   * state hazards (matching Vulkan's single shared VkQueue).
++   */
++  shared_queue = g_object_get_data (G_OBJECT (display), "-gdk-d3d12-command-queue");
++  if (shared_queue == NULL)
++    {
++      hr = ID3D12Device_CreateCommandQueue (d3d12_device,
++                                            (&(D3D12_COMMAND_QUEUE_DESC) {
++                                                .Type = D3D12_COMMAND_LIST_TYPE_DIRECT,
++                                                .Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL,
++                                                .Flags = D3D12_COMMAND_QUEUE_FLAG_NONE,
++                                                .NodeMask = 0,
++                                            }),
++                                            &IID_ID3D12CommandQueue,
++                                            (void **) &shared_queue);
++      if (!gdk_win32_check_hresult (hr, error, "Failed to create command queue"))
++        return FALSE;
++
++      g_object_set_data_full (G_OBJECT (display),
++                              "-gdk-d3d12-command-queue",
++                              shared_queue,
++                              gdk_win32_com_release);
++    }
++
++  ID3D12CommandQueue_AddRef (shared_queue);
++  self->command_queue = shared_queue;
 +
 +  return TRUE;
 +}
@@ -509,7 +730,7 @@
 +  GdkD3d12Context *self = GDK_D3D12_CONTEXT (context);
 +  guint width, height;
 +
-+  if (self->swap_chain == NULL)
++  if (self->swap_chain == NULL || self->device_lost)
 +    return;
 +
 +  g_signal_emit (self, signals[RELEASE_BUFFERS], 0);
@@ -525,7 +746,7 @@
 +                                                height,
 +                                                DXGI_FORMAT_R8G8B8A8_UNORM,
 +                                                0);
-+    hr_warn (hr);
++    gdk_d3d12_context_handle_hr (self, hr, "ResizeBuffers(surface_resized)");
 +    if (SUCCEEDED (hr))
 +      {
 +        self->swapchain_width = width;
@@ -621,9 +842,15 @@
 +{
 +  return self->swap_chain;
 +}
++
++gboolean
++gdk_d3d12_context_is_device_lost (GdkD3d12Context *self)
++{
++  return self->device_lost;
++}
 --- a/gdk/win32/gdkd3d12contextprivate.h	1970-01-01 08:00:00.000000000 +0800
 +++ b/gdk/win32/gdkd3d12contextprivate.h	2026-12-22 23:40:10.593949065 +0800
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,52 @@
 +/* GDK - The GIMP Drawing Kit
 + *
 + * Copyright © 2025  Benjamin Otte
@@ -673,6 +900,7 @@
 +
 +ID3D12CommandQueue *    gdk_d3d12_context_get_command_queue             (GdkD3d12Context       *self);
 +IDXGISwapChain3 *       gdk_d3d12_context_get_swap_chain                (GdkD3d12Context       *self);
++gboolean                gdk_d3d12_context_is_device_lost                (GdkD3d12Context       *self);
 +
 +G_END_DECLS
 --- a/gdk/win32/gdkmain-win32.c	2026-12-22 23:38:23.068644903 +0800
@@ -783,7 +1011,7 @@
  </gresources>'''
 --- a/gsk/gpu/gskd3d12buffer.c	1970-01-01 08:00:00.000000000 +0800
 +++ b/gsk/gpu/gskd3d12buffer.c	2026-12-22 23:41:58.873251708 +0800
-@@ -0,0 +1,218 @@
+@@ -0,0 +1,232 @@
 +#include "config.h"
 +
 +#include "gskd3d12bufferprivate.h"
@@ -829,6 +1057,9 @@
 +  guchar *data = NULL;
 +  D3D12_RANGE range;
 +
++  if (self->d3d12_resource == NULL)
++    return NULL;
++
 +  if (!self->is_readback)
 +    {
 +      if (self->mapped_data == NULL)
@@ -868,6 +1099,9 @@
 +{
 +  GskD3d12Buffer *self = GSK_D3D12_BUFFER (buffer);
 +  D3D12_RANGE range;
++
++  if (self->d3d12_resource == NULL)
++    return;
 +
 +  if (!self->is_readback)
 +    {
@@ -930,34 +1164,42 @@
 +  ID3D12Resource *resource = NULL;
 +  GskD3d12Buffer *self;
 +
++  HRESULT hr;
++
 +  size = MAX (size, 256);
 +
-+  hr_warn (ID3D12Device_CreateCommittedResource (gsk_d3d12_device_get_d3d12_device (device),
-+                                                 (&(D3D12_HEAP_PROPERTIES) {
-+                                                     .Type = heap_type,
-+                                                     .CreationNodeMask = 1,
-+                                                     .VisibleNodeMask = 1,
-+                                                 }),
-+                                                 gsk_d3d12_device_get_default_heap_flags (device),
-+                                                 (&(D3D12_RESOURCE_DESC) {
-+                                                     .Dimension = D3D12_RESOURCE_DIMENSION_BUFFER,
-+                                                     .Width = size,
-+                                                     .Height = 1,
-+                                                     .DepthOrArraySize = 1,
-+                                                     .MipLevels = 1,
-+                                                     .SampleDesc = {
-+                                                         .Count = 1,
-+                                                         .Quality = 0,
-+                                                     },
-+                                                     .Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
-+                                                 }),
-+                                                 initial_state,
-+                                                 NULL,
-+                                                 &IID_ID3D12Resource,
-+                                                 (void **) &resource));
++  hr = ID3D12Device_CreateCommittedResource (gsk_d3d12_device_get_d3d12_device (device),
++                                             (&(D3D12_HEAP_PROPERTIES) {
++                                                 .Type = heap_type,
++                                                 .CreationNodeMask = 1,
++                                                 .VisibleNodeMask = 1,
++                                             }),
++                                             gsk_d3d12_device_get_default_heap_flags (device),
++                                             (&(D3D12_RESOURCE_DESC) {
++                                                 .Dimension = D3D12_RESOURCE_DIMENSION_BUFFER,
++                                                 .Width = size,
++                                                 .Height = 1,
++                                                 .DepthOrArraySize = 1,
++                                                 .MipLevels = 1,
++                                                 .SampleDesc = {
++                                                     .Count = 1,
++                                                     .Quality = 0,
++                                                 },
++                                                 .Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
++                                             }),
++                                             initial_state,
++                                             NULL,
++                                             &IID_ID3D12Resource,
++                                             (void **) &resource);
++  if (FAILED (hr) || resource == NULL)
++    {
++      hr_warn (hr);
++      return NULL;
++    }
 +
 +  self = GSK_D3D12_BUFFER (gsk_d3d12_buffer_new_from_resource (device, resource, size));
 +  self->is_readback = is_readback;
++  ID3D12Resource_SetName (resource, is_readback ? L"GskD3d12 readback_buffer" : L"GskD3d12 upload_buffer");
 +  return GSK_GPU_BUFFER (self);
 +}
 +
@@ -1032,7 +1274,7 @@
 +G_END_DECLS
 --- a/gsk/gpu/gskd3d12device.c
 +++ b/gsk/gpu/gskd3d12device.c
-@@ -0,0 +1,1645 @@
+@@ -0,0 +1,1670 @@
 +#include "config.h"
 +
 +#include "gskd3d12deviceprivate.h"
@@ -1910,6 +2152,8 @@
 +                                              }),
 +                                              &IID_ID3D12DescriptorHeap,
 +                                              (void **) &self->sampler_heap));
++  if (self->sampler_heap == NULL)
++    return;
 +
 +  ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart (self->sampler_heap, &descriptor);
 +  ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart (self->sampler_heap, &self->sampler_gpu_start);
@@ -1939,6 +2183,8 @@
 +                                              }),
 +                                              &IID_ID3D12DescriptorHeap,
 +                                              (void **) &self->srv_heap));
++  if (self->srv_heap == NULL)
++    return;
 +  ID3D12DescriptorHeap_GetCPUDescriptorHandleForHeapStart (self->srv_heap, &self->srv_cpu_start);
 +  ID3D12DescriptorHeap_GetGPUDescriptorHandleForHeapStart (self->srv_heap, &self->srv_gpu_start);
 +}
@@ -2081,20 +2327,24 @@
 +                                  GError     **error)
 +{
 +  GskD3d12Device *self;
++  ID3D12Device *d3d12_device;
 +
-+  self = g_object_get_data (G_OBJECT (display), "-gsk-d3d12-device");
-+  if (self)
-+    return GSK_GPU_DEVICE (g_object_ref (self));
-+
-+  if (!gdk_win32_display_get_d3d12_device (GDK_WIN32_DISPLAY (display)))
++  d3d12_device = gdk_win32_display_get_d3d12_device (GDK_WIN32_DISPLAY (display));
++  if (d3d12_device == NULL || ID3D12Device_GetDeviceRemovedReason (d3d12_device) != S_OK)
 +    {
 +      if (!gdk_has_feature (GDK_FEATURE_D3D12))
 +        g_set_error (error, GDK_D3D12_ERROR, GDK_D3D12_ERROR_NOT_AVAILABLE, "D3D12 disabled via GDK_DISABLE");
++      else if (d3d12_device != NULL)
++        g_set_error (error, GDK_D3D12_ERROR, GDK_D3D12_ERROR_NOT_AVAILABLE, "D3D12 device was removed");
 +      else
 +        g_set_error (error, GDK_D3D12_ERROR, GDK_D3D12_ERROR_NOT_AVAILABLE, "D3D12 is not available");
 +
 +      return NULL;
 +    }
++
++  self = g_object_get_data (G_OBJECT (display), "-gsk-d3d12-device");
++  if (self)
++    return GSK_GPU_DEVICE (g_object_ref (self));
 +
 +  self = g_object_new (GSK_TYPE_D3D12_DEVICE, NULL);
 +
@@ -2102,6 +2352,13 @@
 +  gsk_d3d12_device_create_root_signature (self);
 +  gsk_d3d12_device_create_samplers (self);
 +  gsk_d3d12_device_create_srv_heap (self);
++
++  if (self->root_signature == NULL || self->sampler_heap == NULL || self->srv_heap == NULL)
++    {
++      g_object_unref (self);
++      g_set_error (error, GDK_D3D12_ERROR, GDK_D3D12_ERROR_NOT_AVAILABLE, "Failed to initialize D3D12 device resources");
++      return NULL;
++    }
 +
 +  g_object_set_data (G_OBJECT (display), "-gsk-d3d12-device", self);
 +
@@ -2562,19 +2819,29 @@
 +
 +  if (i == descriptor_heaps_get_size (&self->rtv_heaps))
 +    {
++      HRESULT hr;
++
 +      descriptor_heaps_set_size (&self->rtv_heaps, i + 1);
 +      heap = descriptor_heaps_get (&self->rtv_heaps, i);
 +
++      heap->heap = NULL;
 +      heap->free_mask = G_MAXUINT64;
-+      hr_warn (ID3D12Device_CreateDescriptorHeap (self->device,
-+                                                  (&(D3D12_DESCRIPTOR_HEAP_DESC) {
-+                                                      .Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
-+                                                      .NumDescriptors = sizeof (heap->free_mask) * 8,
-+                                                      .Flags = 0,
-+                                                      .NodeMask = 0,
-+                                                  }),
-+                                                  &IID_ID3D12DescriptorHeap,
-+                                                  (void **) &heap->heap));
++      hr = ID3D12Device_CreateDescriptorHeap (self->device,
++                                              (&(D3D12_DESCRIPTOR_HEAP_DESC) {
++                                                  .Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
++                                                  .NumDescriptors = sizeof (heap->free_mask) * 8,
++                                                  .Flags = 0,
++                                                  .NodeMask = 0,
++                                              }),
++                                              &IID_ID3D12DescriptorHeap,
++                                              (void **) &heap->heap);
++      if (FAILED (hr) || heap->heap == NULL)
++        {
++          hr_warn (hr);
++          descriptor_heaps_set_size (&self->rtv_heaps, i);
++          out_descriptor->ptr = 0;
++          return;
++        }
 +    }
 +
 +  pos = my_bit_nth_lsf (heap->free_mask, -1);
@@ -2767,7 +3034,7 @@
 +G_END_DECLS
 --- a/gsk/gpu/gskd3d12frame.c
 +++ b/gsk/gpu/gskd3d12frame.c
-@@ -0,0 +1,484 @@
+@@ -0,0 +1,582 @@
 +#include "config.h"
 +
 +#include "gskd3d12frameprivate.h"
@@ -2809,6 +3076,7 @@
 +
 +  guchar *cairo_scratch;
 +  gsize cairo_scratch_size;
++  guint command_list_open : 1;
 +};
 +
 +struct _GskD3d12FrameClass
@@ -2890,6 +3158,7 @@
 +          gdk_win32_com_clear (&self->upload_buffer);
 +          return NULL;
 +        }
++      ID3D12Resource_SetName (self->upload_buffer, L"GskD3d12 frame_upload_staging");
 +
 +      self->upload_data = mapped;
 +      self->upload_size = alloc_size;
@@ -2938,13 +3207,36 @@
 +static void
 +gsk_d3d12_frame_wait_fence (GskD3d12Frame *self)
 +{
++  if (self->fence == NULL)
++    return;
++
 +  if (ID3D12Fence_GetCompletedValue (self->fence) >= self->fence_wait)
 +    return;
 +
 +  if (self->fence_event != NULL)
 +    {
-+      hr_warn (ID3D12Fence_SetEventOnCompletion (self->fence, self->fence_wait, self->fence_event));
-+      WaitForSingleObject (self->fence_event, INFINITE);
++      HRESULT hr = ID3D12Fence_SetEventOnCompletion (self->fence, self->fence_wait, self->fence_event);
++      if (SUCCEEDED (hr))
++        {
++          GskGpuDevice *gpu_device = gsk_gpu_frame_get_device (GSK_GPU_FRAME (self));
++          ID3D12Device *d3d12_device = gpu_device ? gsk_d3d12_device_get_d3d12_device (GSK_D3D12_DEVICE (gpu_device)) : NULL;
++          guint attempt;
++
++          for (attempt = 0; attempt < 2; attempt++)
++            {
++              DWORD res = WaitForSingleObject (self->fence_event, 2000);
++              if (res == WAIT_OBJECT_0 ||
++                  ID3D12Fence_GetCompletedValue (self->fence) >= self->fence_wait)
++                return;
++              if (d3d12_device != NULL && ID3D12Device_GetDeviceRemovedReason (d3d12_device) != S_OK)
++                return;
++            }
++          g_warning ("D3D12 fence wait timed out after 4s (completed=%" G_GUINT64_FORMAT ", wait=%" G_GUINT64_FORMAT ")",
++                     (guint64) ID3D12Fence_GetCompletedValue (self->fence),
++                     self->fence_wait);
++        }
++      else
++        hr_warn (hr);
 +    }
 +  else
 +    {
@@ -2956,6 +3248,9 @@
 +gsk_d3d12_frame_is_busy (GskGpuFrame *frame)
 +{
 +  GskD3d12Frame *self = GSK_D3D12_FRAME (frame);
++
++  if (self->fence == NULL)
++    return FALSE;
 +
 +  if (ID3D12Fence_GetCompletedValue (self->fence) < self->fence_wait)
 +    return TRUE;
@@ -2976,27 +3271,47 @@
 +{
 +  GskD3d12Frame *self = GSK_D3D12_FRAME (frame);
 +  ID3D12Device *d3d12_device;
++  HRESULT hr;
 +
 +  d3d12_device = gsk_d3d12_device_get_d3d12_device (GSK_D3D12_DEVICE (gsk_gpu_frame_get_device (frame)));
++  if (d3d12_device == NULL || ID3D12Device_GetDeviceRemovedReason (d3d12_device) != S_OK)
++    return;
 +
-+  hr_warn (ID3D12Device_CreateCommandAllocator (d3d12_device,
-+                                                D3D12_COMMAND_LIST_TYPE_DIRECT,
-+                                                &IID_ID3D12CommandAllocator,
-+                                                (void **) &self->command_allocator));
-+  hr_warn (ID3D12Device_CreateCommandList (d3d12_device,
-+                                           0,
-+                                           D3D12_COMMAND_LIST_TYPE_DIRECT,
-+                                           self->command_allocator,
-+                                           NULL,
-+                                           &IID_ID3D12GraphicsCommandList,
-+                                           (void **) &self->command_list));
++  hr = ID3D12Device_CreateCommandAllocator (d3d12_device,
++                                            D3D12_COMMAND_LIST_TYPE_DIRECT,
++                                            &IID_ID3D12CommandAllocator,
++                                            (void **) &self->command_allocator);
++  if (FAILED (hr) || self->command_allocator == NULL)
++    {
++      hr_warn (hr);
++      return;
++    }
++
++  hr = ID3D12Device_CreateCommandList (d3d12_device,
++                                       0,
++                                       D3D12_COMMAND_LIST_TYPE_DIRECT,
++                                       self->command_allocator,
++                                       NULL,
++                                       &IID_ID3D12GraphicsCommandList,
++                                       (void **) &self->command_list);
++  if (FAILED (hr) || self->command_list == NULL)
++    {
++      hr_warn (hr);
++      return;
++    }
++  self->command_list_open = TRUE;
 +
 +  self->fence_wait = 0;
-+  hr_warn (ID3D12Device_CreateFence (d3d12_device,
-+                                     self->fence_wait,
-+                                     D3D12_FENCE_FLAG_NONE,
-+                                     &IID_ID3D12Fence,
-+                                     (void **) &self->fence));
++  hr = ID3D12Device_CreateFence (d3d12_device,
++                                 self->fence_wait,
++                                 D3D12_FENCE_FLAG_NONE,
++                                 &IID_ID3D12Fence,
++                                 (void **) &self->fence);
++  if (FAILED (hr) || self->fence == NULL)
++    {
++      hr_warn (hr);
++      return;
++    }
 +  self->fence_event = CreateEvent (NULL, FALSE, FALSE, NULL);
 +}
 +
@@ -3030,10 +3345,22 @@
 +  self->upload_offset = 0;
 +  self->upload_high_water = 0;
 +
-+  hr_warn (ID3D12CommandAllocator_Reset (self->command_allocator));
-+  hr_warn (ID3D12GraphicsCommandList_Reset (self->command_list,
-+                                            self->command_allocator,
-+                                            NULL));
++  if (self->command_list != NULL && self->command_allocator != NULL)
++    {
++      if (self->command_list_open)
++        {
++          ID3D12GraphicsCommandList_Close (self->command_list);
++          self->command_list_open = FALSE;
++        }
++
++      if (SUCCEEDED (ID3D12CommandAllocator_Reset (self->command_allocator)) &&
++          SUCCEEDED (ID3D12GraphicsCommandList_Reset (self->command_list,
++                                                      self->command_allocator,
++                                                      NULL)))
++        {
++          self->command_list_open = TRUE;
++        }
++    }
 +
 +  GSK_GPU_FRAME_CLASS (gsk_d3d12_frame_parent_class)->cleanup (frame);
 +}
@@ -3051,12 +3378,28 @@
 +gsk_d3d12_frame_sync (GskGpuFrame *frame)
 +{
 +  GskD3d12Frame *self = GSK_D3D12_FRAME (frame);
++  GdkD3d12Context *context;
 +  ID3D12CommandQueue *queue;
 +
-+  queue = gdk_d3d12_context_get_command_queue (GDK_D3D12_CONTEXT (gsk_gpu_frame_get_context (frame)));
++  if (self->fence == NULL)
++    return;
 +
-+  self->fence_wait++;
-+  hr_warn (ID3D12CommandQueue_Signal (queue, self->fence, self->fence_wait));
++  context = GDK_D3D12_CONTEXT (gsk_gpu_frame_get_context (frame));
++  if (context == NULL || gdk_d3d12_context_is_device_lost (context))
++    return;
++
++  queue = gdk_d3d12_context_get_command_queue (context);
++  if (queue == NULL)
++    return;
++
++  {
++    guint64 next_wait = self->fence_wait + 1;
++    HRESULT hr = ID3D12CommandQueue_Signal (queue, self->fence, next_wait);
++    if (SUCCEEDED (hr))
++      self->fence_wait = next_wait;
++    else
++      hr_warn (hr);
++  }
 +}
 +
 +static GskGpuImage *
@@ -3156,9 +3499,21 @@
 +    .current_samplers = { GSK_GPU_SAMPLER_N_SAMPLERS, GSK_GPU_SAMPLER_N_SAMPLERS },
 +  };
 +  ID3D12CommandQueue *queue;
++  HRESULT hr;
 +
 +  device = GSK_D3D12_DEVICE (gsk_gpu_frame_get_device (frame));
 +  queue = gdk_d3d12_context_get_command_queue (GDK_D3D12_CONTEXT (gsk_gpu_frame_get_context (frame)));
++  if (self->command_list == NULL || self->command_allocator == NULL || queue == NULL)
++    return;
++
++  if (!self->command_list_open)
++    {
++      if (FAILED (ID3D12GraphicsCommandList_Reset (self->command_list,
++                                                   self->command_allocator,
++                                                   NULL)))
++        return;
++      self->command_list_open = TRUE;
++    }
 +
 +  ID3D12GraphicsCommandList_SetGraphicsRootSignature (self->command_list,
 +                                                      gsk_d3d12_device_get_d3d12_root_signature (device));
@@ -3174,15 +3529,19 @@
 +
 +  if (vertex_buffer)
 +    {
-+      state.vertex_buffer_view.BufferLocation = ID3D12Resource_GetGPUVirtualAddress (
-+          gsk_d3d12_buffer_get_d3d12_resource (GSK_D3D12_BUFFER (vertex_buffer)));
++      ID3D12Resource *vb_res = gsk_d3d12_buffer_get_d3d12_resource (GSK_D3D12_BUFFER (vertex_buffer));
++      if (vb_res == NULL)
++        return;
++      state.vertex_buffer_view.BufferLocation = ID3D12Resource_GetGPUVirtualAddress (vb_res);
 +      state.vertex_buffer_view.SizeInBytes = gsk_gpu_buffer_get_size (vertex_buffer);
 +    }
 +
 +  if (globals_buffer)
 +    {
-+      state.globals_gpu_va = ID3D12Resource_GetGPUVirtualAddress (
-+          gsk_d3d12_buffer_get_d3d12_resource (GSK_D3D12_BUFFER (globals_buffer)));
++      ID3D12Resource *gb_res = gsk_d3d12_buffer_get_d3d12_resource (GSK_D3D12_BUFFER (globals_buffer));
++      if (gb_res == NULL)
++        return;
++      state.globals_gpu_va = ID3D12Resource_GetGPUVirtualAddress (gb_res);
 +    }
 +
 +  while (op)
@@ -3190,7 +3549,13 @@
 +      op = gsk_gpu_op_d3d12_command (op, frame, &state);
 +    }
 +
-+  hr_warn (ID3D12GraphicsCommandList_Close (self->command_list));
++  hr = ID3D12GraphicsCommandList_Close (self->command_list);
++  self->command_list_open = FALSE;
++  if (FAILED (hr))
++    {
++      hr_warn (hr);
++      return;
++    }
 +
 +  ID3D12CommandQueue_ExecuteCommandLists (queue, 1, (ID3D12CommandList **) &self->command_list);
 +}
@@ -3280,7 +3645,7 @@
 +G_END_DECLS
 --- a/gsk/gpu/gskd3d12image.c	1970-01-01 08:00:00.000000000 +0800
 +++ b/gsk/gpu/gskd3d12image.c	2026-12-22 23:41:58.943249849 +0800
-@@ -0,0 +1,625 @@
+@@ -0,0 +1,648 @@
 +#include "config.h"
 +
 +#include "gskd3d12imageprivate.h"
@@ -3618,6 +3983,10 @@
 +  self->resource = resource;
 +  self->dxgi_format = dxgi_format;
 +  self->swizzle = swizzle;
++  ID3D12Resource_SetName (resource,
++                          (resource_flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)
++                            ? L"GskD3d12 render_target_image"
++                            : L"GskD3d12 upload_image");
 +
 +  gsk_gpu_image_setup (GSK_GPU_IMAGE (self),
 +                       flags,
@@ -3804,6 +4173,8 @@
 +  if (self->rtv.ptr == 0)
 +    {
 +      gsk_d3d12_device_alloc_rtv (self->device, &self->rtv);
++      if (self->rtv.ptr == 0)
++        return NULL;
 +      ID3D12Device_CreateRenderTargetView (gsk_d3d12_device_get_d3d12_device (self->device),
 +                                           self->resource,
 +                                           NULL,
@@ -3862,6 +4233,23 @@
 +                                                         .MostDetailedMip = 0,
 +                                                         .MipLevels = mip_levels,
 +                                                         .PlaneSlice = plane_slice,
++                                                         .ResourceMinLODClamp = 0.0f
++                                                     }
++                                                 }),
++                                                 self->srv_cpu[i]);
++        }
++      for (; i < 3; i++)
++        {
++          ID3D12Device_CreateShaderResourceView (gsk_d3d12_device_get_d3d12_device (self->device),
++                                                 NULL,
++                                                 (&(D3D12_SHADER_RESOURCE_VIEW_DESC) {
++                                                     .Format = DXGI_FORMAT_R8G8B8A8_UNORM,
++                                                     .ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D,
++                                                     .Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
++                                                     .Texture2D = {
++                                                         .MostDetailedMip = 0,
++                                                         .MipLevels = 1,
++                                                         .PlaneSlice = 0,
 +                                                         .ResourceMinLODClamp = 0.0f
 +                                                     }
 +                                                 }),
@@ -3960,7 +4348,7 @@
 +G_END_DECLS
 --- a/gsk/gpu/gskd3d12renderer.c	1970-01-01 08:00:00.000000000 +0800
 +++ b/gsk/gpu/gskd3d12renderer.c	2026-12-22 23:40:10.595169227 +0800
-@@ -0,0 +1,198 @@
+@@ -0,0 +1,211 @@
 +#include "config.h"
 +
 +#include "gskd3d12renderer.h"
@@ -4003,10 +4391,15 @@
 +{
 +  gsize i;
 +
++  /* Wait for all in-flight GPU frames to finish and drop their op references
++   * before releasing swapchain backbuffers and calling ResizeBuffers, without
++   * destroying the GskGpuFrame objects themselves (release-buffers can fire
++   * inside begin_frame while gsk_gpu_renderer_render holds a frame pointer).
++   */
++  gsk_gpu_renderer_wait_frames (GSK_GPU_RENDERER (self));
++
 +  for (i = 0; i < GSK_D3D12_MAX_BACKBUFFERS; i++)
 +    g_clear_object (&self->backbuffers[i]);
-+
-+  gsk_gpu_renderer_clear_frames (GSK_GPU_RENDERER (self));
 +}
 +
 +static GdkDrawContext *
@@ -4066,7 +4459,13 @@
 +  GskGpuImage *result;
 +
 +  context = GDK_D3D12_CONTEXT (gsk_gpu_renderer_get_context (renderer));
++  if (gdk_d3d12_context_is_device_lost (context))
++    return NULL;
++
 +  swap_chain = gdk_d3d12_context_get_swap_chain (context);
++  if (swap_chain == NULL)
++    return NULL;
++
 +  index = IDXGISwapChain3_GetCurrentBackBufferIndex (swap_chain);
 +
 +  if (index < GSK_D3D12_MAX_BACKBUFFERS && self->backbuffers[index] != NULL)
@@ -4103,6 +4502,8 @@
 +    g_signal_handlers_disconnect_by_func (context,
 +                                          gsk_d3d12_renderer_release_buffers,
 +                                          renderer);
++
++  gsk_gpu_renderer_wait_frames (GSK_GPU_RENDERER (renderer));
 +
 +  for (i = 0; i < GSK_D3D12_MAX_BACKBUFFERS; i++)
 +    g_clear_object (&self->backbuffers[i]);
@@ -5258,7 +5659,7 @@
  
    if (cairo_region_is_empty (region))
      {
-@@ -460,11 +479,17 @@
+@@ -460,20 +479,32 @@
      }
  
    timestamp = g_get_monotonic_time ();
@@ -5276,7 +5677,13 @@
    scale = gdk_surface_get_scale (gdk_draw_context_get_surface (priv->context));
  
    gsk_gpu_frame_begin (frame, priv->context, root, region);
-@@ -473,7 +498,8 @@
+ 
+   backbuffer = GSK_GPU_RENDERER_GET_CLASS (self)->get_backbuffer (self);
++  if (backbuffer == NULL)
++    {
++      gsk_gpu_frame_end (frame, priv->context);
++      return;
++    }
  
    render_region = cairo_region_copy (gdk_draw_context_get_render_region (priv->context));
  
@@ -5286,7 +5693,7 @@
      {
        cairo_rectangle_int_t extents;
  
-@@ -482,6 +508,9 @@
+@@ -482,6 +513,9 @@
        render_region = cairo_region_create_rectangle (&extents);
      }
  
@@ -5296,7 +5703,7 @@
    gsk_gpu_frame_render (frame,
                          timestamp,
                          backbuffer,
-@@ -495,8 +524,45 @@
+@@ -495,8 +529,45 @@
                          ),
                          NULL);
  
@@ -5342,10 +5749,24 @@
    g_object_unref (backbuffer);
  
    gsk_gpu_device_queue_gc (priv->device);
-@@ -547,3 +613,19 @@
+@@ -547,3 +618,33 @@
  
    return priv->device;
  }
++
++void
++gsk_gpu_renderer_wait_frames (GskGpuRenderer *self)
++{
++  GskGpuRendererPrivate *priv = gsk_gpu_renderer_get_instance_private (self);
++  gsize i;
++
++  for (i = 0; i < G_N_ELEMENTS (priv->frames); i++)
++    {
++      if (priv->frames[i] == NULL)
++        break;
++      gsk_gpu_frame_wait (priv->frames[i]);
++    }
++}
 +
 +void
 +gsk_gpu_renderer_clear_frames (GskGpuRenderer *self)
@@ -5364,10 +5785,11 @@
 +}
 --- a/gsk/gpu/gskgpurendererprivate.h	2026-12-22 23:39:17.175486402 +0800
 +++ b/gsk/gpu/gskgpurendererprivate.h	2026-12-22 23:40:10.596328808 +0800
-@@ -43,6 +43,7 @@
+@@ -43,6 +43,8 @@
  
  GdkDrawContext *        gsk_gpu_renderer_get_context                    (GskGpuRenderer         *self);
  GskGpuDevice *          gsk_gpu_renderer_get_device                     (GskGpuRenderer         *self);
++void                    gsk_gpu_renderer_wait_frames                    (GskGpuRenderer         *self);
 +void                    gsk_gpu_renderer_clear_frames                   (GskGpuRenderer         *self);
  
  G_END_DECLS
@@ -5384,7 +5806,7 @@
  
  typedef struct _GskGpuRenderPassOp GskGpuRenderPassOp;
  
-@@ -233,6 +236,107 @@
+@@ -233,6 +236,118 @@
    return op->next;
  }
  
@@ -5415,6 +5837,8 @@
 +  gsize target_width, target_height;
 +  D3D12_RECT area_rect;
 +
++  const D3D12_CPU_DESCRIPTOR_HANDLE *rtv;
++
 +  /* nesting frame passes not allowed */
 +  g_assert (state->rtv.ptr == 0);
 +
@@ -5422,11 +5846,20 @@
 +  target_width = gsk_gpu_image_get_width (self->target);
 +  target_height = gsk_gpu_image_get_height (self->target);
 +
++  rtv = gsk_d3d12_image_get_rtv (target);
++  if (rtv == NULL)
++    {
++      op = op->next;
++      while (op->op_class->stage != GSK_GPU_STAGE_END_PASS)
++        op = op->next;
++      return op->next;
++    }
++
 +  gsk_d3d12_image_transition (target,
 +                              state->command_list,
 +                              D3D12_RESOURCE_STATE_RENDER_TARGET);
 +
-+  state->rtv = *gsk_d3d12_image_get_rtv (target);
++  state->rtv = *rtv;
 +  state->rtv_format = gsk_d3d12_image_get_dxgi_format (target);
 +  state->rtv_width = target_width;
 +  state->rtv_height = target_height;
@@ -5492,7 +5925,7 @@
  static const GskGpuOpClass GSK_GPU_RENDER_PASS_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuRenderPassOp),
    GSK_GPU_STAGE_BEGIN_PASS,
-@@ -241,7 +345,10 @@
+@@ -241,7 +356,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_render_pass_op_vk_command,
  #endif
@@ -5504,7 +5937,7 @@
  };
  
  typedef struct _GskGpuFramePassEndOp GskGpuFramePassEndOp;
-@@ -336,6 +443,27 @@
+@@ -336,6 +454,27 @@
    return op->next;
  }
  
@@ -5532,7 +5965,7 @@
  static const GskGpuOpClass GSK_GPU_RENDER_PASS_END_OP_CLASS = {
    GSK_GPU_OP_SIZE (GskGpuFramePassEndOp),
    GSK_GPU_STAGE_END_PASS,
-@@ -344,7 +472,10 @@
+@@ -344,7 +483,10 @@
  #ifdef GDK_RENDERING_VULKAN
    gsk_gpu_render_pass_end_op_vk_command,
  #endif
@@ -5852,7 +6285,7 @@
 +      footprints[0].Footprint.Depth = 1;
 +      footprints[0].Footprint.RowPitch = row_pitch;
 +      buffer_size = area->height > 0
-+        ? (UINT64) row_pitch * (UINT64) (area->height - 1) + (UINT64) area->width * 4u
++        ? (UINT64) row_pitch * (UINT64) area->height
 +        : 0;
 +    }
 +  else

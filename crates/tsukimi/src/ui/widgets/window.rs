@@ -837,7 +837,12 @@ impl Window {
         T: NavigationPageExt,
     {
         let imp = self.imp();
-        page.set_title(name);
+        let title = if name.trim().is_empty() {
+            crate::CLIENT_ID
+        } else {
+            name
+        };
+        page.set_title(title);
         if imp.mainview.find_page(tag).is_some() {
             imp.mainview.pop_to_tag(tag);
             return;
@@ -851,7 +856,12 @@ impl Window {
         source: crate::ui::widgets::hero_transition::HeroSource,
     ) {
         let imp = self.imp();
-        NavigationPageExt::set_title(page, name);
+        let title = if name.trim().is_empty() {
+            crate::CLIENT_ID
+        } else {
+            name
+        };
+        NavigationPageExt::set_title(page, title);
         if imp.mainview.find_page(tag).is_some() {
             imp.mainview.pop_to_tag(tag);
             return;
