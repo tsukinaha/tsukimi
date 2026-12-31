@@ -1,0 +1,868 @@
+diff -ruN gtk-base/gdk/win32/gdkdevice-win32.c gtk-frac/gdk/win32/gdkdevice-win32.c
+--- a/gdk/win32/gdkdevice-win32.c	2026-11-23 01:37:38.000000000 +0800
++++ b/gdk/win32/gdkdevice-win32.c	2026-12-31 14:21:03.014291120 +0800
+@@ -74,7 +74,7 @@
+ {
+   POINT point;
+   HWND hwnd, hwndc;
+-  int scale;
++  double scale;
+   GdkDisplay *display = gdk_device_get_display (device);
+ 
+   if (surface)
+diff -ruN gtk-base/gdk/win32/gdkdevice-winpointer.c gtk-frac/gdk/win32/gdkdevice-winpointer.c
+--- a/gdk/win32/gdkdevice-winpointer.c	2026-11-23 01:37:38.000000000 +0800
++++ b/gdk/win32/gdkdevice-winpointer.c	2026-12-31 14:21:03.053291166 +0800
+@@ -64,7 +64,7 @@
+   GdkDeviceWinpointer *device_winpointer;
+   POINT point;
+   HWND hwnd, hwndc;
+-  int scale;
++  double scale;
+   GdkDisplay *display = gdk_device_get_display (device);
+ 
+   device_winpointer = GDK_DEVICE_WINPOINTER (device);
+diff -ruN gtk-base/gdk/win32/gdkdevice-wintab.c gtk-frac/gdk/win32/gdkdevice-wintab.c
+--- a/gdk/win32/gdkdevice-wintab.c	2026-11-23 01:37:38.000000000 +0800
++++ b/gdk/win32/gdkdevice-wintab.c	2026-12-31 14:21:03.037291148 +0800
+@@ -72,7 +72,7 @@
+   GdkDeviceWintab *device_wintab;
+   POINT point;
+   HWND hwnd, hwndc;
+-  int scale;
++  double scale;
+   GdkDisplay *display = gdk_device_get_display (device);
+ 
+   device_wintab = GDK_DEVICE_WINTAB (device);
+diff -ruN gtk-base/gdk/win32/gdkdisplay-win32.c gtk-frac/gdk/win32/gdkdisplay-win32.c
+--- a/gdk/win32/gdkdisplay-win32.c	2026-12-31 14:15:14.467945019 +0800
++++ b/gdk/win32/gdkdisplay-win32.c	2026-12-31 14:21:02.875290958 +0800
+@@ -276,9 +276,9 @@
+           gdk_monitor_set_refresh_rate (ex_monitor, gdk_monitor_get_refresh_rate (m));
+         }
+ 
+-      if (gdk_monitor_get_scale_factor (m) != gdk_monitor_get_scale_factor (ex_monitor))
++      if (gdk_monitor_get_scale (m) != gdk_monitor_get_scale (ex_monitor))
+         {
+-          gdk_monitor_set_scale_factor (ex_monitor, gdk_monitor_get_scale_factor (m));
++          gdk_monitor_set_scale (ex_monitor, gdk_monitor_get_scale (m));
+         }
+ 
+       if (gdk_monitor_get_subpixel_layout (m) != gdk_monitor_get_subpixel_layout (ex_monitor))
+@@ -1315,7 +1315,7 @@
+   _gdk_win32_enable_hidpi (display_win32);
+   display_win32->running_on_arm64 = _gdk_win32_check_processor (GDK_WIN32_ARM64);
+ 
+-  display_win32->surface_scale = gdk_win32_display_get_monitor_scale_factor (display_win32, NULL, NULL);
++  display_win32->surface_scale = gdk_win32_display_get_monitor_scale (display_win32, NULL, NULL);
+ 
+   _gdk_win32_display_init_cursors (display_win32);
+   gdk_display_set_composited (GDK_DISPLAY (display_win32), TRUE);
+@@ -1350,13 +1350,17 @@
+   return self->monitors;
+ }
+ 
+-guint
+-gdk_win32_display_get_monitor_scale_factor (GdkWin32Display *display_win32,
+-                                            GdkSurface      *surface,
+-                                            HMONITOR         hmonitor)
++double
++gdk_win32_display_get_monitor_scale (GdkWin32Display *display_win32,
++                                     GdkSurface      *surface,
++                                     HMONITOR         hmonitor)
+ {
+   gboolean is_scale_acquired = FALSE;
+-  guint dpix, dpiy;
++  guint dpix = USER_DEFAULT_SCREEN_DPI, dpiy = USER_DEFAULT_SCREEN_DPI;
++
++  if (display_win32 != NULL &&
++      display_win32->dpi_aware_type == PROCESS_DPI_UNAWARE)
++    return 1.0;
+ 
+   if (surface != NULL && hmonitor == NULL)
+     hmonitor = MonitorFromWindow (GDK_SURFACE_HWND (surface),
+@@ -1378,9 +1382,9 @@
+       else
+         hdc = GetDC (NULL);
+ 
+-      /* in case we can't get the DC for the HWND, return 1 for the scale */
++      /* in case we can't get the DC for the HWND, return 1.0 for the scale */
+       if (hdc == NULL)
+-        return 1;
++        return 1.0;
+ 
+       dpix = GetDeviceCaps (hdc, LOGPIXELSX);
+       dpiy = GetDeviceCaps (hdc, LOGPIXELSY);
+@@ -1393,10 +1397,20 @@
+       is_scale_acquired = TRUE;
+     }
+ 
+-  if (is_scale_acquired)
+-    return dpix / USER_DEFAULT_SCREEN_DPI > 1 ? dpix / USER_DEFAULT_SCREEN_DPI : 1;
++  if (is_scale_acquired && dpix > USER_DEFAULT_SCREEN_DPI)
++    return (double) dpix / (double) USER_DEFAULT_SCREEN_DPI;
+   else
+-    return 1;
++    return 1.0;
++}
++
++guint
++gdk_win32_display_get_monitor_scale_factor (GdkWin32Display *display_win32,
++                                            GdkSurface      *surface,
++                                            HMONITOR         hmonitor)
++{
++  return (guint) ceil (gdk_win32_display_get_monitor_scale (display_win32,
++                                                            surface,
++                                                            hmonitor));
+ }
+ 
+ #ifndef EGL_PLATFORM_ANGLE_ANGLE
+diff -ruN gtk-base/gdk/win32/gdkdisplay-win32.h gtk-frac/gdk/win32/gdkdisplay-win32.h
+--- a/gdk/win32/gdkdisplay-win32.h	2026-12-31 14:15:14.468368736 +0800
++++ b/gdk/win32/gdkdisplay-win32.h	2026-12-31 14:21:02.861290942 +0800
+@@ -192,7 +192,7 @@
+ 
+   /* HiDPI Items */
+   PROCESS_DPI_AWARENESS dpi_aware_type;
+-  guint surface_scale;
++  double surface_scale;
+ 
+   GdkWin32User32DPIFuncs user32_dpi_funcs;
+ 
+@@ -229,6 +229,10 @@
+ ID3D11Device *          gdk_win32_display_get_d3d11_device              (GdkWin32Display        *self);
+ ID3D12Device *          gdk_win32_display_get_d3d12_device              (GdkWin32Display        *self);
+ 
++double                  gdk_win32_display_get_monitor_scale             (GdkWin32Display        *display_win32,
++                                                                         GdkSurface             *surface,
++                                                                         HMONITOR                hmonitor);
++
+ guint                   gdk_win32_display_get_monitor_scale_factor      (GdkWin32Display        *display_win32,
+                                                                          GdkSurface             *surface,
+                                                                          HMONITOR                hmonitor);
+diff -ruN gtk-base/gdk/win32/gdkdrag-win32.c gtk-frac/gdk/win32/gdkdrag-win32.c
+--- a/gdk/win32/gdkdrag-win32.c	2026-11-23 01:37:38.000000000 +0800
++++ b/gdk/win32/gdkdrag-win32.c	2026-12-31 14:21:02.965291063 +0800
+@@ -236,7 +236,7 @@
+    * the context every time.
+    */
+   HWND                            source_window_handle;
+-  guint                           scale;
++  double                          scale;
+ 
+   /* We get this from the OS via IDropSourceNotify and pass it to the
+    * main thread.
+@@ -811,7 +811,7 @@
+ 
+   drag = GDK_DRAG (drag_win32);
+ 
+-  drag_win32->scale = gdk_win32_display_get_monitor_scale_factor (display_win32, NULL, NULL);
++  drag_win32->scale = gdk_win32_display_get_monitor_scale (display_win32, NULL, NULL);
+   drag_win32->dnd_thread_items = display_win32->cb_dnd_items->clipdrop->dnd_thread_items;
+ 
+   return drag;
+@@ -2085,8 +2085,8 @@
+   API_CALL (PostThreadMessage, (clipdrop->dnd_thread_id,
+                                 WM_MOUSEMOVE,
+                                 key_state,
+-                                MAKELPARAM (x_root * drag_win32->scale,
+-                                            y_root * drag_win32->scale)));
++                                MAKELPARAM (gdk_win32_scale_to_device (x_root, drag_win32->scale),
++                                            gdk_win32_scale_to_device (y_root, drag_win32->scale))));
+ 
+   return TRUE;
+ }
+diff -ruN gtk-base/gdk/win32/gdkdrop-win32.c gtk-frac/gdk/win32/gdkdrop-win32.c
+--- a/gdk/win32/gdkdrop-win32.c	2026-11-23 01:37:38.000000000 +0800
++++ b/gdk/win32/gdkdrop-win32.c	2026-12-31 14:21:02.996291100 +0800
+@@ -78,7 +78,7 @@
+   /* The actions supported at GTK level. Set in gdk_win32_drop_status(). */
+   GdkDragAction    actions;
+ 
+-  guint            scale;          /* Temporarily caches the HiDPI scale */
++  double           scale;          /* Temporarily caches the HiDPI scale */
+   int              last_x;         /* Coordinates from last event, in GDK space */
+   int              last_y;
+   DWORD            last_key_state; /* Key state from last event */
+@@ -177,7 +177,7 @@
+                              "surface", surface,
+                              NULL);
+ 
+-  drop_win32->scale = gdk_win32_display_get_monitor_scale_factor (display_win32, NULL, NULL);
++  drop_win32->scale = gdk_win32_display_get_monitor_scale (display_win32, surface, NULL);
+   drop_win32->protocol = protocol;
+ 
+   return GDK_DROP (drop_win32);
+@@ -505,8 +505,8 @@
+                                               grfKeyState);
+ 
+   set_data_object (&ctx->data_object, pDataObj);
+-  pt_x = pt.x / drop_win32->scale;
+-  pt_y = pt.y / drop_win32->scale;
++  pt_x = gdk_win32_scale_from_device_round (pt.x, drop_win32->scale);
++  pt_y = gdk_win32_scale_from_device_round (pt.y, drop_win32->scale);
+ 
+   unscaled_screen_to_client (ctx->surface, pt.x, pt.y, &x, &y);
+   x /= drop_win32->scale;
+@@ -545,8 +545,8 @@
+ {
+   drop_target_context *ctx = (drop_target_context *) This;
+   GdkWin32Drop *drop_win32 = GDK_WIN32_DROP (ctx->drop);
+-  int pt_x = pt.x / drop_win32->scale;
+-  int pt_y = pt.y / drop_win32->scale;
++  int pt_x = gdk_win32_scale_from_device_round (pt.x, drop_win32->scale);
++  int pt_y = gdk_win32_scale_from_device_round (pt.y, drop_win32->scale);
+   GdkDragAction source_actions;
+   GdkDragAction dest_actions;
+ 
+diff -ruN gtk-base/gdk/win32/gdkevents-win32.c gtk-frac/gdk/win32/gdkevents-win32.c
+--- a/gdk/win32/gdkevents-win32.c	2026-12-31 14:15:14.485658986 +0800
++++ b/gdk/win32/gdkevents-win32.c	2026-12-31 14:22:12.904378677 +0800
+@@ -885,8 +885,8 @@
+                                   GDK_WIN32_DISPLAY (display)->device_manager->core_pointer,
+                                   time_,
+                                   mask,
+-                                  pt.x / impl->surface_scale,
+-                                  pt.y / impl->surface_scale,
++                                  (double) pt.x / impl->surface_scale,
++                                  (double) pt.y / impl->surface_scale,
+                                   mode,
+                                   notify_type);
+ 
+@@ -1115,8 +1115,8 @@
+ }
+ 
+ cairo_region_t *
+-_gdk_win32_hrgn_to_region (HRGN  hrgn,
+-                           guint scale)
++_gdk_win32_hrgn_to_region (HRGN   hrgn,
++                           double scale)
+ {
+   RGNDATA *rgndata;
+   RECT *rects;
+@@ -1144,11 +1144,15 @@
+   for (i = 0; i < rgndata->rdh.nCount; i++)
+     {
+       GdkRectangle r;
+-
+-      r.x = rects[i].left;
+-      r.y = rects[i].top;
+-      r.width = (rects[i].right - r.x) / scale;
+-      r.height = (rects[i].bottom - r.y) / scale;
++      int x1 = gdk_win32_scale_from_device_floor (rects[i].left, scale);
++      int y1 = gdk_win32_scale_from_device_floor (rects[i].top, scale);
++      int x2 = gdk_win32_scale_from_device_ceil (rects[i].right, scale);
++      int y2 = gdk_win32_scale_from_device_ceil (rects[i].bottom, scale);
++
++      r.x = x1;
++      r.y = y1;
++      r.width = MAX (0, x2 - x1);
++      r.height = MAX (0, y2 - y1);
+ 
+       cairo_region_union_rectangle (result, &r);
+     }
+@@ -1296,8 +1300,8 @@
+   /* If the point lies inside the input region, return HTCLIENT,
+    * otherwise return HTTRANSPARENT. */
+   if (cairo_region_contains_point (surface->input_region,
+-                                   client_pt.x / impl->surface_scale,
+-                                   client_pt.y / impl->surface_scale))
++                                   gdk_win32_scale_from_device_floor (client_pt.x, impl->surface_scale),
++                                   gdk_win32_scale_from_device_floor (client_pt.y, impl->surface_scale)))
+     *ret_valp = HTCLIENT;
+   else
+     *ret_valp = HTTRANSPARENT;
+@@ -1313,26 +1317,36 @@
+   GdkWin32Surface *impl = GDK_WIN32_SURFACE (surface);
+   GdkDisplay *display = gdk_surface_get_display (surface);
+   RECT *rect = (RECT *)msg->lParam;
+-  guint old_scale = impl->surface_scale;
++  double old_scale = impl->surface_scale;
+ 
+   /* MSDN for WM_DPICHANGED: dpi_x == dpi_y here, so LOWORD (msg->wParam) == HIWORD (msg->wParam) */
+   guint dpi = LOWORD (msg->wParam);
+-
+-  impl->surface_scale = dpi / USER_DEFAULT_SCREEN_DPI;
++  double new_scale = dpi > USER_DEFAULT_SCREEN_DPI
++                     ? (double) dpi / (double) USER_DEFAULT_SCREEN_DPI
++                     : 1.0;
+ 
+   /* Don't bother if scales did not change in the end */
+-  if (old_scale == impl->surface_scale)
++  if (fabs (old_scale - new_scale) < 1e-6)
+     return;
+ 
++  impl->surface_scale = new_scale;
++
+   if (!IsIconic (msg->hwnd) &&
+       !GDK_SURFACE_DESTROYED (surface))
+     {
+       GdkMonitor *monitor;
+ 
+       monitor = gdk_display_get_monitor_at_surface (display, surface);
+-      gdk_monitor_set_scale_factor (monitor, impl->surface_scale);
++      if (monitor != NULL)
++        gdk_monitor_set_scale (monitor, impl->surface_scale);
+     }
+ 
++  gdk_surface_invalidate_rect (surface, NULL);
++  g_object_notify (G_OBJECT (surface), "scale");
++  if ((int) ceil (old_scale) != (int) ceil (new_scale))
++    g_object_notify (G_OBJECT (surface), "scale-factor");
++  _gdk_surface_update_size (surface);
++
+   _gdk_win32_adjust_client_rect (surface, rect);
+ 
+   if (impl->drag_move_resize_context.op != GDK_WIN32_DRAGOP_NONE)
+@@ -1470,8 +1484,8 @@
+   if (impl->hint_flags & GDK_HINT_MIN_SIZE)
+     {
+       rect.left = rect.top = 0;
+-      rect.right = impl->hints.min_width * impl->surface_scale;
+-      rect.bottom = impl->hints.min_height * impl->surface_scale;
++      rect.right = gdk_win32_scale_to_device (impl->hints.min_width, impl->surface_scale);
++      rect.bottom = gdk_win32_scale_to_device (impl->hints.min_height, impl->surface_scale);
+ 
+       _gdk_win32_adjust_client_rect (surface, &rect);
+ 
+@@ -1484,8 +1498,8 @@
+       int maxw, maxh;
+ 
+       rect.left = rect.top = 0;
+-      rect.right = impl->hints.max_width * impl->surface_scale;
+-      rect.bottom = impl->hints.max_height * impl->surface_scale;
++      rect.right = gdk_win32_scale_to_device (impl->hints.max_width, impl->surface_scale);
++      rect.bottom = gdk_win32_scale_to_device (impl->hints.max_height, impl->surface_scale);
+ 
+       _gdk_win32_adjust_client_rect (surface, &rect);
+ 
+@@ -1555,8 +1569,8 @@
+           mmi->ptMaxSize.y = nearest_info.rcWork.bottom - nearest_info.rcWork.top;
+         }
+ 
+-      mmi->ptMaxTrackSize.x = GetSystemMetrics (SM_CXVIRTUALSCREEN) + (impl->shadow.left + impl->shadow.right) * impl->surface_scale;
+-      mmi->ptMaxTrackSize.y = GetSystemMetrics (SM_CYVIRTUALSCREEN) + (impl->shadow.left + impl->shadow.right) * impl->surface_scale;
++      mmi->ptMaxTrackSize.x = GetSystemMetrics (SM_CXVIRTUALSCREEN) + gdk_win32_scale_to_device (impl->shadow.left + impl->shadow.right, impl->surface_scale);
++      mmi->ptMaxTrackSize.y = GetSystemMetrics (SM_CYVIRTUALSCREEN) + gdk_win32_scale_to_device (impl->shadow.top + impl->shadow.bottom, impl->surface_scale);
+     }
+ 
+   return TRUE;
+diff -ruN gtk-base/gdk/win32/gdkinput-dmanipulation.c gtk-frac/gdk/win32/gdkinput-dmanipulation.c
+--- a/gdk/win32/gdkinput-dmanipulation.c	2026-11-23 01:37:38.000000000 +0800
++++ b/gdk/win32/gdkinput-dmanipulation.c	2026-12-31 14:21:03.069291185 +0800
+@@ -160,7 +160,7 @@
+         GdkWin32Surface *surface_win32;
+         GdkModifierType state;
+         uint32_t time;
+-        int scale;
++        double scale;
+         float pan_x;
+         float pan_y;
+         GdkEvent *event;
+diff -ruN gtk-base/gdk/win32/gdkmonitor-win32.c gtk-frac/gdk/win32/gdkmonitor-win32.c
+--- a/gdk/win32/gdkmonitor-win32.c	2026-11-23 01:37:38.000000000 +0800
++++ b/gdk/win32/gdkmonitor-win32.c	2026-12-31 14:21:02.900290987 +0800
+@@ -564,7 +564,7 @@
+           GdkRectangle rect;
+           HMONITOR scale_hmonitor;
+           POINT pt;
+-          int scale;
++          double scale;
+ 
+           memset (&dd_monitor, 0, sizeof (dd_monitor));
+           dd_monitor.cb = sizeof (dd_monitor);
+@@ -663,26 +663,23 @@
+           /* This is temporary, scale will be applied below */
+           w32mon->work_rect = rect;
+ 
+-          /* First acquire the scale using the current screen */
+-          scale = gdk_win32_display_get_monitor_scale_factor (data->display, NULL, NULL);
+-
+           /* acquire the scale using the monitor which the window is nearest */
+           pt.x = w32mon->work_rect.x + w32mon->work_rect.width / 2;
+           pt.y = w32mon->work_rect.y + w32mon->work_rect.height / 2;
+           scale_hmonitor = MonitorFromPoint (pt, MONITOR_DEFAULTTONEAREST);
+-          scale = gdk_win32_display_get_monitor_scale_factor (data->display, NULL, scale_hmonitor);
++          scale = gdk_win32_display_get_monitor_scale (data->display, NULL, scale_hmonitor);
+ 
+-          gdk_monitor_set_scale_factor (mon, scale);
++          gdk_monitor_set_scale (mon, scale);
+           /* Now apply the scale to the work rectangle */
+-          w32mon->work_rect.x /= scale;
+-          w32mon->work_rect.y /= scale;
+-          w32mon->work_rect.width /= scale;
+-          w32mon->work_rect.height /= scale;
+-
+-          rect.x = monitor_info.rcMonitor.left / scale;
+-          rect.y = monitor_info.rcMonitor.top / scale;
+-          rect.width = (monitor_info.rcMonitor.right - monitor_info.rcMonitor.left) / scale;
+-          rect.height = (monitor_info.rcMonitor.bottom - monitor_info.rcMonitor.top) / scale;
++          w32mon->work_rect.x = gdk_win32_scale_from_device_round (w32mon->work_rect.x, scale);
++          w32mon->work_rect.y = gdk_win32_scale_from_device_round (w32mon->work_rect.y, scale);
++          w32mon->work_rect.width = gdk_win32_scale_from_device_round (w32mon->work_rect.width, scale);
++          w32mon->work_rect.height = gdk_win32_scale_from_device_round (w32mon->work_rect.height, scale);
++
++          rect.x = gdk_win32_scale_from_device_round (monitor_info.rcMonitor.left, scale);
++          rect.y = gdk_win32_scale_from_device_round (monitor_info.rcMonitor.top, scale);
++          rect.width = gdk_win32_scale_from_device_round (monitor_info.rcMonitor.right - monitor_info.rcMonitor.left, scale);
++          rect.height = gdk_win32_scale_from_device_round (monitor_info.rcMonitor.bottom - monitor_info.rcMonitor.top, scale);
+           gdk_monitor_set_geometry (mon, &rect);
+ 
+           if (monitor_info.dwFlags & MONITORINFOF_PRIMARY && i != 0)
+diff -ruN gtk-base/gdk/win32/gdkprivate-win32.h gtk-frac/gdk/win32/gdkprivate-win32.h
+--- a/gdk/win32/gdkprivate-win32.h	2026-12-31 14:15:14.475005494 +0800
++++ b/gdk/win32/gdkprivate-win32.h	2026-12-31 14:22:12.856378613 +0800
+@@ -19,6 +19,9 @@
+ 
+ #include "config.h"
+ 
++#include <math.h>
++#include <stdlib.h>
++
+ #include <gdk/gdkcursorprivate.h>
+ #include <gdk/gdkdebugprivate.h>
+ #include <gdk/win32/gdksurface-win32.h>
+@@ -87,8 +90,36 @@
+ gpointer      gdk_win32_display_handle_table_lookup_ (GdkDisplay *display,
+                                                       HWND        handle);
+ 
+-cairo_region_t *_gdk_win32_hrgn_to_region    (HRGN  hrgn,
+-                                              guint scale);
++cairo_region_t *_gdk_win32_hrgn_to_region    (HRGN   hrgn,
++                                              double scale);
++
++static inline int
++gdk_win32_scale_to_device (int    value,
++                           double scale)
++{
++  return (int) llround ((double) value * scale);
++}
++
++static inline int
++gdk_win32_scale_from_device_round (int    value,
++                                   double scale)
++{
++  return (int) llround ((double) value / scale);
++}
++
++static inline int
++gdk_win32_scale_from_device_ceil (int    value,
++                                  double scale)
++{
++  return (int) ceil ((double) value / scale);
++}
++
++static inline int
++gdk_win32_scale_from_device_floor (int    value,
++                                   double scale)
++{
++  return (int) floor ((double) value / scale);
++}
+ 
+ void    _gdk_win32_adjust_client_rect   (GdkSurface *surface,
+                                          RECT      *RECT);
+diff -ruN gtk-base/gdk/win32/gdksurface-win32.c gtk-frac/gdk/win32/gdksurface-win32.c
+--- a/gdk/win32/gdksurface-win32.c	2026-12-31 14:15:14.486082181 +0800
++++ b/gdk/win32/gdksurface-win32.c	2026-12-31 14:23:03.389448559 +0800
+@@ -94,7 +94,7 @@
+   impl->transient_children = NULL;
+   impl->num_transients = 0;
+   impl->changing_state = FALSE;
+-  impl->surface_scale = 1;
++  impl->surface_scale = 1.0;
+   impl->inhibit_logout = 0;
+   impl->cb_session_query_end = NULL;
+   impl->cb_session_end = NULL;
+@@ -476,7 +476,7 @@
+   int pos;
+   int size;
+ 
+-  impl->surface_scale = gdk_win32_display_get_monitor_scale_factor (display_win32, NULL, NULL);
++  impl->surface_scale = gdk_win32_display_get_monitor_scale (display_win32, NULL, NULL);
+ 
+   dwStyle = 0;
+   dwExStyle = 0;
+@@ -501,6 +501,7 @@
+       GdkSurface *parent = gdk_popup_get_parent (GDK_POPUP (impl));
+       dwStyle |= WS_POPUP;
+       owner = GDK_SURFACE_HWND (parent);
++      impl->surface_scale = GDK_WIN32_SURFACE (parent)->surface_scale;
+       frame_clock = g_object_ref (gdk_surface_get_frame_clock (parent));
+     }
+   else
+@@ -537,6 +538,9 @@
+       g_error ("Fatal error: CreateWindowExW failed.");
+     }
+ 
++  if (G_OBJECT_TYPE (impl) != GDK_TYPE_WIN32_POPUP)
++    impl->surface_scale = gdk_win32_display_get_monitor_scale (display_win32, surface, NULL);
++
+   GetWindowRect (impl->handle, &rect);
+   impl->initial_x = rect.left;
+   impl->initial_y = rect.top;
+@@ -696,8 +700,8 @@
+   GdkWin32Surface *impl = GDK_WIN32_SURFACE (surface);
+ 
+   rect->left = rect->top = 0;
+-  rect->right = width * impl->surface_scale;
+-  rect->bottom = height * impl->surface_scale;
++  rect->right = gdk_win32_scale_to_device (width, impl->surface_scale);
++  rect->bottom = gdk_win32_scale_to_device (height, impl->surface_scale);
+ 
+   _gdk_win32_adjust_client_rect (surface, rect);
+ }
+@@ -791,10 +795,10 @@
+ 	{
+ 	  GdkSurface *owner = impl->transient_owner;
+ 	  /* Center on transient parent */
+-          center_on_rect.left = owner->x * impl->surface_scale;
+-          center_on_rect.top = owner->y * impl->surface_scale;
+-	  center_on_rect.right = center_on_rect.left + owner->width * impl->surface_scale;
+-	  center_on_rect.bottom = center_on_rect.top + owner->height * impl->surface_scale;
++          center_on_rect.left = gdk_win32_scale_to_device (owner->x, impl->surface_scale);
++          center_on_rect.top = gdk_win32_scale_to_device (owner->y, impl->surface_scale);
++	  center_on_rect.right = center_on_rect.left + gdk_win32_scale_to_device (owner->width, impl->surface_scale);
++	  center_on_rect.bottom = center_on_rect.top + gdk_win32_scale_to_device (owner->height, impl->surface_scale);
+ 
+ 	  _gdk_win32_adjust_client_rect (GDK_SURFACE (owner), &center_on_rect);
+ 	  center = TRUE;
+@@ -968,13 +972,13 @@
+   GDK_NOTE (MISC, g_print ("... SetWindowPos(%p,NULL,%d,%d,0,0,"
+                            "NOACTIVATE|NOSIZE|NOZORDER)\n",
+                            GDK_SURFACE_HWND (surface),
+-                           x * impl->surface_scale,
+-                           y * impl->surface_scale));
++                           gdk_win32_scale_to_device (x, impl->surface_scale),
++                           gdk_win32_scale_to_device (y, impl->surface_scale)));
+ 
+   API_CALL (SetWindowPos, (GDK_SURFACE_HWND (surface),
+                            SWP_NOZORDER_SPECIFIED,
+-                           x * impl->surface_scale,
+-                           y * impl->surface_scale,
++                           gdk_win32_scale_to_device (x, impl->surface_scale),
++                           gdk_win32_scale_to_device (y, impl->surface_scale),
+                            0, 0,
+                            SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER));
+ }
+@@ -1055,15 +1059,15 @@
+   GDK_NOTE (MISC, g_print ("... SetWindowPos(%p,NULL,%d,%d,%ld,%ld,"
+                            "NOACTIVATE|NOZORDER)\n",
+                            GDK_SURFACE_HWND (surface),
+-                           x * impl->surface_scale,
+-                           y * impl->surface_scale,
++                           gdk_win32_scale_to_device (x, impl->surface_scale),
++                           gdk_win32_scale_to_device (y, impl->surface_scale),
+                            outer_rect.right - outer_rect.left,
+                            outer_rect.bottom - outer_rect.top));
+ 
+   API_CALL (SetWindowPos, (GDK_SURFACE_HWND (surface),
+                            SWP_NOZORDER_SPECIFIED,
+-                           x * impl->surface_scale,
+-                           y * impl->surface_scale,
++                           gdk_win32_scale_to_device (x, impl->surface_scale),
++                           gdk_win32_scale_to_device (y, impl->surface_scale),
+                            outer_rect.right - outer_rect.left,
+                            outer_rect.bottom - outer_rect.top,
+                            SWP_NOACTIVATE | SWP_NOZORDER));
+@@ -1176,6 +1180,9 @@
+   x += final_rect.x;
+   y += final_rect.y;
+ 
++  if (surface->parent != NULL)
++    GDK_WIN32_SURFACE (surface)->surface_scale = gdk_surface_get_scale (surface->parent);
++
+   if (final_rect.width != surface->width ||
+       final_rect.height != surface->height)
+     {
+@@ -1585,18 +1592,18 @@
+       rect.bottom = pt.y;
+ 
+       if (x)
+-        *x = rect.left / impl->surface_scale;
++        *x = gdk_win32_scale_from_device_round (rect.left, impl->surface_scale);
+       if (y)
+-        *y = rect.top / impl->surface_scale;
++        *y = gdk_win32_scale_from_device_round (rect.top, impl->surface_scale);
+       if (width)
+-        *width = (rect.right - rect.left) / impl->surface_scale;
++        *width = gdk_win32_scale_from_device_round (rect.right - rect.left, impl->surface_scale);
+       if (height)
+-        *height = (rect.bottom - rect.top) / impl->surface_scale;
++        *height = gdk_win32_scale_from_device_round (rect.bottom - rect.top, impl->surface_scale);
+ 
+-      GDK_DEBUG (MISC, "gdk_win32_surface_get_geometry: %p: %ldx%ld@%+ld%+ld\n",
++      GDK_DEBUG (MISC, "gdk_win32_surface_get_geometry: %p: %dx%d@%+ld%+ld\n",
+                  GDK_SURFACE_HWND (surface),
+-                 (rect.right - rect.left) / impl->surface_scale,
+-                 (rect.bottom - rect.top) / impl->surface_scale,
++                 gdk_win32_scale_from_device_round (rect.right - rect.left, impl->surface_scale),
++                 gdk_win32_scale_from_device_round (rect.bottom - rect.top, impl->surface_scale),
+                  rect.left, rect.top);
+     }
+ }
+@@ -1613,23 +1620,23 @@
+   POINT pt;
+   GdkWin32Surface *impl = GDK_WIN32_SURFACE (surface);
+ 
+-  pt.x = x * impl->surface_scale;
+-  pt.y = y * impl->surface_scale;
++  pt.x = gdk_win32_scale_to_device (x, impl->surface_scale);
++  pt.y = gdk_win32_scale_to_device (y, impl->surface_scale);
+   ClientToScreen (GDK_SURFACE_HWND (surface), &pt);
+   tx = pt.x;
+   ty = pt.y;
+ 
+   if (root_x)
+-    *root_x = tx / impl->surface_scale;
++    *root_x = gdk_win32_scale_from_device_round (tx, impl->surface_scale);
+   if (root_y)
+-    *root_y = ty / impl->surface_scale;
++    *root_y = gdk_win32_scale_from_device_round (ty, impl->surface_scale);
+ 
+   GDK_NOTE (MISC, g_print ("gdk_win32_surface_get_root_coords: %p: %+d%+d %+d%+d\n",
+ 			   GDK_SURFACE_HWND (surface),
+-			   x * impl->surface_scale,
+-			   y * impl->surface_scale,
+-			   tx / impl->surface_scale,
+-			   ty / impl->surface_scale));
++			   gdk_win32_scale_to_device (x, impl->surface_scale),
++			   gdk_win32_scale_to_device (y, impl->surface_scale),
++			   gdk_win32_scale_from_device_round (tx, impl->surface_scale),
++			   gdk_win32_scale_from_device_round (ty, impl->surface_scale)));
+ }
+ 
+ static gboolean
+@@ -2037,34 +2044,34 @@
+           unmax_width = placement.rcNormalPosition.right - placement.rcNormalPosition.left;
+           unmax_height = placement.rcNormalPosition.bottom - placement.rcNormalPosition.top;
+ 
+-          shadow_unmax_width = unmax_width - (impl->shadow.left + impl->shadow.right) * impl->surface_scale;
+-          shadow_unmax_height = unmax_height - (impl->shadow.top + impl->shadow.bottom) * impl->surface_scale;
++          shadow_unmax_width = unmax_width - gdk_win32_scale_to_device (impl->shadow.left + impl->shadow.right, impl->surface_scale);
++          shadow_unmax_height = unmax_height - gdk_win32_scale_to_device (impl->shadow.top + impl->shadow.bottom, impl->surface_scale);
+ 
+-          if (offsetx * impl->surface_scale < (shadow_unmax_width / 2) &&
+-              offsety * impl->surface_scale < (shadow_unmax_height / 2))
++          if (gdk_win32_scale_to_device (offsetx, impl->surface_scale) < (shadow_unmax_width / 2) &&
++              gdk_win32_scale_to_device (offsety, impl->surface_scale) < (shadow_unmax_height / 2))
+             {
+-              placement.rcNormalPosition.top = (root_y - offsety + impl->shadow.top) * impl->surface_scale;
++              placement.rcNormalPosition.top = gdk_win32_scale_to_device (root_y - offsety + impl->shadow.top, impl->surface_scale);
+               placement.rcNormalPosition.bottom = placement.rcNormalPosition.top + unmax_height;
+ 
+               if (left_half)
+                 {
+-                  placement.rcNormalPosition.left = (root_x - offsetx + impl->shadow.left) * impl->surface_scale;
++                  placement.rcNormalPosition.left = gdk_win32_scale_to_device (root_x - offsetx + impl->shadow.left, impl->surface_scale);
+                   placement.rcNormalPosition.right = placement.rcNormalPosition.left + unmax_width;
+                 }
+               else
+                 {
+-                  placement.rcNormalPosition.right = (root_x + offsetx + impl->shadow.right) * impl->surface_scale;
++                  placement.rcNormalPosition.right = gdk_win32_scale_to_device (root_x + offsetx + impl->shadow.right, impl->surface_scale);
+                   placement.rcNormalPosition.left = placement.rcNormalPosition.right - unmax_width;
+                 }
+             }
+           else
+             {
+-              placement.rcNormalPosition.left = root_x * impl->surface_scale - unmax_width / 2;
++              placement.rcNormalPosition.left = gdk_win32_scale_to_device (root_x, impl->surface_scale) - unmax_width / 2;
+ 
+-              if (offsety * impl->surface_scale < shadow_unmax_height / 2)
+-                placement.rcNormalPosition.top = (root_y - offsety + impl->shadow.top) * impl->surface_scale;
++              if (gdk_win32_scale_to_device (offsety, impl->surface_scale) < shadow_unmax_height / 2)
++                placement.rcNormalPosition.top = gdk_win32_scale_to_device (root_y - offsety + impl->shadow.top, impl->surface_scale);
+               else
+-                placement.rcNormalPosition.top = root_y * impl->surface_scale - unmax_height / 2;
++                placement.rcNormalPosition.top = gdk_win32_scale_to_device (root_y, impl->surface_scale) - unmax_height / 2;
+ 
+               placement.rcNormalPosition.right = placement.rcNormalPosition.left + unmax_width;
+               placement.rcNormalPosition.bottom = placement.rcNormalPosition.top + unmax_height;
+@@ -2197,8 +2204,8 @@
+   if (!gdk_win32_get_surface_hwnd_rect (surface, &rect))
+     return;
+ 
+-  x /= impl->surface_scale;
+-  y /= impl->surface_scale;
++  x = gdk_win32_scale_from_device_round (x, impl->surface_scale);
++  y = gdk_win32_scale_from_device_round (y, impl->surface_scale);
+ 
+   if (context->current_root_x == x &&
+       context->current_root_y == y)
+@@ -2208,8 +2215,8 @@
+   context->current_root_y = y;
+ 
+   new_rect = context->start_rect;
+-  diffx = (x - context->start_root_x) * impl->surface_scale;
+-  diffy = (y - context->start_root_y) * impl->surface_scale;
++  diffx = gdk_win32_scale_to_device (x - context->start_root_x, impl->surface_scale);
++  diffy = gdk_win32_scale_to_device (y - context->start_root_y, impl->surface_scale);
+ 
+   switch (context->op)
+     {
+@@ -2361,11 +2368,11 @@
+ 
+       if (GDK_IS_TOPLEVEL (surface))
+         {
+-          int scale = impl->surface_scale;
++          double scale = impl->surface_scale;
+ 
+           impl->next_layout.configured_rect = new_rect;
+-          impl->next_layout.configured_width = (new_rect.right - new_rect.left + scale - 1) / scale;
+-          impl->next_layout.configured_height = (new_rect.bottom - new_rect.top + scale - 1) / scale;
++          impl->next_layout.configured_width = MAX (1, gdk_win32_scale_from_device_round (new_rect.right - new_rect.left, scale));
++          impl->next_layout.configured_height = MAX (1, gdk_win32_scale_from_device_round (new_rect.bottom - new_rect.top, scale));
+         }
+       gdk_win32_get_window_size_and_position_from_client_rect (surface,
+                                                               &new_rect,
+@@ -2737,7 +2744,8 @@
+   SendMessage (GDK_SURFACE_HWND (surface),
+                WM_SYSMENU,
+                0,
+-               MAKELPARAM (x * impl->surface_scale, y * impl->surface_scale));
++               MAKELPARAM (gdk_win32_scale_to_device (x, impl->surface_scale),
++                           gdk_win32_scale_to_device (y, impl->surface_scale)));
+ 
+   return TRUE;
+ }
+@@ -2886,20 +2894,65 @@
+ 
+   if (win32_display->dpi_aware_type != PROCESS_DPI_UNAWARE)
+     {
+-      impl->surface_scale = gdk_win32_display_get_monitor_scale_factor (win32_display,
+-                                                                        surface,
+-                                                                        NULL);
++      GdkSurface *query_surface = surface;
++
++      if (GDK_IS_POPUP (surface) &&
++          !GDK_SURFACE_IS_MAPPED (surface) &&
++          surface->parent != NULL)
++        query_surface = surface->parent;
++
++      if (!GDK_SURFACE_DESTROYED (query_surface) &&
++          GDK_SURFACE_HWND (query_surface) != NULL)
++        impl->surface_scale = gdk_win32_display_get_monitor_scale (win32_display,
++                                                                   query_surface,
++                                                                   NULL);
+ 
+       return impl->surface_scale;
+     }
+   else
+     {
+       /* Application is not DPI aware, don't bother */
+-      return 1;
++      return 1.0;
+     }
+ }
+ 
+ static void
++gdk_win32_surface_get_buffer_size (GdkSurface     *surface,
++                                   GdkDrawContext *context,
++                                   guint          *out_width,
++                                   guint          *out_height)
++{
++  double scale = gdk_surface_get_scale (surface);
++  guint expected_w = (guint) MAX (1, gdk_win32_scale_to_device (surface->width, scale));
++  guint expected_h = (guint) MAX (1, gdk_win32_scale_to_device (surface->height, scale));
++
++  if (!GDK_SURFACE_DESTROYED (surface) && GDK_SURFACE_HWND (surface) != NULL)
++    {
++      RECT rect;
++
++      if (!IsIconic (GDK_SURFACE_HWND (surface)) &&
++          GetClientRect (GDK_SURFACE_HWND (surface), &rect))
++        {
++          int rw = rect.right - rect.left;
++          int rh = rect.bottom - rect.top;
++          int tol = (int) ceil (scale) + 1;
++
++          if (rw > 0 && rh > 0 &&
++              abs (rw - (int) expected_w) <= tol &&
++              abs (rh - (int) expected_h) <= tol)
++            {
++              *out_width = (guint) rw;
++              *out_height = (guint) rh;
++              return;
++            }
++        }
++    }
++
++  *out_width = expected_w;
++  *out_height = expected_h;
++}
++
++static void
+ gdk_win32_surface_set_input_region (GdkSurface     *surface,
+                                     cairo_region_t *input_region)
+ {
+@@ -3006,7 +3059,7 @@
+ _gdk_win32_surface_request_layout (GdkSurface *surface)
+ {
+   GdkWin32Surface *impl = GDK_WIN32_SURFACE (surface);
+-  int scale = impl->surface_scale;
++  double scale = impl->surface_scale;
+   RECT rect;
+ 
+   gdk_win32_get_surface_hwnd_rect (surface, &rect);
+@@ -3015,13 +3068,13 @@
+   if (rect.right == rect.left || rect.bottom == rect.top)
+     return;
+ 
+-  impl->next_layout.configured_width = (rect.right - rect.left + scale - 1) / scale;
+-  impl->next_layout.configured_height = (rect.bottom - rect.top + scale - 1) / scale;
++  impl->next_layout.configured_width = MAX (1, gdk_win32_scale_from_device_round (rect.right - rect.left, scale));
++  impl->next_layout.configured_height = MAX (1, gdk_win32_scale_from_device_round (rect.bottom - rect.top, scale));
+ 
+   if (GDK_IS_TOPLEVEL (surface))
+     {
+-      surface->x = rect.left / scale;
+-      surface->y = rect.top / scale;
++      surface->x = gdk_win32_scale_from_device_round (rect.left, scale);
++      surface->y = gdk_win32_scale_from_device_round (rect.top, scale);
+     }
+   else if (GDK_IS_POPUP (surface))
+     {
+@@ -3070,6 +3123,7 @@
+   impl_class->destroy_notify = gdk_win32_surface_destroy_notify;
+   impl_class->drag_begin = _gdk_win32_surface_drag_begin;
+   impl_class->get_scale = _gdk_win32_surface_get_scale;
++  impl_class->get_buffer_size = gdk_win32_surface_get_buffer_size;
+   impl_class->request_layout = _gdk_win32_surface_request_layout;
+   impl_class->compute_size = gdk_win32_surface_compute_size;
+ }
+diff -ruN gtk-base/gdk/win32/gdksurface-win32.h gtk-frac/gdk/win32/gdksurface-win32.h
+--- a/gdk/win32/gdksurface-win32.h	2026-12-31 14:15:14.486637485 +0800
++++ b/gdk/win32/gdksurface-win32.h	2026-12-31 14:21:02.916291006 +0800
+@@ -203,7 +203,7 @@
+   LONG_PTR temp_styles;
+ 
+   /* scale of surface on HiDPI */
+-  int surface_scale;
++  double surface_scale;
+ 
+   GdkToplevelLayout *toplevel_layout;
+   struct {
+diff -ruN gtk-base/gdk/win32/gdkwin32dnd-private.h gtk-frac/gdk/win32/gdkwin32dnd-private.h
+--- a/gdk/win32/gdkwin32dnd-private.h	2026-11-23 01:37:38.000000000 +0800
++++ b/gdk/win32/gdkwin32dnd-private.h	2026-12-31 14:21:02.948291043 +0800
+@@ -74,7 +74,7 @@
+ 
+   GdkWin32DragUtilityData util_data;
+ 
+-  guint scale;             /* Temporarily caches the HiDPI scale */
++  double scale;            /* Temporarily caches the HiDPI scale */
+   int   hot_x;             /* Hotspot offset from the top-left of the drag-window, scaled (can be added to GDK space coordinates) */
+   int   hot_y;
+   int   start_x;           /* Coordinates of the drag start, in GDK space */
+diff -ruN gtk-base/gdk/win32/gdkwin32misc.c gtk-frac/gdk/win32/gdkwin32misc.c
+--- a/gdk/win32/gdkwin32misc.c	2026-11-23 01:37:38.000000000 +0800
++++ b/gdk/win32/gdkwin32misc.c	2026-12-31 14:21:02.931291023 +0800
+@@ -470,7 +470,7 @@
+ 
+               if (dpi >= 96)
+                 {
+-                  int xft_dpi = 1024 * dpi / display_win32->surface_scale;
++                  int xft_dpi = (int) llround (1024.0 * dpi / display_win32->surface_scale);
+                   GDK_NOTE(MISC, g_print ("gdk_screen_get_setting(\"%s\") : %d\n", name, xft_dpi));
+                   g_value_set_int (value, xft_dpi);
+                   return TRUE;

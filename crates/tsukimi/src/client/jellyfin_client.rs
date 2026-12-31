@@ -1,6 +1,9 @@
 use std::{
     cmp::Reverse,
-    collections::HashMap,
+    collections::{
+        HashMap,
+        HashSet,
+    },
     future,
     hash::Hasher,
     path::PathBuf,
@@ -522,16 +525,29 @@ impl JellyfinClient {
     pub async fn get_episodes_all(&self, id: &str, season_id: &str) -> Result<List> {
         let s = self.session();
         let path = format!("Shows/{id}/Episodes");
-        let params = [
-            (
-                "Fields",
-                "Overview,PrimaryImageAspectRatio,PremiereDate,ProductionYear,SyncStatus",
-            ),
-            ("ImageTypeLimit", "1"),
-            ("SeasonId", season_id),
-            ("UserId", &s.account.user_id),
-        ];
-        self.request(&path, &params).await
+        let limit_str = EPISODES_PAGE_LIMIT.to_string();
+
+        fetch_all_pages(EPISODES_PAGE_LIMIT, |start_index, _| {
+            let start_str = start_index.to_string();
+            let path = &path;
+            let limit_str = &limit_str;
+            let user_id = &s.account.user_id;
+            async move {
+                let params = [
+                    (
+                        "Fields",
+                        "Overview,PrimaryImageAspectRatio,PremiereDate,ProductionYear,SyncStatus",
+                    ),
+                    ("Limit", limit_str.as_str()),
+                    ("StartIndex", start_str.as_str()),
+                    ("ImageTypeLimit", "1"),
+                    ("SeasonId", season_id),
+                    ("UserId", user_id.as_str()),
+                ];
+                self.request(path, &params).await
+            }
+        })
+        .await
     }
 
     pub async fn get_item_info(&self, id: &str) -> Result<SimpleListItem> {
@@ -1754,4 +1770,47 @@ impl JellyfinClient {
         ];
         self.request(type_, &params).await
     }
+}
+
+const EPISODES_PAGE_LIMIT: usize = 1000;
+
+async fn fetch_all_pages<F, Fut>(page_limit: usize, mut fetch_page: F) -> Result<List>
+where
+    F: FnMut(usize, usize) -> Fut,
+    Fut: std::future::Future<Output = Result<List>>,
+{
+    let mut items = Vec::new();
+    let mut seen_ids = HashSet::new();
+    let mut total_record_count = 0u32;
+    let mut start_index = 0usize;
+
+    loop {
+        let page = fetch_page(start_index, page_limit).await?;
+        let received = page.items.len();
+        total_record_count = total_record_count.max(page.total_record_count);
+
+        let mut added = 0usize;
+        for item in page.items {
+            if seen_ids.insert(item.id.clone()) {
+                items.push(item);
+                added += 1;
+            }
+        }
+
+        if received == 0 || added == 0 {
+            break;
+        }
+
+        start_index = start_index.saturating_add(received);
+
+        let more_by_total = (total_record_count as usize) > items.len();
+        if received < page_limit && !more_by_total {
+            break;
+        }
+    }
+
+    Ok(List {
+        total_record_count: total_record_count.max(items.len() as u32),
+        items,
+    })
 }

@@ -29,6 +29,9 @@ use crate::{
 };
 
 const WINDOWS_LOCALEDIR: &str = "share\\locale";
+const BUNDLED_UI_FONT_FILE: &str = "LXGWWenKaiScreen.ttf";
+const BUNDLED_MONO_FONT_FILE: &str = "LXGWWenKaiMonoScreen.ttf";
+const BUNDLED_UI_FONT_FAMILY: &str = "LXGW WenKai Screen";
 
 pub fn parse_args() -> crate::Args {
     crate::Args::parse()
@@ -37,6 +40,11 @@ pub fn parse_args() -> crate::Args {
 #[link(name = "winmm")]
 unsafe extern "system" {
     fn timeBeginPeriod(uPeriod: u32) -> u32;
+}
+
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    fn AddFontResourceExW(name: *const u16, fl: u32, res: *const std::ffi::c_void) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -122,6 +130,48 @@ fn app_root_dir() -> Option<std::path::PathBuf> {
         .and_then(|exe| exe.ancestors().nth(2).map(std::path::Path::to_path_buf))
 }
 
+fn bundled_fonts_dir() -> Option<std::path::PathBuf> {
+    app_root_dir().map(|root| root.join("share").join("fonts"))
+}
+
+pub fn bundled_ui_font_family() -> Option<&'static str> {
+    let fonts_dir = bundled_fonts_dir()?;
+    fonts_dir
+        .join(BUNDLED_UI_FONT_FILE)
+        .is_file()
+        .then_some(BUNDLED_UI_FONT_FAMILY)
+}
+
+fn register_bundled_fonts() {
+    use std::os::windows::ffi::OsStrExt;
+
+    const FR_PRIVATE: u32 = 0x10;
+    let Some(fonts_dir) = bundled_fonts_dir() else {
+        return;
+    };
+
+    for file_name in [BUNDLED_UI_FONT_FILE, BUNDLED_MONO_FONT_FILE] {
+        let path = fonts_dir.join(file_name);
+        if !path.is_file() {
+            continue;
+        }
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let added = unsafe { AddFontResourceExW(wide.as_ptr(), FR_PRIVATE, std::ptr::null()) };
+        if added > 0 {
+            info!("Windows: Registered bundled font {}", path.display());
+        } else {
+            warn!(
+                "Windows: Failed to register bundled font {}",
+                path.display()
+            );
+        }
+    }
+}
+
 fn enable_fontconfig_if_bundled() {
     // MSYS2's default Pango backend on Windows (`win32` / GDI+DirectWrite) is
     // dramatically slower than FreeType+Fontconfig (`fc`) when rasterizing glyphs
@@ -178,6 +228,7 @@ fn enable_dcomp_if_needed() {
 pub fn init_env(xdg_cache_home: Option<&str>) {
     enable_high_res_timer();
     enable_dcomp_if_needed();
+    register_bundled_fonts();
     enable_fontconfig_if_bundled();
 
     if let Some(xdg_cache_home) = xdg_cache_home {
