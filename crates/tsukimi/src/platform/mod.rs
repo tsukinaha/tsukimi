@@ -67,6 +67,11 @@ pub fn android_log_writer() -> android::AndroidLogMakeWriter {
     android::log_writer()
 }
 
+#[cfg(target_os = "windows")]
+pub fn bundled_ui_font_family() -> Option<&'static str> {
+    windows::bundled_ui_font_family()
+}
+
 pub fn log_panic(msg: &str) {
     #[cfg(target_os = "android")]
     android::log_panic(msg);

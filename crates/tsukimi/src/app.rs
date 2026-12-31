@@ -546,7 +546,7 @@ static DEFAULT_UI_FONT_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::
 fn default_ui_font_name(settings: &gtk::Settings) -> &'static str {
     DEFAULT_UI_FONT_NAME
         .get_or_init(|| {
-            if let Some(family) = crate::platform::windows::bundled_ui_font_family() {
+            if let Some(family) = crate::platform::bundled_ui_font_family() {
                 return format!("{family} {DEFAULT_FALLBACK_FONT_PT}");
             }
             let base = settings
