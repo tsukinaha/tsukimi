@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Tsukimi / Main\n"
 "Report-Msgid-Bugs-To: https://hosted.weblate.org/projects/tsukimi/main/\n"
-"POT-Creation-Date: 2026-12-25 09:36+0100\n"
+"POT-Creation-Date: 2027-01-01 05:56+0000\n"
 "PO-Revision-Date: 2026-12-19 22:51+0000\n"
 "Last-Translator: Jiří Doubravský "
 "<jiri.doubravsky@users.noreply.hosted.weblate.org>\n"
@@ -49,7 +49,7 @@ msgid "Password"
 msgstr "Heslo"
 
 #: crates/tsukimi/resources/ui/account.ui:108
-#: crates/tsukimi/resources/ui/account_settings.ui:596
+#: crates/tsukimi/resources/ui/account_settings.ui:622
 msgid "Add"
 msgstr "Přidat"
 
@@ -76,7 +76,7 @@ msgstr "Preferovaný jazyk zvuku"
 
 #: crates/tsukimi/resources/ui/account_settings.ui:30
 #: crates/tsukimi/resources/ui/account_settings.ui:56
-#: crates/tsukimi/resources/ui/account_settings.ui:212
+#: crates/tsukimi/resources/ui/account_settings.ui:238
 msgid "Default"
 msgstr "Výchozí"
 
@@ -94,7 +94,7 @@ msgid "Automatically Skip Intros and Outros"
 msgstr "Automaticky přeskakovat úvody a závěry"
 
 #: crates/tsukimi/resources/ui/account_settings.ui:79
-#: crates/tsukimi/resources/ui/account_settings.ui:176
+#: crates/tsukimi/resources/ui/account_settings.ui:202
 msgid "Jellyfin only"
 msgstr "Pouze Jellyfin"
 
@@ -114,183 +114,197 @@ msgstr "Vypněte, chcete-li použít barvu zvýraznění systému"
 msgid "Accent Color"
 msgstr "Barva zvýraznění"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:111
+#: crates/tsukimi/resources/ui/account_settings.ui:112
+#, fuzzy
+#| msgid "Font Size"
+msgid "UI Font Size"
+msgstr "Velikost písma"
+
+#: crates/tsukimi/resources/ui/account_settings.ui:113
+msgid "Global interface font size in points"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/account_settings.ui:127
+msgid "Reset to System Default"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/account_settings.ui:137
 msgid "Hide Sidebar"
 msgstr "Skrýt postranní panel"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:116
+#: crates/tsukimi/resources/ui/account_settings.ui:142
 msgid "Auto Select Last Server"
 msgstr "Automaticky vybrat poslední server"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:121
+#: crates/tsukimi/resources/ui/account_settings.ui:147
 msgid "Text Display"
 msgstr "Zobrazení textu"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:127
+#: crates/tsukimi/resources/ui/account_settings.ui:153
 msgid "Compact"
 msgstr "Kompaktní"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:133
+#: crates/tsukimi/resources/ui/account_settings.ui:159
 #: crates/tsukimi/resources/ui/danmaku_popover.ui:202
 msgid "Full"
 msgstr "Úplné"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:143
+#: crates/tsukimi/resources/ui/account_settings.ui:169
 msgid "Card Style"
 msgstr "Styl karet"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:149
+#: crates/tsukimi/resources/ui/account_settings.ui:175
 msgid "Integrated"
 msgstr "Integrované"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:155
+#: crates/tsukimi/resources/ui/account_settings.ui:181
 msgid "Separated"
 msgstr "Oddělené"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:167
+#: crates/tsukimi/resources/ui/account_settings.ui:193
 msgid "Home Page"
 msgstr "Domovská stránka"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:170
+#: crates/tsukimi/resources/ui/account_settings.ui:196
 msgid "Refresh when returning to home page"
 msgstr "Obnovit při návratu na domovskou stránku"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:175
+#: crates/tsukimi/resources/ui/account_settings.ui:201
 msgid "Merge Continue Watching and Next Up"
 msgstr "Sloučit „Pokračovat ve sledování“ a „Další díly“"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:183
+#: crates/tsukimi/resources/ui/account_settings.ui:209
 msgid "Network"
 msgstr "Síť"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:186
+#: crates/tsukimi/resources/ui/account_settings.ui:212
 msgid "Threads"
 msgstr "Vlákna"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:187
+#: crates/tsukimi/resources/ui/account_settings.ui:213
 msgid "Excessive thread counts may exhaust the system's connection pool"
 msgstr "Příliš mnoho vláken může vyčerpat systémový fond připojení"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:203
+#: crates/tsukimi/resources/ui/account_settings.ui:229
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:429
 msgid "Background"
 msgstr "Pozadí"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:235
+#: crates/tsukimi/resources/ui/account_settings.ui:261
 #: crates/tsukimi/resources/ui/danmaku_popover.ui:126
 msgid "Opacity"
 msgstr "Průhlednost"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:249
+#: crates/tsukimi/resources/ui/account_settings.ui:275
 msgid "Blur"
 msgstr "Rozmazání"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:254
+#: crates/tsukimi/resources/ui/account_settings.ui:280
 msgid "Blur Radius"
 msgstr "Poloměr rozmazání"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:270
+#: crates/tsukimi/resources/ui/account_settings.ui:296
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:84
 msgid "Cache"
 msgstr "Mezipaměť"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:273
+#: crates/tsukimi/resources/ui/account_settings.ui:299
 msgid "Clear Cache"
 msgstr "Vymazat mezipaměť"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:288
+#: crates/tsukimi/resources/ui/account_settings.ui:314
 msgid "Others"
 msgstr "Ostatní"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:291
-#: crates/tsukimi/resources/ui/account_settings.ui:502
+#: crates/tsukimi/resources/ui/account_settings.ui:317
+#: crates/tsukimi/resources/ui/account_settings.ui:528
 msgid "Preferred Video Version"
 msgstr "Preferovaná verze videa"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:303
+#: crates/tsukimi/resources/ui/account_settings.ui:329
 msgid "Account"
 msgstr "Účet"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:316
-#: crates/tsukimi/resources/ui/account_settings.ui:333
+#: crates/tsukimi/resources/ui/account_settings.ui:342
+#: crates/tsukimi/resources/ui/account_settings.ui:359
 msgid "Change Password"
 msgstr "Změnit heslo"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:319
+#: crates/tsukimi/resources/ui/account_settings.ui:345
 msgid "New Password"
 msgstr "Nové heslo"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:324
+#: crates/tsukimi/resources/ui/account_settings.ui:350
 msgid "Confirm Password"
 msgstr "Potvrzení hesla"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:347
+#: crates/tsukimi/resources/ui/account_settings.ui:373
 msgid "Media"
 msgstr "Média"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:352
+#: crates/tsukimi/resources/ui/account_settings.ui:378
 msgid "Music Player"
 msgstr "Přehrávač hudby"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:355
+#: crates/tsukimi/resources/ui/account_settings.ui:381
 #: crates/tsukimi/resources/ui/player_toolbar.ui:223
 msgid "Repeat Mode"
 msgstr "Režim opakování"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:359
+#: crates/tsukimi/resources/ui/account_settings.ui:385
 #: crates/tsukimi/resources/ui/player_toolbar.ui:257
 msgid "Repeat One"
 msgstr "Opakovat jednu"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:360
+#: crates/tsukimi/resources/ui/account_settings.ui:386
 #: crates/tsukimi/resources/ui/player_toolbar.ui:261
 msgid "Repeat All"
 msgstr "Opakovat vše"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:361
-#: crates/tsukimi/resources/ui/account_settings.ui:389
+#: crates/tsukimi/resources/ui/account_settings.ui:387
+#: crates/tsukimi/resources/ui/account_settings.ui:415
 #: crates/tsukimi/resources/ui/player_toolbar.ui:265
 msgid "None"
 msgstr "Žádný"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:371
+#: crates/tsukimi/resources/ui/account_settings.ui:397
 msgid "Video Player"
 msgstr "Přehrávač videa"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:372
+#: crates/tsukimi/resources/ui/account_settings.ui:398
 msgid "Requires restart"
 msgstr "Vyžaduje restart"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:375
+#: crates/tsukimi/resources/ui/account_settings.ui:401
 msgid "Enable external config"
 msgstr "Povolit externí konfiguraci"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:380
+#: crates/tsukimi/resources/ui/account_settings.ui:406
 msgid "Config dir"
 msgstr "Složka s konfigurací"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:405
+#: crates/tsukimi/resources/ui/account_settings.ui:431
 msgid "GPU Context"
 msgstr "Kontext GPU"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:408
+#: crates/tsukimi/resources/ui/account_settings.ui:434
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:532
 msgid "Auto"
 msgstr "Automaticky"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:468
+#: crates/tsukimi/resources/ui/account_settings.ui:494
 msgid "HDR (Experimental)"
 msgstr "HDR (experimentální)"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:471
+#: crates/tsukimi/resources/ui/account_settings.ui:497
 msgid "Rec. 2100"
 msgstr "Rec. 2100"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:480
+#: crates/tsukimi/resources/ui/account_settings.ui:506
 msgid "Preferred Version"
 msgstr "Preferovaná verze"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:503
+#: crates/tsukimi/resources/ui/account_settings.ui:529
 msgid ""
 "Weight is ordered from high to low, until a specific version is matched, or "
 "the highest matching version is obtained before clearing the match list"
@@ -298,24 +312,24 @@ msgstr ""
 "Váhy jsou seřazeny od nejvyšší po nejnižší, dokud se nenajde konkrétní verze "
 "nebo dokud se nezíská verze s nejvyšší shodou, poté se seznam shod vymaže"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:518
+#: crates/tsukimi/resources/ui/account_settings.ui:544
 msgid "Descriptors"
 msgstr "Deskriptory"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:540
+#: crates/tsukimi/resources/ui/account_settings.ui:566
 msgid "It is recommended to set no more than 3 lines"
 msgstr "Doporučujeme nastavit nejvýše 3 řádky"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:560
+#: crates/tsukimi/resources/ui/account_settings.ui:586
 msgid "No Descriptors"
 msgstr "Žádné deskriptory"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:579
+#: crates/tsukimi/resources/ui/account_settings.ui:605
 msgid "Add a descriptor"
 msgstr "Přidat deskriptor"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:590
-#: crates/tsukimi/resources/ui/account_settings.ui:700
+#: crates/tsukimi/resources/ui/account_settings.ui:616
+#: crates/tsukimi/resources/ui/account_settings.ui:726
 #: crates/tsukimi/src/ui/widgets/identify/search_page.rs:130
 #: crates/tsukimi/src/ui/widgets/image_dialog/search_page.rs:151
 #: crates/tsukimi/src/ui/widgets/metadata_dialog.rs:289
@@ -324,60 +338,60 @@ msgstr "Přidat deskriptor"
 msgid "Cancel"
 msgstr "Zrušit"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:621
-#: crates/tsukimi/resources/ui/account_settings.ui:731
+#: crates/tsukimi/resources/ui/account_settings.ui:647
+#: crates/tsukimi/resources/ui/account_settings.ui:757
 msgid "This will use exact matching to obtain a list"
 msgstr "Seznam se získá pomocí přesné shody"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:624
-#: crates/tsukimi/resources/ui/account_settings.ui:734
+#: crates/tsukimi/resources/ui/account_settings.ui:650
+#: crates/tsukimi/resources/ui/account_settings.ui:760
 msgid "Descriptor Type"
 msgstr "Typ deskriptoru"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:629
-#: crates/tsukimi/resources/ui/account_settings.ui:739
+#: crates/tsukimi/resources/ui/account_settings.ui:655
+#: crates/tsukimi/resources/ui/account_settings.ui:765
 msgid "String"
 msgstr "Řetězec"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:630
-#: crates/tsukimi/resources/ui/account_settings.ui:740
+#: crates/tsukimi/resources/ui/account_settings.ui:656
+#: crates/tsukimi/resources/ui/account_settings.ui:766
 msgid "Regular Expression"
 msgstr "Regulární výraz"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:642
-#: crates/tsukimi/resources/ui/account_settings.ui:752
+#: crates/tsukimi/resources/ui/account_settings.ui:668
+#: crates/tsukimi/resources/ui/account_settings.ui:778
 msgid "Descriptor"
 msgstr "Deskriptor"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:647
-#: crates/tsukimi/resources/ui/account_settings.ui:757
+#: crates/tsukimi/resources/ui/account_settings.ui:673
+#: crates/tsukimi/resources/ui/account_settings.ui:783
 msgid "Descriptor should not be too long"
 msgstr "Deskriptor by neměl být příliš dlouhý"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:658
-#: crates/tsukimi/resources/ui/account_settings.ui:768
+#: crates/tsukimi/resources/ui/account_settings.ui:684
+#: crates/tsukimi/resources/ui/account_settings.ui:794
 msgid "eg. 1080p"
 msgstr "např. 1080p"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:669
-#: crates/tsukimi/resources/ui/account_settings.ui:779
+#: crates/tsukimi/resources/ui/account_settings.ui:695
+#: crates/tsukimi/resources/ui/account_settings.ui:805
 msgid "eg. 1080p.*WebDL"
 msgstr "např. 1080p.*WebDL"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:689
+#: crates/tsukimi/resources/ui/account_settings.ui:715
 msgid "Edit descriptor"
 msgstr "Upravit deskriptor"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:706
+#: crates/tsukimi/resources/ui/account_settings.ui:732
 #: crates/tsukimi/resources/ui/image_dialog_edit_page.ui:37
 msgid "Save"
 msgstr "Uložit"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:799
+#: crates/tsukimi/resources/ui/account_settings.ui:825
 msgid "Change folder"
 msgstr "Změnit složku"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:801
+#: crates/tsukimi/resources/ui/account_settings.ui:827
 msgid "Select new mpv config folder"
 msgstr "Vyberte novou složku s konfigurací mpv"
 
@@ -1339,7 +1353,7 @@ msgstr ""
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:922
 msgid ""
 "Specifies the algorithm used for tone-mapping images onto the target "
-"display. This is relevant for both HDR->SDR conversion as well as gamut "
+"display. This is relevant for both HDR-&gt;SDR conversion as well as gamut "
 "reduction."
 msgstr ""
 
@@ -1435,8 +1449,8 @@ msgstr "Práh debandingu"
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1082
 msgid ""
 "Threshold below which frame ratio interpolation gets disabled (default: "
-"0.01). This is calculated as abs(disphz/vfps - 1) < threshold. Set this to "
-"-1 to disable this logic."
+"0.01). This is calculated as abs(disphz/vfps - 1) &lt; threshold. Set this "
+"to -1 to disable this logic."
 msgstr ""
 
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1098
@@ -2318,39 +2332,39 @@ msgstr "Server byl úspěšně upraven"
 msgid "Server added successfully"
 msgstr "Server byl úspěšně přidán"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:238
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:245
 msgid "Password cannot be empty!"
 msgstr "Heslo nesmí být prázdné!"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:242
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:249
 msgid "Passwords do not match!"
 msgstr "Hesla se neshodují!"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:249
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:256
 msgid "Password changed successfully! Please login again."
 msgstr "Heslo bylo úspěšně změněno! Přihlaste se prosím znovu."
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:253
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:260
 msgid "Failed to change password"
 msgstr "Změna hesla selhala"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:287
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:294
 msgid "Cache Cleared"
 msgstr "Mezipaměť vymazána"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:308
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:315
 msgid "No file selected"
 msgstr "Nebyl vybrán žádný soubor"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:564
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:573
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:607
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:616
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:624
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:633
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:667
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:676
 msgid "Descriptor cannot be empty!"
 msgstr "Deskriptor nesmí být prázdný!"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:578
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:621
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:638
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:681
 msgid "Invalid regex"
 msgstr "Neplatný regulární výraz"
 
@@ -2625,20 +2639,20 @@ msgstr "Opravdu chcete obnovit všechna metadata?"
 msgid "No Inscriptions"
 msgstr "Žádné popisky"
 
-#: crates/tsukimi/src/ui/widgets/window.rs:895
+#: crates/tsukimi/src/ui/widgets/window.rs:905
 msgid "Server Panel"
 msgstr "Panel serveru"
 
-#: crates/tsukimi/src/ui/widgets/window.rs:1064
+#: crates/tsukimi/src/ui/widgets/window.rs:1074
 msgid "Fatal Error"
 msgstr "Kritická chyba"
 
-#: crates/tsukimi/src/ui/widgets/window.rs:1067
+#: crates/tsukimi/src/ui/widgets/window.rs:1077
 msgid "Copy Error & Close"
 msgstr "Kopírovat chybu a zavřít"
 
 #. TRANSLATORS: 'Name <email@domain.com>' or 'Name https://website.example'
-#: crates/tsukimi/src/ui/widgets/window.rs:1096
+#: crates/tsukimi/src/ui/widgets/window.rs:1106
 msgid "translator-credits"
 msgstr "Jiří Doubravský"
 

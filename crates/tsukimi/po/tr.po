@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: https://hosted.weblate.org/projects/tsukimi/main/\n"
-"POT-Creation-Date: 2026-12-25 09:36+0100\n"
+"POT-Creation-Date: 2027-01-01 05:56+0000\n"
 "PO-Revision-Date: 2026-07-23 19:01+0000\n"
 "Last-Translator: Oğuz Ersen <oguz@ersen.moe>\n"
 "Language-Team: Turkish <https://hosted.weblate.org/projects/tsukimi/main/tr/"
@@ -48,7 +48,7 @@ msgid "Password"
 msgstr "Parola"
 
 #: crates/tsukimi/resources/ui/account.ui:108
-#: crates/tsukimi/resources/ui/account_settings.ui:596
+#: crates/tsukimi/resources/ui/account_settings.ui:622
 msgid "Add"
 msgstr "Ekle"
 
@@ -75,7 +75,7 @@ msgstr "Tercih Edilen Ses Dili"
 
 #: crates/tsukimi/resources/ui/account_settings.ui:30
 #: crates/tsukimi/resources/ui/account_settings.ui:56
-#: crates/tsukimi/resources/ui/account_settings.ui:212
+#: crates/tsukimi/resources/ui/account_settings.ui:238
 msgid "Default"
 msgstr "Varsayılan"
 
@@ -93,7 +93,7 @@ msgid "Automatically Skip Intros and Outros"
 msgstr "Giriş ve Kapanış Bölümlerini Otomatik Atla"
 
 #: crates/tsukimi/resources/ui/account_settings.ui:79
-#: crates/tsukimi/resources/ui/account_settings.ui:176
+#: crates/tsukimi/resources/ui/account_settings.ui:202
 msgid "Jellyfin only"
 msgstr "Yalnızca Jellyfin"
 
@@ -113,185 +113,198 @@ msgstr "Sistem vurgu rengini kullanmak için devre dışı bırakın"
 msgid "Accent Color"
 msgstr "Vurgu Rengi"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:111
+#: crates/tsukimi/resources/ui/account_settings.ui:112
+#, fuzzy
+msgid "UI Font Size"
+msgstr "Kenarlık Boyutu"
+
+#: crates/tsukimi/resources/ui/account_settings.ui:113
+msgid "Global interface font size in points"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/account_settings.ui:127
+msgid "Reset to System Default"
+msgstr ""
+
+#: crates/tsukimi/resources/ui/account_settings.ui:137
 msgid "Hide Sidebar"
 msgstr "Kenar Çubuğunu Gizle"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:116
+#: crates/tsukimi/resources/ui/account_settings.ui:142
 msgid "Auto Select Last Server"
 msgstr "Son Sunucuyu Otomatik Seç"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:121
+#: crates/tsukimi/resources/ui/account_settings.ui:147
 msgid "Text Display"
 msgstr "Metin Görünümü"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:127
+#: crates/tsukimi/resources/ui/account_settings.ui:153
 msgid "Compact"
 msgstr "Sıkı"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:133
+#: crates/tsukimi/resources/ui/account_settings.ui:159
 #: crates/tsukimi/resources/ui/danmaku_popover.ui:202
 msgid "Full"
 msgstr "Tam"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:143
+#: crates/tsukimi/resources/ui/account_settings.ui:169
 msgid "Card Style"
 msgstr "Kart Biçimi"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:149
+#: crates/tsukimi/resources/ui/account_settings.ui:175
 msgid "Integrated"
 msgstr "Bütünleşik"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:155
+#: crates/tsukimi/resources/ui/account_settings.ui:181
 msgid "Separated"
 msgstr "Ayrı"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:167
+#: crates/tsukimi/resources/ui/account_settings.ui:193
 msgid "Home Page"
 msgstr "Ana Sayfa"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:170
+#: crates/tsukimi/resources/ui/account_settings.ui:196
 msgid "Refresh when returning to home page"
 msgstr "Ana sayfaya dönüldüğünde yenile"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:175
+#: crates/tsukimi/resources/ui/account_settings.ui:201
 msgid "Merge Continue Watching and Next Up"
 msgstr "İzlemeye Devam Et ve Sıradaki Listelerini Birleştir"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:183
+#: crates/tsukimi/resources/ui/account_settings.ui:209
 msgid "Network"
 msgstr "Ağ"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:186
+#: crates/tsukimi/resources/ui/account_settings.ui:212
 msgid "Threads"
 msgstr "İş Parçacıkları (Threads)"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:187
+#: crates/tsukimi/resources/ui/account_settings.ui:213
 msgid "Excessive thread counts may exhaust the system's connection pool"
 msgstr "Aşırı iş parçacığı sayısı sistem bağlantı havuzunu tüketebilir"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:203
+#: crates/tsukimi/resources/ui/account_settings.ui:229
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:429
 msgid "Background"
 msgstr "Arka Plan"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:235
+#: crates/tsukimi/resources/ui/account_settings.ui:261
 #: crates/tsukimi/resources/ui/danmaku_popover.ui:126
 msgid "Opacity"
 msgstr "Opaklık"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:249
+#: crates/tsukimi/resources/ui/account_settings.ui:275
 msgid "Blur"
 msgstr "Bulanıklık"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:254
+#: crates/tsukimi/resources/ui/account_settings.ui:280
 msgid "Blur Radius"
 msgstr "Bulanıklık Yarıçapı"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:270
+#: crates/tsukimi/resources/ui/account_settings.ui:296
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:84
 msgid "Cache"
 msgstr "Önbellek"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:273
+#: crates/tsukimi/resources/ui/account_settings.ui:299
 msgid "Clear Cache"
 msgstr "Önbelleği Temizle"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:288
+#: crates/tsukimi/resources/ui/account_settings.ui:314
 msgid "Others"
 msgstr "Diğerleri"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:291
-#: crates/tsukimi/resources/ui/account_settings.ui:502
+#: crates/tsukimi/resources/ui/account_settings.ui:317
+#: crates/tsukimi/resources/ui/account_settings.ui:528
 msgid "Preferred Video Version"
 msgstr "Tercih Edilen Video Sürümü"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:303
+#: crates/tsukimi/resources/ui/account_settings.ui:329
 msgid "Account"
 msgstr "Hesap"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:316
-#: crates/tsukimi/resources/ui/account_settings.ui:333
+#: crates/tsukimi/resources/ui/account_settings.ui:342
+#: crates/tsukimi/resources/ui/account_settings.ui:359
 msgid "Change Password"
 msgstr "Parola Değiştir"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:319
+#: crates/tsukimi/resources/ui/account_settings.ui:345
 msgid "New Password"
 msgstr "Yeni Parola"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:324
+#: crates/tsukimi/resources/ui/account_settings.ui:350
 msgid "Confirm Password"
 msgstr "Parolayı Onayla"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:347
+#: crates/tsukimi/resources/ui/account_settings.ui:373
 msgid "Media"
 msgstr "Medya"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:352
+#: crates/tsukimi/resources/ui/account_settings.ui:378
 msgid "Music Player"
 msgstr "Müzik Çalar"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:355
+#: crates/tsukimi/resources/ui/account_settings.ui:381
 #: crates/tsukimi/resources/ui/player_toolbar.ui:223
 msgid "Repeat Mode"
 msgstr "Tekrarlama Modu"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:359
+#: crates/tsukimi/resources/ui/account_settings.ui:385
 #: crates/tsukimi/resources/ui/player_toolbar.ui:257
 msgid "Repeat One"
 msgstr "Geçerli Olanı Tekrarla"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:360
+#: crates/tsukimi/resources/ui/account_settings.ui:386
 #: crates/tsukimi/resources/ui/player_toolbar.ui:261
 msgid "Repeat All"
 msgstr "Tümünü Tekrarla"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:361
-#: crates/tsukimi/resources/ui/account_settings.ui:389
+#: crates/tsukimi/resources/ui/account_settings.ui:387
+#: crates/tsukimi/resources/ui/account_settings.ui:415
 #: crates/tsukimi/resources/ui/player_toolbar.ui:265
 msgid "None"
 msgstr "Hiçbiri"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:371
+#: crates/tsukimi/resources/ui/account_settings.ui:397
 msgid "Video Player"
 msgstr "Video Oynatıcı"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:372
+#: crates/tsukimi/resources/ui/account_settings.ui:398
 msgid "Requires restart"
 msgstr "Yeniden başlatma gerektirir"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:375
+#: crates/tsukimi/resources/ui/account_settings.ui:401
 msgid "Enable external config"
 msgstr "Harici yapılandırmayı etkinleştir"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:380
+#: crates/tsukimi/resources/ui/account_settings.ui:406
 msgid "Config dir"
 msgstr "Yapılandırma dizini"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:405
+#: crates/tsukimi/resources/ui/account_settings.ui:431
 #, fuzzy
 #| msgid "Contents"
 msgid "GPU Context"
 msgstr "İçerikler"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:408
+#: crates/tsukimi/resources/ui/account_settings.ui:434
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:532
 msgid "Auto"
 msgstr "Otomatik"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:468
+#: crates/tsukimi/resources/ui/account_settings.ui:494
 msgid "HDR (Experimental)"
 msgstr ""
 
-#: crates/tsukimi/resources/ui/account_settings.ui:471
+#: crates/tsukimi/resources/ui/account_settings.ui:497
 msgid "Rec. 2100"
 msgstr ""
 
-#: crates/tsukimi/resources/ui/account_settings.ui:480
+#: crates/tsukimi/resources/ui/account_settings.ui:506
 msgid "Preferred Version"
 msgstr "Tercih Edilen Sürüm"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:503
+#: crates/tsukimi/resources/ui/account_settings.ui:529
 msgid ""
 "Weight is ordered from high to low, until a specific version is matched, or "
 "the highest matching version is obtained before clearing the match list"
@@ -300,24 +313,24 @@ msgstr ""
 "önce en yüksek eşleşen sürüm elde edilene dek yüksekten düşüğe doğru "
 "sıralanır"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:518
+#: crates/tsukimi/resources/ui/account_settings.ui:544
 msgid "Descriptors"
 msgstr "Tanımlayıcılar"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:540
+#: crates/tsukimi/resources/ui/account_settings.ui:566
 msgid "It is recommended to set no more than 3 lines"
 msgstr "3 satırdan fazla ayarlanmaması önerilir"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:560
+#: crates/tsukimi/resources/ui/account_settings.ui:586
 msgid "No Descriptors"
 msgstr "Tanımlayıcı Yok"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:579
+#: crates/tsukimi/resources/ui/account_settings.ui:605
 msgid "Add a descriptor"
 msgstr "Bir tanımlayıcı ekle"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:590
-#: crates/tsukimi/resources/ui/account_settings.ui:700
+#: crates/tsukimi/resources/ui/account_settings.ui:616
+#: crates/tsukimi/resources/ui/account_settings.ui:726
 #: crates/tsukimi/src/ui/widgets/identify/search_page.rs:130
 #: crates/tsukimi/src/ui/widgets/image_dialog/search_page.rs:151
 #: crates/tsukimi/src/ui/widgets/metadata_dialog.rs:289
@@ -326,60 +339,60 @@ msgstr "Bir tanımlayıcı ekle"
 msgid "Cancel"
 msgstr "İptal"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:621
-#: crates/tsukimi/resources/ui/account_settings.ui:731
+#: crates/tsukimi/resources/ui/account_settings.ui:647
+#: crates/tsukimi/resources/ui/account_settings.ui:757
 msgid "This will use exact matching to obtain a list"
 msgstr "Bu, bir liste elde etmek için tam eşleşme kullanacaktır"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:624
-#: crates/tsukimi/resources/ui/account_settings.ui:734
+#: crates/tsukimi/resources/ui/account_settings.ui:650
+#: crates/tsukimi/resources/ui/account_settings.ui:760
 msgid "Descriptor Type"
 msgstr "Tanımlayıcı Türü"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:629
-#: crates/tsukimi/resources/ui/account_settings.ui:739
+#: crates/tsukimi/resources/ui/account_settings.ui:655
+#: crates/tsukimi/resources/ui/account_settings.ui:765
 msgid "String"
 msgstr "Dize (String)"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:630
-#: crates/tsukimi/resources/ui/account_settings.ui:740
+#: crates/tsukimi/resources/ui/account_settings.ui:656
+#: crates/tsukimi/resources/ui/account_settings.ui:766
 msgid "Regular Expression"
 msgstr "Düzenli İfade"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:642
-#: crates/tsukimi/resources/ui/account_settings.ui:752
+#: crates/tsukimi/resources/ui/account_settings.ui:668
+#: crates/tsukimi/resources/ui/account_settings.ui:778
 msgid "Descriptor"
 msgstr "Tanımlayıcı"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:647
-#: crates/tsukimi/resources/ui/account_settings.ui:757
+#: crates/tsukimi/resources/ui/account_settings.ui:673
+#: crates/tsukimi/resources/ui/account_settings.ui:783
 msgid "Descriptor should not be too long"
 msgstr "Tanımlayıcı çok uzun olmamalıdır"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:658
-#: crates/tsukimi/resources/ui/account_settings.ui:768
+#: crates/tsukimi/resources/ui/account_settings.ui:684
+#: crates/tsukimi/resources/ui/account_settings.ui:794
 msgid "eg. 1080p"
 msgstr "örn. 1080p"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:669
-#: crates/tsukimi/resources/ui/account_settings.ui:779
+#: crates/tsukimi/resources/ui/account_settings.ui:695
+#: crates/tsukimi/resources/ui/account_settings.ui:805
 msgid "eg. 1080p.*WebDL"
 msgstr "örn. 1080p.*WebDL"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:689
+#: crates/tsukimi/resources/ui/account_settings.ui:715
 msgid "Edit descriptor"
 msgstr "Tanımlayıcıyı düzenle"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:706
+#: crates/tsukimi/resources/ui/account_settings.ui:732
 #: crates/tsukimi/resources/ui/image_dialog_edit_page.ui:37
 msgid "Save"
 msgstr "Kaydet"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:799
+#: crates/tsukimi/resources/ui/account_settings.ui:825
 msgid "Change folder"
 msgstr "Klasörü değiştir"
 
-#: crates/tsukimi/resources/ui/account_settings.ui:801
+#: crates/tsukimi/resources/ui/account_settings.ui:827
 msgid "Select new mpv config folder"
 msgstr "Yeni mpv yapılandırma klasörü seçin"
 
@@ -1357,7 +1370,7 @@ msgstr ""
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:922
 msgid ""
 "Specifies the algorithm used for tone-mapping images onto the target "
-"display. This is relevant for both HDR->SDR conversion as well as gamut "
+"display. This is relevant for both HDR-&gt;SDR conversion as well as gamut "
 "reduction."
 msgstr ""
 
@@ -1453,8 +1466,8 @@ msgstr "Deband Eşiği"
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1082
 msgid ""
 "Threshold below which frame ratio interpolation gets disabled (default: "
-"0.01). This is calculated as abs(disphz/vfps - 1) < threshold. Set this to "
-"-1 to disable this logic."
+"0.01). This is calculated as abs(disphz/vfps - 1) &lt; threshold. Set this "
+"to -1 to disable this logic."
 msgstr ""
 
 #: crates/tsukimi/resources/ui/mpv_control_sidebar.ui:1098
@@ -2351,39 +2364,39 @@ msgstr "Sunucu başarıyla düzenlendi"
 msgid "Server added successfully"
 msgstr "Sunucu başarıyla eklendi"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:238
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:245
 msgid "Password cannot be empty!"
 msgstr "Parola boş olamaz!"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:242
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:249
 msgid "Passwords do not match!"
 msgstr "Parolalar eşleşmiyor!"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:249
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:256
 msgid "Password changed successfully! Please login again."
 msgstr "Parola başarıyla değiştirildi! Lütfen tekrar giriş yapın."
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:253
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:260
 msgid "Failed to change password"
 msgstr "Parola değiştirilemedi"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:287
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:294
 msgid "Cache Cleared"
 msgstr "Önbellek Temizlendi"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:308
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:315
 msgid "No file selected"
 msgstr "Dosya seçilmedi"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:564
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:573
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:607
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:616
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:624
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:633
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:667
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:676
 msgid "Descriptor cannot be empty!"
 msgstr "Tanımlayıcı boş olamaz!"
 
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:578
-#: crates/tsukimi/src/ui/widgets/account_settings.rs:621
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:638
+#: crates/tsukimi/src/ui/widgets/account_settings.rs:681
 msgid "Invalid regex"
 msgstr "Geçersiz düzenli ifade (regex)"
 
@@ -2660,20 +2673,20 @@ msgstr "Tüm üst verileri (metadata) sıfırlamak istediğinize emin misiniz?"
 msgid "No Inscriptions"
 msgstr "Yazı Yok"
 
-#: crates/tsukimi/src/ui/widgets/window.rs:895
+#: crates/tsukimi/src/ui/widgets/window.rs:905
 msgid "Server Panel"
 msgstr "Sunucu Paneli"
 
-#: crates/tsukimi/src/ui/widgets/window.rs:1064
+#: crates/tsukimi/src/ui/widgets/window.rs:1074
 msgid "Fatal Error"
 msgstr "Kritik Hata"
 
-#: crates/tsukimi/src/ui/widgets/window.rs:1067
+#: crates/tsukimi/src/ui/widgets/window.rs:1077
 msgid "Copy Error & Close"
 msgstr "Hatayı Kopyala ve Kapat"
 
 #. TRANSLATORS: 'Name <email@domain.com>' or 'Name https://website.example'
-#: crates/tsukimi/src/ui/widgets/window.rs:1096
+#: crates/tsukimi/src/ui/widgets/window.rs:1106
 msgid "translator-credits"
 msgstr "Çevirmen Katkıları"
 
