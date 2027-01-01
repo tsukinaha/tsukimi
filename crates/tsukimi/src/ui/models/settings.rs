@@ -22,19 +22,13 @@ pub struct Settings(ThreadGuard<gio::Settings>);
 
 impl Settings {
     const KEY_IS_OVERLAY: &'static str = "is-overlay";
-    const KEY_ROOT_PIC: &'static str = "root-pic";
-    const KEY_IS_BACKGROUND_ENABLED: &'static str = "is-backgroundenabled";
     const KEY_THREADS: &'static str = "threads";
-    const KEY_PIC_OPACITY: &'static str = "pic-opacity";
-    const KEY_PIC_BLUR: &'static str = "pic-blur";
     const KEY_PREFERRED_SERVER: &'static str = "preferred-server";
     const KEY_IS_AUTO_SELECT_SERVER: &'static str = "is-auto-select-server";
     const KEY_LIST_SORT_BY: &'static str = "list-sort-by";
     const KEY_LIST_SORT_ORDER: &'static str = "list-sort-order";
     const KEY_ACCENT_COLOR_CODE: &'static str = "accent-color-code";
     const KEY_USE_CUSTOM_ACCENT_COLOR: &'static str = "use-custom-accent-color";
-    #[cfg(target_os = "windows")]
-    const KEY_UI_FONT_SIZE: &'static str = "ui-font-size";
     const KEY_ITEM_TEXT_DISPLAY: &'static str = "item-text-display";
     const KEY_ITEM_CARD_STYLE: &'static str = "item-card-style";
     const KEY_MUSIC_REPEAT_MODE: &'static str = "music-repeat-mode";
@@ -82,12 +76,14 @@ impl Settings {
     const KEY_MPV_DANMAKU_ENABLED: &'static str = "is-danmaku-enabled";
     const KEY_MPV_DANMAKU_OPACITY: &'static str = "mpv-danmaku-opacity";
     const KEY_MPV_DANMAKU_SPEED_FACTOR: &'static str = "mpv-danmaku-speed-factor";
+    const KEY_MPV_DANMAKU_FONT_FAMILY: &'static str = "mpv-danmaku-font-family";
     const KEY_MPV_DANMAKU_FONT_SIZE: &'static str = "mpv-danmaku-font-size";
     const KEY_MPV_DANMAKU_FONT_WEIGHT: &'static str = "mpv-danmaku-font-weight";
     const KEY_MPV_DANMAKU_INTENSITY: &'static str = "mpv-danmaku-intensity";
     const KEY_MPV_DANMAKU_SPACING_FACTOR: &'static str = "mpv-danmaku-spacing-factor";
     const KEY_MPV_DANMAKU_OUTLINE_SIZE: &'static str = "mpv-danmaku-outline-size";
     const KEY_MPV_DANMAKU_SHADOW_OFFSET: &'static str = "mpv-danmaku-shadow-offset";
+    const KEY_MPV_DANMAKU_SHADOW_RADIUS: &'static str = "mpv-danmaku-shadow-radius";
     const KEY_REC2100_PQ_ENABLED: &'static str = "is-rec2100-pq-enabled";
     const KEY_DANMAKU_CACHE_MAP: &'static str = "danmaku-cache-map";
     const KEY_MPV_PLAYBACK_SPEED: &'static str = "mpv-playback-speed";
@@ -161,6 +157,18 @@ impl Settings {
         self.bind_setting(Self::KEY_MPV_DANMAKU_SPEED_FACTOR, object, property);
     }
 
+    pub fn bind_mpv_danmaku_font_family(&self, object: &impl IsA<glib::Object>, property: &str) {
+        self.bind_setting(Self::KEY_MPV_DANMAKU_FONT_FAMILY, object, property);
+    }
+
+    pub fn mpv_danmaku_font_family(&self) -> String {
+        self.string(Self::KEY_MPV_DANMAKU_FONT_FAMILY).to_string()
+    }
+
+    pub fn set_mpv_danmaku_font_family(&self, family: &str) -> Result<(), glib::BoolError> {
+        self.set_string(Self::KEY_MPV_DANMAKU_FONT_FAMILY, family)
+    }
+
     pub fn bind_mpv_danmaku_font_size(&self, object: &impl IsA<glib::Object>, property: &str) {
         self.bind_setting(Self::KEY_MPV_DANMAKU_FONT_SIZE, object, property);
     }
@@ -183,6 +191,10 @@ impl Settings {
 
     pub fn bind_mpv_danmaku_shadow_offset(&self, object: &impl IsA<glib::Object>, property: &str) {
         self.bind_setting(Self::KEY_MPV_DANMAKU_SHADOW_OFFSET, object, property);
+    }
+
+    pub fn bind_mpv_danmaku_shadow_radius(&self, object: &impl IsA<glib::Object>, property: &str) {
+        self.bind_setting(Self::KEY_MPV_DANMAKU_SHADOW_RADIUS, object, property);
     }
 
     pub fn rec2100_pq_enabled(&self) -> bool {
@@ -287,16 +299,6 @@ impl Settings {
 
     pub fn item_card_style_is_integrated(&self) -> bool {
         self.item_card_style() == "integrated"
-    }
-
-    #[cfg(target_os = "windows")]
-    pub fn ui_font_size(&self) -> i32 {
-        self.int(Self::KEY_UI_FONT_SIZE)
-    }
-
-    #[cfg(target_os = "windows")]
-    pub fn set_ui_font_size(&self, size: i32) -> Result<(), glib::BoolError> {
-        self.set_int(Self::KEY_UI_FONT_SIZE, size)
     }
 
     pub fn mpv_config_dir(&self) -> String {
@@ -815,36 +817,8 @@ impl Settings {
         self.boolean(Self::KEY_IS_OVERLAY)
     }
 
-    pub fn set_root_pic(&self, root_pic: &str) -> Result<(), glib::BoolError> {
-        self.set_string(Self::KEY_ROOT_PIC, root_pic)
-    }
-
-    pub fn root_pic(&self) -> String {
-        self.string(Self::KEY_ROOT_PIC).to_string()
-    }
-
     pub fn threads(&self) -> i32 {
         self.int(Self::KEY_THREADS)
-    }
-
-    pub fn set_pic_opacity(&self, pic_opacity: i32) -> Result<(), glib::BoolError> {
-        self.set_int(Self::KEY_PIC_OPACITY, pic_opacity)
-    }
-
-    pub fn pic_opacity(&self) -> i32 {
-        self.int(Self::KEY_PIC_OPACITY)
-    }
-
-    pub fn pic_blur(&self) -> i32 {
-        self.int(Self::KEY_PIC_BLUR)
-    }
-
-    pub fn set_background_enabled(&self, background_enabled: bool) -> Result<(), glib::BoolError> {
-        self.set_boolean(Self::KEY_IS_BACKGROUND_ENABLED, background_enabled)
-    }
-
-    pub fn background_enabled(&self) -> bool {
-        self.boolean(Self::KEY_IS_BACKGROUND_ENABLED)
     }
 }
 

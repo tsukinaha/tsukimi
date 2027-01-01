@@ -15,8 +15,8 @@ pub struct Danmaku {
 }
 
 pub struct ScrollingDanmaku {
-    pub danmaku: Danmaku,
-    pub visual: DanmakuVisual,
+    pub visual: Option<DanmakuVisual>,
+    pub(crate) source_index: Option<usize>,
     pub x: f32,
     pub row: usize,
     pub velocity_x: f32,
@@ -24,8 +24,8 @@ pub struct ScrollingDanmaku {
 }
 
 pub struct CenterDanmaku {
-    pub danmaku: Danmaku,
-    pub visual: DanmakuVisual,
+    pub visual: Option<DanmakuVisual>,
+    pub(crate) source_index: Option<usize>,
     pub width: f32,
     pub row: usize,
     pub remaining_time: f32,
@@ -79,7 +79,7 @@ impl From<u32> for Intensity {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Color {
     pub r: u8,
     pub g: u8,

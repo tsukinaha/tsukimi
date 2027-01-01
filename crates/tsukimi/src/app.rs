@@ -68,7 +68,7 @@ mod imp {
             self.parent_constructed();
             self.update_accent_provider();
             #[cfg(target_os = "windows")]
-            self.update_ui_font_size();
+            self.apply_windows_ui_font();
 
             SETTINGS.connect_changed(
                 Some("use-custom-accent-color"),
@@ -84,15 +84,6 @@ mod imp {
                     #[weak(rename_to = obj)]
                     self.obj(),
                     move |_, _| obj.imp().update_accent_provider()
-                ),
-            );
-            #[cfg(target_os = "windows")]
-            SETTINGS.connect_changed(
-                Some("ui-font-size"),
-                glib::clone!(
-                    #[weak(rename_to = obj)]
-                    self.obj(),
-                    move |_, _| obj.imp().update_ui_font_size()
                 ),
             );
 
@@ -177,18 +168,21 @@ mod imp {
         }
 
         #[cfg(target_os = "windows")]
-        fn update_ui_font_size(&self) {
+        fn apply_windows_ui_font(&self) {
             let Some(settings) = gtk::Settings::default() else {
                 return;
             };
-            let base = default_ui_font_name(&settings);
-            let size = SETTINGS.ui_font_size();
-            if size <= 0 {
-                settings.set_gtk_font_name(Some(base));
+            let font_name = if let Some(family) = crate::platform::bundled_ui_font_family() {
+                format!("{family} {WINDOWS_UI_FONT_PT}")
             } else {
-                let overridden = font_name_with_size(base, size);
-                settings.set_gtk_font_name(Some(&overridden));
-            }
+                let base = settings
+                    .gtk_font_name()
+                    .map(|name| name.to_string())
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| format!("Sans {WINDOWS_UI_FONT_PT}"));
+                font_name_with_size(&base, WINDOWS_UI_FONT_PT)
+            };
+            settings.set_gtk_font_name(Some(&font_name));
         }
     }
 
@@ -533,41 +527,7 @@ impl TsukimiApplication {
 }
 
 #[cfg(any(target_os = "windows", test))]
-pub(crate) const UI_FONT_SIZE_MIN: i32 = 8;
-#[cfg(any(target_os = "windows", test))]
-pub(crate) const UI_FONT_SIZE_MAX: i32 = 24;
-#[cfg(any(target_os = "windows", test))]
-const DEFAULT_FALLBACK_FONT_PT: i32 = 11;
-
-#[cfg(target_os = "windows")]
-static DEFAULT_UI_FONT_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-
-#[cfg(target_os = "windows")]
-fn default_ui_font_name(settings: &gtk::Settings) -> &'static str {
-    DEFAULT_UI_FONT_NAME
-        .get_or_init(|| {
-            if let Some(family) = crate::platform::bundled_ui_font_family() {
-                return format!("{family} {DEFAULT_FALLBACK_FONT_PT}");
-            }
-            let base = settings
-                .gtk_font_name()
-                .map(|name| name.to_string())
-                .filter(|name| !name.trim().is_empty())
-                .unwrap_or_else(|| format!("Sans {DEFAULT_FALLBACK_FONT_PT}"));
-            font_name_with_size(&base, DEFAULT_FALLBACK_FONT_PT)
-        })
-        .as_str()
-}
-
-#[cfg(target_os = "windows")]
-pub(crate) fn default_ui_font_size_pt() -> i32 {
-    if let Some(name) = DEFAULT_UI_FONT_NAME.get() {
-        return font_size_pt_from_name(name);
-    }
-    gtk::Settings::default()
-        .map(|settings| font_size_pt_from_name(default_ui_font_name(&settings)))
-        .unwrap_or(DEFAULT_FALLBACK_FONT_PT)
-}
+const WINDOWS_UI_FONT_PT: i32 = 12;
 
 #[cfg(any(target_os = "windows", test))]
 fn font_name_with_size(base_font_name: &str, size_pt: i32) -> String {
@@ -575,21 +535,8 @@ fn font_name_with_size(base_font_name: &str, size_pt: i32) -> String {
     if desc.family().is_none() {
         desc.set_family("Sans");
     }
-    desc.set_size(size_pt.clamp(UI_FONT_SIZE_MIN, UI_FONT_SIZE_MAX) * gtk::pango::SCALE);
+    desc.set_size(size_pt * gtk::pango::SCALE);
     desc.to_string()
-}
-
-#[cfg(any(target_os = "windows", test))]
-fn font_size_pt_from_name(font_name: &str) -> i32 {
-    let desc = gtk::pango::FontDescription::from_string(font_name);
-    let size = desc.size();
-    if size > 0 && !desc.is_size_absolute() {
-        ((size as f64) / (gtk::pango::SCALE as f64))
-            .round()
-            .clamp(UI_FONT_SIZE_MIN as f64, UI_FONT_SIZE_MAX as f64) as i32
-    } else {
-        DEFAULT_FALLBACK_FONT_PT
-    }
 }
 
 #[cfg(test)]
@@ -597,15 +544,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ui_font_size_preserves_family_and_clamps() {
-        assert_eq!(font_name_with_size("Segoe UI 9", 11), "Segoe UI 11");
+    fn windows_ui_font_sets_fixed_12pt() {
         assert_eq!(
-            font_name_with_size("LXGW WenKai Screen 11", 13),
-            "LXGW WenKai Screen 13"
+            font_name_with_size("Segoe UI 9", WINDOWS_UI_FONT_PT),
+            "Segoe UI 12"
         );
-        assert_eq!(font_name_with_size("Segoe UI 9", 4), "Segoe UI 8");
-        assert_eq!(font_name_with_size("Segoe UI 9", 40), "Segoe UI 24");
-        assert_eq!(font_size_pt_from_name("LXGW WenKai Screen 11"), 11);
-        assert_eq!(font_size_pt_from_name("Sans"), DEFAULT_FALLBACK_FONT_PT);
+        assert_eq!(
+            font_name_with_size("LXGW WenKai Screen 11", WINDOWS_UI_FONT_PT),
+            "LXGW WenKai Screen 12"
+        );
+        assert_eq!(font_name_with_size("", WINDOWS_UI_FONT_PT), "Sans 12");
     }
 }

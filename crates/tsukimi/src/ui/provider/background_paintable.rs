@@ -14,7 +14,8 @@ mod imp {
     };
 
     use super::*;
-    use crate::ui::models::SETTINGS;
+
+    const BACKGROUND_BLUR_RADIUS: f64 = 40.0;
 
     #[derive(Default)]
     pub struct BackgroundPaintable {
@@ -64,7 +65,7 @@ mod imp {
 
             let rect =
                 graphene::Rect::new(dx as f32, dy as f32, new_width as f32, new_height as f32);
-            snapshot.push_blur(SETTINGS.pic_blur() as f64);
+            snapshot.push_blur(BACKGROUND_BLUR_RADIUS);
             snapshot.append_texture(&texture, &rect);
             snapshot.pop();
         }

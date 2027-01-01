@@ -33,7 +33,15 @@ impl DanmakuQueue {
         self.pop_to_time_iter(time).cloned().collect()
     }
 
-    pub fn pop_to_time_iter(&mut self, time: f64) -> impl Iterator<Item = &Danmaku> + '_ {
+    pub fn is_empty(&self) -> bool {
+        self.all_queue.is_empty()
+    }
+
+    pub fn get(&self, index: usize) -> Option<&Danmaku> {
+        self.all_queue.get(index)
+    }
+
+    pub fn pop_to_time_range(&mut self, time: f64) -> std::ops::Range<usize> {
         let start_index = self.next_index;
         while self
             .all_queue
@@ -42,7 +50,12 @@ impl DanmakuQueue {
         {
             self.next_index += 1;
         }
-        self.all_queue[start_index..self.next_index].iter()
+        start_index..self.next_index
+    }
+
+    pub fn pop_to_time_iter(&mut self, time: f64) -> impl Iterator<Item = &Danmaku> + '_ {
+        let range = self.pop_to_time_range(time);
+        self.all_queue[range].iter()
     }
 
     pub fn reset_time(&mut self, time: f64) {

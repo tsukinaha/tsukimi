@@ -57,11 +57,6 @@
       <default>true</default>
       <summary>Whether to override the system accent color</summary>
     </key>
-    <key name="ui-font-size" type="i">
-      <default>0</default>
-      <range min="0" max="24"/>
-      <summary>Global UI font size override in points on Windows (0 follows system default)</summary>
-    </key>
     <key name="item-text-display" type="s">
       <default>"compact"</default>
       <summary>Item text display mode</summary>
@@ -71,10 +66,6 @@
       <default>"integrated"</default>
       <summary>Item card style</summary>
       <description>integrated or separated</description>
-    </key>
-    <key name="root-pic" type="s">
-      <default>""</default>
-      <summary>Default Background Path</summary>
     </key>
     <key name="mpv-seek-forward-step" type="i">
       <default>20</default>
@@ -96,14 +87,6 @@
       <default>1</default>
       <summary>Default threads</summary>
     </key>
-    <key name="pic-opacity" type="i">
-      <default>15</default>
-      <summary>Background Opacity</summary>
-    </key>
-    <key name="pic-blur" type="i">
-      <default>15</default>
-      <summary>Background Blur Radius</summary>
-    </key>
     <key name="list-sort-order" type="i">
       <default>0</default>
       <summary>Default list sort</summary>
@@ -112,17 +95,9 @@
       <default>5</default>
       <summary>Default list sort</summary>
     </key>
-    <key name="is-blurenabled" type="b">
-      <default>false</default>
-      <summary>Whether to enable blur background</summary>
-    </key>
     <key name="mpv-config" type="b">
       <default>false</default>
       <summary>Whether to use external mpv config</summary>
-    </key>
-    <key name="is-backgroundenabled" type="b">
-      <default>true</default>
-      <summary>Whether to enable background</summary>
     </key>
     <key name="mpv-deband" type="b">
       <default>false</default>
@@ -157,6 +132,10 @@
       <default>1.0</default>
       <summary>Danmaku speed factor</summary>
     </key>
+    <key name="mpv-danmaku-font-family" type="s">
+      <default>""</default>
+      <summary>Danmaku font family</summary>
+    </key>
     <key name="mpv-danmaku-font-size" type="d">
       <default>24.0</default>
       <summary>Danmaku font size</summary>
@@ -182,6 +161,10 @@
     <key name="mpv-danmaku-shadow-offset" type="d">
       <default>1.0</default>
       <summary>Danmaku shadow offset</summary>
+    </key>
+    <key name="mpv-danmaku-shadow-radius" type="d">
+      <default>0.0</default>
+      <summary>Danmaku shadow radius</summary>
     </key>
     <key name="mpv-hwdec" type="i">
       <default>1</default>

@@ -136,6 +136,8 @@ pub mod imp {
         #[template_child]
         pub danmaku_speed_spin: TemplateChild<adw::SpinRow>,
         #[template_child]
+        pub font_button: TemplateChild<gtk::FontDialogButton>,
+        #[template_child]
         pub font_size_spin: TemplateChild<adw::SpinRow>,
         #[template_child]
         pub font_weight_row: TemplateChild<crate::ui::mpv::DanmakuScaleRow>,
@@ -147,6 +149,10 @@ pub mod imp {
         pub outline_spin: TemplateChild<adw::SpinRow>,
         #[template_child]
         pub shadow_spin: TemplateChild<adw::SpinRow>,
+        #[template_child]
+        pub shadow_radius_spin: TemplateChild<adw::SpinRow>,
+
+        pub syncing_font: Cell<bool>,
 
         #[property(get, set = Self::set_enabled, explicit_notify)]
         pub enabled: Cell<bool>,
@@ -249,19 +255,35 @@ impl DanmakuPopover {
         SETTINGS.bind_mpv_danmaku_enabled(&imp.danmaku_switch.get(), "active");
         SETTINGS.bind_mpv_danmaku_opacity(&imp.danmaku_opacity_spin.get(), "value");
         SETTINGS.bind_mpv_danmaku_speed_factor(&imp.danmaku_speed_spin.get(), "value");
+        SETTINGS.bind_mpv_danmaku_font_family(&danmakw, "font-family");
         SETTINGS.bind_mpv_danmaku_font_size(&imp.font_size_spin.get(), "value");
+
+        let saved_font = SETTINGS.mpv_danmaku_font_family();
+        let display_font = if saved_font.trim().is_empty() {
+            self.system_font_family()
+        } else {
+            Some(saved_font.trim().to_string())
+        };
+        if let Some(family) = display_font {
+            let mut desc = gtk::pango::FontDescription::new();
+            desc.set_family(&family);
+            imp.syncing_font.set(true);
+            imp.font_button.set_font_desc(&desc);
+            imp.syncing_font.set(false);
+        }
         SETTINGS.bind_mpv_danmaku_font_weight(&imp.font_weight_row.get(), "value");
         SETTINGS.bind_mpv_danmaku_intensity(&imp.intensity_row.get(), "value");
         SETTINGS.bind_mpv_danmaku_spacing_factor(&imp.spacing_spin.get(), "value");
         SETTINGS.bind_mpv_danmaku_outline_size(&imp.outline_spin.get(), "value");
         SETTINGS.bind_mpv_danmaku_shadow_offset(&imp.shadow_spin.get(), "value");
+        SETTINGS.bind_mpv_danmaku_shadow_radius(&imp.shadow_radius_spin.get(), "value");
 
         imp.danmaku_switch
             .bind_property("active", self, "enabled")
             .flags(glib::BindingFlags::SYNC_CREATE)
             .build();
         imp.danmaku_opacity_spin
-            .bind_property("value", &danmakw, "opacity")
+            .bind_property("value", &danmakw, "danmaku-opacity")
             .flags(glib::BindingFlags::SYNC_CREATE)
             .build();
         imp.danmaku_speed_spin
@@ -294,6 +316,44 @@ impl DanmakuPopover {
             .bind_property("value", &danmakw, "shadow-offset")
             .flags(glib::BindingFlags::SYNC_CREATE)
             .build();
+        imp.shadow_radius_spin
+            .bind_property("value", &danmakw, "shadow-radius")
+            .flags(glib::BindingFlags::SYNC_CREATE)
+            .build();
+    }
+
+    fn system_font_family(&self) -> Option<String> {
+        self.pango_context()
+            .font_description()
+            .and_then(|desc| desc.family())
+            .map(|family| family.to_string())
+            .filter(|family| !family.trim().is_empty())
+            .or_else(|| {
+                gtk::Settings::default()
+                    .and_then(|settings| settings.gtk_font_name())
+                    .and_then(|name| {
+                        gtk::pango::FontDescription::from_string(&name)
+                            .family()
+                            .map(|family| family.to_string())
+                    })
+                    .filter(|family| !family.trim().is_empty())
+            })
+    }
+
+    #[template_callback]
+    fn on_font_changed(&self, _param: glib::ParamSpec, button: gtk::FontDialogButton) {
+        if self.imp().syncing_font.get() {
+            return;
+        }
+        let family = button
+            .font_desc()
+            .and_then(|desc| desc.family())
+            .map(|family| family.to_string())
+            .unwrap_or_default();
+        let _ = SETTINGS.set_mpv_danmaku_font_family(&family);
+        if let Some(page) = self.imp().page.upgrade() {
+            page.danmakw().set_font_family(family);
+        }
     }
 
     #[template_callback]

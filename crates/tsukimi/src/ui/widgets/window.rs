@@ -1,8 +1,5 @@
-use std::path::PathBuf;
-
 use adw::prelude::*;
 use gettextrs::gettext;
-use gio::Settings;
 use gtk::{
     Widget,
     subclass::prelude::*,
@@ -245,7 +242,6 @@ mod imp {
                 #[weak(rename_to = obj)]
                 obj,
                 async move {
-                    obj.setup_rootpic();
                     obj.reload_servers();
                     obj.try_auto_select_server().await;
                     obj.set_shortcuts();
@@ -291,7 +287,6 @@ use super::{
     utils::GlobalToast,
 };
 use crate::{
-    APP_ID,
     client::{
         Account,
         jellyfin_client::JELLYFIN_CLIENT,
@@ -715,67 +710,26 @@ impl Window {
     }
 
     pub fn set_rootpic(&self, file: gio::File) {
-        let settings = Settings::new(APP_ID);
-
-        if !settings.boolean("is-backgroundenabled") {
-            return;
-        }
+        const BACKGROUND_OPACITY: f64 = 0.20;
 
         let backgroundstack = &self.imp().backgroundstack;
-        let pic: gtk::Picture = if settings.boolean("is-blurenabled") {
-            let paintbale =
-                crate::ui::provider::background_paintable::BackgroundPaintable::default();
-            paintbale.set_pic(file);
-            gtk::Picture::builder()
-                .paintable(&paintbale)
-                .halign(gtk::Align::Fill)
-                .valign(gtk::Align::Fill)
-                .hexpand(true)
-                .vexpand(true)
-                .content_fit(gtk::ContentFit::Cover)
-                .build()
-        } else {
-            gtk::Picture::builder()
-                .halign(gtk::Align::Fill)
-                .valign(gtk::Align::Fill)
-                .hexpand(true)
-                .vexpand(true)
-                .content_fit(gtk::ContentFit::Cover)
-                .file(&file)
-                .build()
-        };
-        let opacity = settings.int("pic-opacity");
-        pic.set_opacity(opacity as f64 / 100.0);
+        let paintable = crate::ui::provider::background_paintable::BackgroundPaintable::default();
+        paintable.set_pic(file);
+        let pic = gtk::Picture::builder()
+            .paintable(&paintable)
+            .halign(gtk::Align::Fill)
+            .valign(gtk::Align::Fill)
+            .hexpand(true)
+            .vexpand(true)
+            .content_fit(gtk::ContentFit::Cover)
+            .opacity(BACKGROUND_OPACITY)
+            .build();
         backgroundstack.add_child(&pic);
         backgroundstack.set_visible_child(&pic);
 
         if backgroundstack.observe_children().n_items() > 2
             && let Some(child) = backgroundstack.first_child()
         {
-            backgroundstack.remove(&child);
-        }
-    }
-
-    pub fn setup_rootpic(&self) {
-        let pic = SETTINGS.root_pic();
-        let pathbuf = PathBuf::from(pic);
-        if pathbuf.exists() {
-            let file = gio::File::for_path(&pathbuf);
-            self.set_rootpic(file);
-        }
-    }
-
-    pub fn set_picopacity(&self, opacity: i32) {
-        if let Some(child) = self.imp().backgroundstack.last_child() {
-            let pic = child.downcast::<gtk::Picture>().unwrap();
-            pic.set_opacity(opacity as f64 / 100.0);
-        }
-    }
-
-    pub fn clear_pic(&self) {
-        let imp = self.imp();
-        let backgroundstack = imp.backgroundstack.get();
-        if let Some(child) = backgroundstack.last_child() {
             backgroundstack.remove(&child);
         }
     }

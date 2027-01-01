@@ -61,8 +61,6 @@ mod imp {
         #[template_child]
         pub sidebarcontrol: TemplateChild<adw::SwitchRow>,
         #[template_child]
-        pub backgroundspinrow: TemplateChild<adw::SpinRow>,
-        #[template_child]
         pub threadspinrow: TemplateChild<adw::SpinRow>,
         #[template_child]
         pub refresh_control: TemplateChild<adw::SwitchRow>,
@@ -78,16 +76,6 @@ mod imp {
         pub card_style_group: TemplateChild<adw::ToggleGroup>,
         #[template_child]
         pub custom_accent_color_control: TemplateChild<adw::SwitchRow>,
-        #[template_child]
-        pub ui_font_size_spinrow: TemplateChild<adw::SpinRow>,
-        #[template_child]
-        pub ui_font_size_reset: TemplateChild<gtk::Button>,
-        #[template_child]
-        pub backgroundblurspinrow: TemplateChild<adw::SpinRow>,
-        #[template_child]
-        pub backgroundblurcontrol: TemplateChild<adw::SwitchRow>,
-        #[template_child]
-        pub backgroundcontrol: TemplateChild<gtk::Switch>,
         #[template_child]
         pub color: TemplateChild<gtk::ColorDialogButton>,
         #[template_child]
@@ -145,9 +133,6 @@ mod imp {
 
         pub now_editing_descriptor: RefCell<Option<Descriptor>>,
 
-        #[cfg(target_os = "windows")]
-        pub syncing_ui_font_size: Cell<bool>,
-
         pub descriptor_grab_x: Cell<f64>,
         pub descriptor_grab_y: Cell<f64>,
     }
@@ -166,20 +151,6 @@ mod imp {
                 None,
                 |set, _action, _parameter| async move {
                     set.cacheclear().await;
-                },
-            );
-            klass.install_action_async(
-                "setting.rootpic",
-                None,
-                |set, _action, _parameter| async move {
-                    set.set_rootpic().await;
-                },
-            );
-            klass.install_action(
-                "setting.backgroundclear",
-                None,
-                move |set, _action, _parameter| {
-                    set.clearpic();
                 },
             );
             klass.install_action(
@@ -209,8 +180,6 @@ mod imp {
             self.parent_constructed();
             let obj = self.obj();
             obj.set_sidebar();
-            obj.set_picopactiy();
-            obj.set_pic();
             obj.set_color();
             obj.bind_settings();
             obj.refersh_descriptors();
@@ -294,80 +263,8 @@ impl AccountSettings {
         self.toast(gettext("Cache Cleared"))
     }
 
-    pub async fn set_rootpic(&self) {
-        let images_filter = gtk::FileFilter::new();
-        images_filter.set_name(Some("Image"));
-        images_filter.add_pixbuf_formats();
-        let model = gio::ListStore::new::<gtk::FileFilter>();
-        model.append(&images_filter);
-        let window = self.window();
-        let filedialog = gtk::FileDialog::builder()
-            .modal(true)
-            .title("Select a picture")
-            .filters(&model)
-            .build();
-        match filedialog.open_future(Some(&window)).await {
-            Ok(file) => {
-                let file_path = file.path().unwrap().display().to_string();
-                let _ = SETTINGS.set_root_pic(&file_path);
-                window.set_rootpic(file);
-            }
-            Err(_) => self.toast(gettext("No file selected")),
-        };
-    }
-
-    pub fn set_picopactiy(&self) {
-        let imp = self.imp();
-        imp.backgroundspinrow
-            .set_value(SETTINGS.pic_opacity().into());
-        imp.backgroundspinrow.connect_value_notify(glib::clone!(
-            #[weak(rename_to = obj)]
-            self,
-            move |control| {
-                let _ = SETTINGS.set_pic_opacity(control.value() as i32);
-                let window = obj.window();
-                window.set_picopacity(control.value() as i32);
-            }
-        ));
-    }
-
-    pub fn set_pic(&self) {
-        let imp = self.imp();
-        imp.backgroundcontrol
-            .set_active(SETTINGS.background_enabled());
-        imp.backgroundcontrol.connect_active_notify(glib::clone!(
-            #[weak(rename_to = obj)]
-            self,
-            move |control| {
-                let _ = SETTINGS.set_background_enabled(control.is_active());
-                if !control.is_active() {
-                    let window = obj.window();
-                    window.clear_pic();
-                }
-            }
-        ));
-    }
-
-    pub fn clearpic(&self) {
-        glib::spawn_future_local(glib::clone!(
-            #[weak(rename_to = obj)]
-            self,
-            async move {
-                let window = obj.window();
-                window.clear_pic();
-            }
-        ));
-        let _ = SETTINGS.set_root_pic("");
-    }
-
     pub fn bind_settings(&self) {
         let imp = self.imp();
-        SETTINGS
-            .bind("is-blurenabled", &imp.backgroundblurcontrol.get(), "active")
-            .build();
-        SETTINGS
-            .bind("pic-blur", &imp.backgroundblurspinrow.get(), "value")
-            .build();
         SETTINGS
             .bind("mpv-config", &imp.config_switchrow.get(), "active")
             .build();
@@ -460,9 +357,6 @@ impl AccountSettings {
             )
             .build();
 
-        #[cfg(target_os = "windows")]
-        self.setup_ui_font_size();
-
         if JELLYFIN_CLIENT.session().account.user_id.is_empty() {
             return;
         }
@@ -487,56 +381,6 @@ impl AccountSettings {
                 {
                     obj.imp().avatar.set_custom_image(Some(&texture));
                 }
-            }
-        ));
-    }
-
-    #[cfg(target_os = "windows")]
-    fn setup_ui_font_size(&self) {
-        let imp = self.imp();
-        let spin = imp.ui_font_size_spinrow.get();
-        let reset = imp.ui_font_size_reset.get();
-
-        spin.set_visible(true);
-
-        let configured = SETTINGS.ui_font_size();
-        let initial_pt = if configured > 0 {
-            configured.clamp(crate::app::UI_FONT_SIZE_MIN, crate::app::UI_FONT_SIZE_MAX)
-        } else {
-            crate::app::default_ui_font_size_pt()
-        };
-
-        imp.syncing_ui_font_size.set(true);
-        spin.set_value(initial_pt as f64);
-        reset.set_sensitive(configured > 0);
-        imp.syncing_ui_font_size.set(false);
-
-        spin.connect_value_notify(glib::clone!(
-            #[weak(rename_to = obj)]
-            self,
-            move |control| {
-                let imp = obj.imp();
-                if imp.syncing_ui_font_size.get() {
-                    return;
-                }
-                let size = (control.value().round() as i32)
-                    .clamp(crate::app::UI_FONT_SIZE_MIN, crate::app::UI_FONT_SIZE_MAX);
-                let _ = SETTINGS.set_ui_font_size(size);
-                imp.ui_font_size_reset.set_sensitive(true);
-            }
-        ));
-
-        reset.connect_clicked(glib::clone!(
-            #[weak(rename_to = obj)]
-            self,
-            move |_| {
-                let imp = obj.imp();
-                imp.syncing_ui_font_size.set(true);
-                let _ = SETTINGS.set_ui_font_size(0);
-                imp.ui_font_size_spinrow
-                    .set_value(crate::app::default_ui_font_size_pt() as f64);
-                imp.ui_font_size_reset.set_sensitive(false);
-                imp.syncing_ui_font_size.set(false);
             }
         ));
     }
