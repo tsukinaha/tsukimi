@@ -152,6 +152,25 @@
                           </object>
                         </child>
                         <child>
+                          <object class="AdwActionRow">
+                            <property name="title" translatable="yes">Font</property>
+                            <property name="activatable-widget">font_button</property>
+                            <child type="suffix">
+                              <object class="GtkFontDialogButton" id="font_button">
+                                <property name="valign">center</property>
+                                <property name="level">family</property>
+                                <signal name="notify::font-desc" handler="on_font_changed" swapped="yes"/>
+                                <property name="dialog">
+                                  <object class="GtkFontDialog"/>
+                                </property>
+                                <style>
+                                  <class name="flat"/>
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
                           <object class="AdwSpinRow" id="font_size_spin">
                             <property name="title" translatable="yes">Font Size</property>
                             <property name="digits">0</property>
@@ -248,6 +267,22 @@
                                 <property name="lower">0</property>
                                 <property name="upper">5</property>
                                 <property name="value">1</property>
+                                <property name="step-increment">0.5</property>
+                                <property name="page-increment">1</property>
+                              </object>
+                            </property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwSpinRow" id="shadow_radius_spin">
+                            <property name="title" translatable="yes">Shadow Radius</property>
+                            <property name="subtitle" translatable="yes">px</property>
+                            <property name="digits">1</property>
+                            <property name="adjustment">
+                              <object class="GtkAdjustment">
+                                <property name="lower">0</property>
+                                <property name="upper">12</property>
+                                <property name="value">0</property>
                                 <property name="step-increment">0.5</property>
                                 <property name="page-increment">1</property>
                               </object>

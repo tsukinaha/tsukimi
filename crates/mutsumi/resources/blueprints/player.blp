@@ -88,7 +88,7 @@ template $MutsumiPlayer: Adw.Bin {
                     hexpand: "true";
                     vexpand: "true";
                     visible: bind danmaku_switch.active;
-                    opacity: bind danmaku_opacity.value;
+                    danmaku-opacity: bind danmaku_opacity.value;
                     speed-factor: bind danmaku_speed_spin.value;
                     font-size: bind font_size_spin.value;
                     font-weight: bind font_weight_row.value;
@@ -96,6 +96,7 @@ template $MutsumiPlayer: Adw.Bin {
                     spacing-factor: bind spacing_spin.value;
                     outline-px: bind outline_spin.value;
                     shadow-offset: bind shadow_spin.value;
+                    shadow-radius: bind shadow_radius_spin.value;
                 }
 
                 [overlay]
@@ -662,6 +663,20 @@ Popover danmaku_popover {
                     lower: 0;
                     upper: 5;
                     value: 1;
+                    step-increment: 0.5;
+                    page-increment: 1;
+                };
+            }
+
+            Adw.SpinRow shadow_radius_spin {
+                title: _("Shadow Radius");
+                subtitle: _("px");
+                digits: 1;
+
+                adjustment: Adjustment {
+                    lower: 0;
+                    upper: 12;
+                    value: 0;
                     step-increment: 0.5;
                     page-increment: 1;
                 };

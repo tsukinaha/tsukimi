@@ -76,12 +76,14 @@ impl Settings {
     const KEY_MPV_DANMAKU_ENABLED: &'static str = "is-danmaku-enabled";
     const KEY_MPV_DANMAKU_OPACITY: &'static str = "mpv-danmaku-opacity";
     const KEY_MPV_DANMAKU_SPEED_FACTOR: &'static str = "mpv-danmaku-speed-factor";
+    const KEY_MPV_DANMAKU_FONT_FAMILY: &'static str = "mpv-danmaku-font-family";
     const KEY_MPV_DANMAKU_FONT_SIZE: &'static str = "mpv-danmaku-font-size";
     const KEY_MPV_DANMAKU_FONT_WEIGHT: &'static str = "mpv-danmaku-font-weight";
     const KEY_MPV_DANMAKU_INTENSITY: &'static str = "mpv-danmaku-intensity";
     const KEY_MPV_DANMAKU_SPACING_FACTOR: &'static str = "mpv-danmaku-spacing-factor";
     const KEY_MPV_DANMAKU_OUTLINE_SIZE: &'static str = "mpv-danmaku-outline-size";
     const KEY_MPV_DANMAKU_SHADOW_OFFSET: &'static str = "mpv-danmaku-shadow-offset";
+    const KEY_MPV_DANMAKU_SHADOW_RADIUS: &'static str = "mpv-danmaku-shadow-radius";
     const KEY_REC2100_PQ_ENABLED: &'static str = "is-rec2100-pq-enabled";
     const KEY_DANMAKU_CACHE_MAP: &'static str = "danmaku-cache-map";
     const KEY_MPV_PLAYBACK_SPEED: &'static str = "mpv-playback-speed";
@@ -155,6 +157,18 @@ impl Settings {
         self.bind_setting(Self::KEY_MPV_DANMAKU_SPEED_FACTOR, object, property);
     }
 
+    pub fn bind_mpv_danmaku_font_family(&self, object: &impl IsA<glib::Object>, property: &str) {
+        self.bind_setting(Self::KEY_MPV_DANMAKU_FONT_FAMILY, object, property);
+    }
+
+    pub fn mpv_danmaku_font_family(&self) -> String {
+        self.string(Self::KEY_MPV_DANMAKU_FONT_FAMILY).to_string()
+    }
+
+    pub fn set_mpv_danmaku_font_family(&self, family: &str) -> Result<(), glib::BoolError> {
+        self.set_string(Self::KEY_MPV_DANMAKU_FONT_FAMILY, family)
+    }
+
     pub fn bind_mpv_danmaku_font_size(&self, object: &impl IsA<glib::Object>, property: &str) {
         self.bind_setting(Self::KEY_MPV_DANMAKU_FONT_SIZE, object, property);
     }
@@ -177,6 +191,10 @@ impl Settings {
 
     pub fn bind_mpv_danmaku_shadow_offset(&self, object: &impl IsA<glib::Object>, property: &str) {
         self.bind_setting(Self::KEY_MPV_DANMAKU_SHADOW_OFFSET, object, property);
+    }
+
+    pub fn bind_mpv_danmaku_shadow_radius(&self, object: &impl IsA<glib::Object>, property: &str) {
+        self.bind_setting(Self::KEY_MPV_DANMAKU_SHADOW_RADIUS, object, property);
     }
 
     pub fn rec2100_pq_enabled(&self) -> bool {

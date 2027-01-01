@@ -132,6 +132,10 @@
       <default>1.0</default>
       <summary>Danmaku speed factor</summary>
     </key>
+    <key name="mpv-danmaku-font-family" type="s">
+      <default>""</default>
+      <summary>Danmaku font family</summary>
+    </key>
     <key name="mpv-danmaku-font-size" type="d">
       <default>24.0</default>
       <summary>Danmaku font size</summary>
@@ -157,6 +161,10 @@
     <key name="mpv-danmaku-shadow-offset" type="d">
       <default>1.0</default>
       <summary>Danmaku shadow offset</summary>
+    </key>
+    <key name="mpv-danmaku-shadow-radius" type="d">
+      <default>0.0</default>
+      <summary>Danmaku shadow radius</summary>
     </key>
     <key name="mpv-hwdec" type="i">
       <default>1</default>
