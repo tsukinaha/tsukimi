@@ -125,7 +125,8 @@ jobs:
           bash windows/scripts/build-patched-gtk4.sh \
             "$GITHUB_WORKSPACE/windows/.gtk4-cache" \
             "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-dcomp-dxgi-perf.patch" \
-            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-d3d12-renderer.patch"
+            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-d3d12-renderer.patch" \
+            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-fractional-scale.patch"
 
       - name: Build tsukimi-${{ matrix.target }}
         shell: msys2 {0}
@@ -153,6 +154,12 @@ jobs:
           if [ -d "/${{ matrix.msystem }}/etc/fonts" ]; then
             cp -rvL "/${{ matrix.msystem }}/etc/fonts" etc/
           fi
+          mkdir -p etc/fonts share/fonts
+          cp -v "$GITHUB_WORKSPACE/windows/fonts/local.conf" etc/fonts/local.conf
+          curl -fsSL -o share/fonts/LXGWWenKaiScreen.ttf \
+            "https://github.com/lxgw/LxgwWenKai-Screen/releases/download/v1.520/LXGWWenKaiScreen.ttf"
+          curl -fsSL -o share/fonts/LXGWWenKaiMonoScreen.ttf \
+            "https://github.com/lxgw/LxgwWenKai-Screen/releases/download/v1.520/LXGWWenKaiMonoScreen.ttf"
 
           if [ -d "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" ]; then
             if command -v gdk-pixbuf-query-loaders.exe >/dev/null 2>&1; then

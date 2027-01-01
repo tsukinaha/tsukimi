@@ -537,7 +537,7 @@ pub(crate) const UI_FONT_SIZE_MIN: i32 = 8;
 #[cfg(any(target_os = "windows", test))]
 pub(crate) const UI_FONT_SIZE_MAX: i32 = 24;
 #[cfg(any(target_os = "windows", test))]
-const DEFAULT_FALLBACK_FONT_PT: i32 = 10;
+const DEFAULT_FALLBACK_FONT_PT: i32 = 11;
 
 #[cfg(target_os = "windows")]
 static DEFAULT_UI_FONT_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -546,11 +546,15 @@ static DEFAULT_UI_FONT_NAME: std::sync::OnceLock<String> = std::sync::OnceLock::
 fn default_ui_font_name(settings: &gtk::Settings) -> &'static str {
     DEFAULT_UI_FONT_NAME
         .get_or_init(|| {
-            settings
+            if let Some(family) = crate::platform::bundled_ui_font_family() {
+                return format!("{family} {DEFAULT_FALLBACK_FONT_PT}");
+            }
+            let base = settings
                 .gtk_font_name()
                 .map(|name| name.to_string())
                 .filter(|name| !name.trim().is_empty())
-                .unwrap_or_else(|| format!("Sans {DEFAULT_FALLBACK_FONT_PT}"))
+                .unwrap_or_else(|| format!("Sans {DEFAULT_FALLBACK_FONT_PT}"));
+            font_name_with_size(&base, DEFAULT_FALLBACK_FONT_PT)
         })
         .as_str()
 }
@@ -594,14 +598,14 @@ mod tests {
 
     #[test]
     fn ui_font_size_preserves_family_and_clamps() {
-        assert_eq!(font_name_with_size("Segoe UI 9", 12), "Segoe UI 12");
+        assert_eq!(font_name_with_size("Segoe UI 9", 11), "Segoe UI 11");
         assert_eq!(
-            font_name_with_size("Microsoft YaHei UI 9", 11),
-            "Microsoft YaHei UI 11"
+            font_name_with_size("LXGW WenKai Screen 11", 13),
+            "LXGW WenKai Screen 13"
         );
         assert_eq!(font_name_with_size("Segoe UI 9", 4), "Segoe UI 8");
         assert_eq!(font_name_with_size("Segoe UI 9", 40), "Segoe UI 24");
-        assert_eq!(font_size_pt_from_name("Segoe UI 9"), 9);
+        assert_eq!(font_size_pt_from_name("LXGW WenKai Screen 11"), 11);
         assert_eq!(font_size_pt_from_name("Sans"), DEFAULT_FALLBACK_FONT_PT);
     }
 }
