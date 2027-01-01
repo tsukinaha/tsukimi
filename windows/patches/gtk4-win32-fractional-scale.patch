@@ -100,7 +100,7 @@ diff -ruN gtk-base/gdk/win32/gdkdisplay-win32.c gtk-frac/gdk/win32/gdkdisplay-wi
 -  if (is_scale_acquired)
 -    return dpix / USER_DEFAULT_SCREEN_DPI > 1 ? dpix / USER_DEFAULT_SCREEN_DPI : 1;
 +  if (is_scale_acquired && dpix > USER_DEFAULT_SCREEN_DPI)
-+    return (double) dpix / (double) USER_DEFAULT_SCREEN_DPI;
++    return gdk_win32_dpi_to_scale (dpix);
    else
 -    return 1;
 +    return 1.0;
@@ -272,7 +272,7 @@ diff -ruN gtk-base/gdk/win32/gdkevents-win32.c gtk-frac/gdk/win32/gdkevents-win3
      *ret_valp = HTCLIENT;
    else
      *ret_valp = HTTRANSPARENT;
-@@ -1313,26 +1317,36 @@
+@@ -1313,26 +1317,34 @@
    GdkWin32Surface *impl = GDK_WIN32_SURFACE (surface);
    GdkDisplay *display = gdk_surface_get_display (surface);
    RECT *rect = (RECT *)msg->lParam;
@@ -283,9 +283,7 @@ diff -ruN gtk-base/gdk/win32/gdkevents-win32.c gtk-frac/gdk/win32/gdkevents-win3
    guint dpi = LOWORD (msg->wParam);
 -
 -  impl->surface_scale = dpi / USER_DEFAULT_SCREEN_DPI;
-+  double new_scale = dpi > USER_DEFAULT_SCREEN_DPI
-+                     ? (double) dpi / (double) USER_DEFAULT_SCREEN_DPI
-+                     : 1.0;
++  double new_scale = gdk_win32_dpi_to_scale (dpi);
  
    /* Don't bother if scales did not change in the end */
 -  if (old_scale == impl->surface_scale)
@@ -314,7 +312,7 @@ diff -ruN gtk-base/gdk/win32/gdkevents-win32.c gtk-frac/gdk/win32/gdkevents-win3
    _gdk_win32_adjust_client_rect (surface, rect);
  
    if (impl->drag_move_resize_context.op != GDK_WIN32_DRAGOP_NONE)
-@@ -1470,8 +1484,8 @@
+@@ -1470,8 +1482,8 @@
    if (impl->hint_flags & GDK_HINT_MIN_SIZE)
      {
        rect.left = rect.top = 0;
@@ -325,7 +323,7 @@ diff -ruN gtk-base/gdk/win32/gdkevents-win32.c gtk-frac/gdk/win32/gdkevents-win3
  
        _gdk_win32_adjust_client_rect (surface, &rect);
  
-@@ -1484,8 +1498,8 @@
+@@ -1484,8 +1496,8 @@
        int maxw, maxh;
  
        rect.left = rect.top = 0;
@@ -336,7 +334,7 @@ diff -ruN gtk-base/gdk/win32/gdkevents-win32.c gtk-frac/gdk/win32/gdkevents-win3
  
        _gdk_win32_adjust_client_rect (surface, &rect);
  
-@@ -1555,8 +1569,8 @@
+@@ -1555,8 +1567,8 @@
            mmi->ptMaxSize.y = nearest_info.rcWork.bottom - nearest_info.rcWork.top;
          }
  
@@ -422,7 +420,7 @@ diff -ruN gtk-base/gdk/win32/gdkprivate-win32.h gtk-frac/gdk/win32/gdkprivate-wi
  #include <gdk/gdkcursorprivate.h>
  #include <gdk/gdkdebugprivate.h>
  #include <gdk/win32/gdksurface-win32.h>
-@@ -87,8 +90,36 @@
+@@ -87,8 +90,54 @@
  gpointer      gdk_win32_display_handle_table_lookup_ (GdkDisplay *display,
                                                        HWND        handle);
  
@@ -430,6 +428,24 @@ diff -ruN gtk-base/gdk/win32/gdkprivate-win32.h gtk-frac/gdk/win32/gdkprivate-wi
 -                                              guint scale);
 +cairo_region_t *_gdk_win32_hrgn_to_region    (HRGN   hrgn,
 +                                              double scale);
++
++static inline double
++gdk_win32_dpi_to_scale (guint dpi)
++{
++  /* Map Windows DPI (96 = 100%) by 5/6 to align libadwaita's 11pt/46px
++   * logical grid with Windows' 9pt/32px density (150% -> 1.25x, etc.).
++   * Snap <= 1.05x (100%-125%) to crisp 1.0x and quantize to 1/120 steps. */
++  double scaled;
++
++  if (dpi <= 96)
++    return 1.0;
++
++  scaled = ((double) dpi / 96.0) * (5.0 / 6.0);
++  if (scaled <= 1.05)
++    return 1.0;
++
++  return round (scaled * 120.0) / 120.0;
++}
 +
 +static inline int
 +gdk_win32_scale_to_device (int    value,
@@ -857,12 +873,14 @@ diff -ruN gtk-base/gdk/win32/gdkwin32dnd-private.h gtk-frac/gdk/win32/gdkwin32dn
 diff -ruN gtk-base/gdk/win32/gdkwin32misc.c gtk-frac/gdk/win32/gdkwin32misc.c
 --- a/gdk/win32/gdkwin32misc.c	2026-11-23 01:37:38.000000000 +0800
 +++ b/gdk/win32/gdkwin32misc.c	2026-12-31 14:21:02.931291023 +0800
-@@ -470,7 +470,7 @@
+@@ -470,7 +470,9 @@
  
                if (dpi >= 96)
                  {
 -                  int xft_dpi = 1024 * dpi / display_win32->surface_scale;
-+                  int xft_dpi = (int) llround (1024.0 * dpi / display_win32->surface_scale);
++                  int xft_dpi = display_win32->dpi_aware_type == PROCESS_DPI_UNAWARE
++                                ? (int) (1024 * dpi)
++                                : (1024 * 96);
                    GDK_NOTE(MISC, g_print ("gdk_screen_get_setting(\"%s\") : %d\n", name, xft_dpi));
                    g_value_set_int (value, xft_dpi);
                    return TRUE;

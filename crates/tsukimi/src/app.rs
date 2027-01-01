@@ -527,7 +527,7 @@ impl TsukimiApplication {
 }
 
 #[cfg(any(target_os = "windows", test))]
-const WINDOWS_UI_FONT_PT: i32 = 12;
+const WINDOWS_UI_FONT_PT: i32 = 11;
 
 #[cfg(any(target_os = "windows", test))]
 fn font_name_with_size(base_font_name: &str, size_pt: i32) -> String {
@@ -544,15 +544,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn windows_ui_font_sets_fixed_12pt() {
+    fn windows_ui_font_sets_fixed_11pt() {
         assert_eq!(
             font_name_with_size("Segoe UI 9", WINDOWS_UI_FONT_PT),
-            "Segoe UI 12"
+            "Segoe UI 11"
         );
         assert_eq!(
-            font_name_with_size("LXGW WenKai Screen 11", WINDOWS_UI_FONT_PT),
-            "LXGW WenKai Screen 12"
+            font_name_with_size("LXGW WenKai Screen 12", WINDOWS_UI_FONT_PT),
+            "LXGW WenKai Screen 11"
         );
-        assert_eq!(font_name_with_size("", WINDOWS_UI_FONT_PT), "Sans 12");
+        assert_eq!(font_name_with_size("", WINDOWS_UI_FONT_PT), "Sans 11");
     }
 }
