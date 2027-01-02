@@ -57,7 +57,6 @@ jobs:
             mingw-w64-${{ matrix.env }}-sassc
             patch
             curl
-            unzip
 
       - name: Setup Rust
         uses: actions-rust-lang/setup-rust-toolchain@v1
@@ -163,21 +162,37 @@ jobs:
           cp -v "$GITHUB_WORKSPACE/windows/fonts/fonts.conf" etc/fonts/fonts.conf
 
           MISANS_CACHE="$GITHUB_WORKSPACE/windows/.misans-cache"
-          if [ ! -f "$MISANS_CACHE/MiSansVF.ttf" ]; then
-            curl -fsSL -o "$MISANS_CACHE/MiSans.zip" "https://hyperos.mi.com/font-download/MiSans.zip"
-            unzip -p "$MISANS_CACHE/MiSans.zip" "*/MiSansVF.ttf" > "$MISANS_CACHE/MiSansVF.ttf"
-            rm -f "$MISANS_CACHE/MiSans.zip"
-          fi
-          if [ ! -f "$MISANS_CACHE/MisansTC-VF.ttf" ]; then
-            curl -fsSL -o "$MISANS_CACHE/MiSans_TC.zip" "https://hyperos.mi.com/font-download/MiSans_TC.zip"
-            unzip -p "$MISANS_CACHE/MiSans_TC.zip" "*/MisansTC VF.ttf" > "$MISANS_CACHE/MisansTC-VF.ttf"
-            rm -f "$MISANS_CACHE/MiSans_TC.zip"
-          fi
-          if [ ! -f "$MISANS_CACHE/MiSansLatinVF.ttf" ]; then
-            curl -fsSL -o "$MISANS_CACHE/MiSans_Latin.zip" "https://hyperos.mi.com/font-download/MiSans_Latin.zip"
-            unzip -p "$MISANS_CACHE/MiSans_Latin.zip" "*/MiSansLatinVF.ttf" > "$MISANS_CACHE/MiSansLatinVF.ttf"
-            rm -f "$MISANS_CACHE/MiSans_Latin.zip"
-          fi
+          extract_font() {
+            local url="$1" member="$2" out_name="$3"
+            local out_path="$MISANS_CACHE/$out_name"
+            if [ -s "$out_path" ]; then
+              return 0
+            fi
+            local zip_path="$out_path.zip"
+            local tmp_path="$out_path.tmp"
+            curl -fsSL -o "$zip_path" "$url"
+            python3 -c '
+          import os, sys, zipfile
+          zip_path, member, tmp_path = sys.argv[1:4]
+          with zipfile.ZipFile(zip_path) as zf:
+              matches = [
+                  info for info in zf.infolist()
+                  if not info.is_dir()
+                  and not info.filename.startswith("__MACOSX/")
+                  and info.filename.rsplit("/", 1)[-1] == member
+              ]
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected 1 match for {member}, got {[m.filename for m in matches]}")
+              with zf.open(matches[0]) as src, open(tmp_path, "wb") as dst:
+                  while chunk := src.read(1024 * 1024):
+                      dst.write(chunk)
+          ' "$zip_path" "$member" "$tmp_path"
+            mv -f "$tmp_path" "$out_path"
+            rm -f "$zip_path"
+          }
+          extract_font "https://hyperos.mi.com/font-download/MiSans.zip" "MiSansVF.ttf" "MiSansVF.ttf"
+          extract_font "https://hyperos.mi.com/font-download/MiSans_TC.zip" "MisansTC VF.ttf" "MisansTC-VF.ttf"
+          extract_font "https://hyperos.mi.com/font-download/MiSans_Latin.zip" "MiSansLatinVF.ttf" "MiSansLatinVF.ttf"
           test -s "$MISANS_CACHE/MiSansVF.ttf"
           test -s "$MISANS_CACHE/MisansTC-VF.ttf"
           test -s "$MISANS_CACHE/MiSansLatinVF.ttf"
