@@ -78,6 +78,7 @@ pub mod imp {
         #[property(get, set, builder(ActionType::default()))]
         pub action_type: Cell<ActionType>,
         pub old_account: RefCell<Option<Account>>,
+        pub error_clear_source: RefCell<Option<glib::source::SourceId>>,
     }
 
     #[glib::object_subclass]
@@ -103,6 +104,25 @@ pub mod imp {
     impl ObjectImpl for AccountWindow {
         fn constructed(&self) {
             self.parent_constructed();
+            let obj = self.obj();
+            obj.sync_port_placeholder();
+            self.protocol.connect_selected_notify(glib::clone!(
+                #[weak]
+                obj,
+                move |_| obj.sync_port_placeholder()
+            ));
+            self.server_entry.connect_changed(|entry| {
+                entry.remove_css_class("error");
+            });
+            self.username_entry.connect_changed(|entry| {
+                entry.remove_css_class("error");
+            });
+        }
+
+        fn dispose(&self) {
+            if let Some(source_id) = self.error_clear_source.borrow_mut().take() {
+                source_id.remove();
+            }
         }
     }
 
@@ -147,14 +167,23 @@ impl AccountWindow {
         let username = imp.username_entry.text();
         let password = imp.password_entry.text();
         let port = imp.port_entry.text();
-        if server.is_empty() || username.is_empty() || port.is_empty() {
-            imp.stack.toast(gettext("Fields must be filled in"));
+        let missing_server = server.trim().is_empty();
+        let missing_username = username.trim().is_empty();
+        if missing_server || missing_username {
+            self.highlight_missing_fields(missing_server, missing_username);
             return;
         }
+        self.clear_field_errors();
 
         imp.stack.set_visible_child_name("loading");
 
-        let server = format!("{protocol}{server}");
+        let server = format!("{protocol}{}", server.trim());
+        let port = if port.trim().is_empty() {
+            default_port_for_scheme(scheme).to_string()
+        } else {
+            port.trim().to_string()
+        };
+        let username = username.trim().to_string();
         let server_type = ServerType::from_index(imp.server_type.selected());
         let account = match spawn_tokio(async move {
             let login = JELLYFIN_CLIENT
@@ -209,6 +238,56 @@ impl AccountWindow {
         }
     }
 
+    fn sync_port_placeholder(&self) {
+        let imp = self.imp();
+        imp.port_entry
+            .set_placeholder_text(Some(default_port_for_scheme(imp.protocol.selected())));
+    }
+
+    fn clear_field_errors(&self) {
+        let imp = self.imp();
+        if let Some(source_id) = imp.error_clear_source.borrow_mut().take() {
+            source_id.remove();
+        }
+        imp.server_entry.remove_css_class("error");
+        imp.username_entry.remove_css_class("error");
+    }
+
+    fn highlight_missing_fields(&self, missing_server: bool, missing_username: bool) {
+        self.clear_field_errors();
+        let imp = self.imp();
+        let mut first_missing: Option<gtk::Widget> = None;
+
+        let fields: [(bool, gtk::Widget); 2] = [
+            (missing_server, imp.server_entry.get().upcast()),
+            (missing_username, imp.username_entry.get().upcast()),
+        ];
+        for (missing, widget) in fields {
+            if missing {
+                widget.add_css_class("error");
+                if first_missing.is_none() {
+                    first_missing = Some(widget);
+                }
+            }
+        }
+        if let Some(widget) = first_missing {
+            widget.grab_focus();
+        }
+
+        let source_id = glib::timeout_add_seconds_local_once(
+            3,
+            glib::clone!(
+                #[weak(rename_to = obj)]
+                self,
+                move || {
+                    obj.imp().error_clear_source.borrow_mut().take();
+                    obj.clear_field_errors();
+                }
+            ),
+        );
+        imp.error_clear_source.replace(Some(source_id));
+    }
+
     async fn close_dialog(&self, msg: &str) {
         self.imp().stack.set_visible_child_name("entry");
         self.close();
@@ -253,4 +332,8 @@ impl AccountWindow {
             self.imp().server_entry.set_position(-1);
         }
     }
+}
+
+fn default_port_for_scheme(scheme: u32) -> &'static str {
+    if scheme == 0 { "8096" } else { "443" }
 }

@@ -46,10 +46,9 @@ pub fn allow_suspend(window: &Window) {
     imp::allow_suspend(window);
 }
 
-pub fn env_proxy() -> Option<String> {
-    std::env::var("http_proxy")
-        .or_else(|_| std::env::var("https_proxy"))
-        .ok()
+#[cfg(target_os = "linux")]
+pub fn system_proxy_for_url(url: &url::Url) -> Option<String> {
+    linux::system_proxy_for_url(url)
 }
 
 #[cfg(target_os = "android")]

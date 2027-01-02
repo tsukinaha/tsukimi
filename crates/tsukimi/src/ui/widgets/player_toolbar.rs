@@ -24,6 +24,7 @@ use crate::{
 };
 
 mod imp {
+    use std::cell::Cell;
 
     use adw::subclass::bin::BinImpl;
     use glib::closure_local;
@@ -41,11 +42,12 @@ mod imp {
         ui::widgets::smooth_scale::SmoothScale,
     };
 
-    #[derive(CompositeTemplate, Default)]
+    #[derive(CompositeTemplate, Default, glib::Properties)]
+    #[properties(wrapper_type = super::PlayerToolbarBox)]
     #[template(resource = "/moe/tsuna/tsukimi/ui/player_toolbar.ui")]
     pub struct PlayerToolbarBox {
-        #[template_child]
-        pub toolbar: TemplateChild<gtk::ActionBar>,
+        #[property(get, set = Self::set_revealed, explicit_notify, default = false)]
+        pub revealed: Cell<bool>,
         pub player: MusicPlayer,
         #[template_child]
         pub cover_image: TemplateChild<gtk::Picture>,
@@ -105,6 +107,7 @@ mod imp {
         }
     }
 
+    #[glib::derived_properties]
     impl ObjectImpl for PlayerToolbarBox {
         fn constructed(&self) {
             self.parent_constructed();
@@ -119,6 +122,14 @@ mod imp {
             );
             self.obj()
                 .set_repeat_mode(ListRepeatMode::from_string(&SETTINGS.music_repeat_mode()));
+        }
+    }
+
+    impl PlayerToolbarBox {
+        fn set_revealed(&self, revealed: bool) {
+            if self.revealed.replace(revealed) != revealed {
+                self.obj().notify_revealed();
+            }
         }
     }
 
@@ -144,10 +155,6 @@ impl PlayerToolbarBox {
         glib::Object::builder().build()
     }
 
-    pub fn toolbar_reveal(&self) {
-        self.imp().toolbar.set_revealed(true)
-    }
-
     pub fn set_repeat_mode(&self, mode: ListRepeatMode) {
         let player = &self.imp().player;
         player.set_repeat_mode(mode);
@@ -170,7 +177,7 @@ impl PlayerToolbarBox {
         self.imp().progress_scale.update_timeout();
         let play_pause_image = &self.imp().play_pause_image.get();
         play_pause_image.set_icon_name(Some("media-playback-pause-symbolic"));
-        self.imp().toolbar.set_revealed(true);
+        self.set_revealed(true);
     }
 
     pub fn change_view(&self, duration: ClockTime) {
@@ -214,7 +221,7 @@ impl PlayerToolbarBox {
         let imp = self.imp();
         imp.player.imp().stop();
         imp.progress_scale.remove_timeout();
-        imp.toolbar.set_revealed(false);
+        self.set_revealed(false);
     }
 
     #[template_callback]

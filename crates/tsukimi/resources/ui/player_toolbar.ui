@@ -3,9 +3,8 @@
   <requires lib="gtk" version="4.0"/>
   <template class="PlayerToolbarBox" parent="AdwBin">
     <child>
-      <object class="GtkActionBar" id="toolbar">
+      <object class="GtkActionBar">
         <property name="focusable">False</property>
-        <property name="revealed">False</property>
         <child>
           <object class="GtkBox" id="_song_info_box">
             <property name="focusable">False</property>

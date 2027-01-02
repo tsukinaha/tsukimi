@@ -180,26 +180,6 @@
         </child>
         <child>
           <object class="AdwPreferencesGroup">
-            <property name="title" translatable="yes">Network</property>
-            <child>
-              <object class="AdwSpinRow" id="threadspinrow">
-                <property name="title" translatable="yes">Threads</property>
-                <property name="subtitle" translatable="yes">Excessive thread counts may exhaust the system's connection pool</property>
-                <property name="adjustment">
-                  <object class="GtkAdjustment">
-                    <property name="lower">1</property>
-                    <property name="upper">16</property>
-                    <property name="value">2</property>
-                    <property name="page-increment">1</property>
-                    <property name="step-increment">1</property>
-                  </object>
-                </property>
-              </object>
-            </child>
-          </object>
-        </child>
-        <child>
-          <object class="AdwPreferencesGroup">
             <property name="title" translatable="yes">Cache</property>
             <child>
               <object class="AdwActionRow">

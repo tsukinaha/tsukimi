@@ -47,6 +47,18 @@
     <file preprocess="xml-stripblanks" alias="cross-small-circle-outline-symbolic.svg">icons/scalable/actions/cross-small-circle-outline-symbolic.svg</file>
     <file preprocess="xml-stripblanks" alias="check-round-outline-symbolic.svg">icons/scalable/actions/check-round-outline-symbolic.svg</file>
     <file preprocess="xml-stripblanks" alias="question-round-outline-symbolic.svg">icons/scalable/actions/question-round-outline-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="book-symbolic.svg">icons/scalable/actions/book-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="cd-symbolic.svg">icons/scalable/actions/cd-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="clapper-symbolic.svg">icons/scalable/actions/clapper-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="folder-symbolic.svg">icons/scalable/actions/folder-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="library-symbolic.svg">icons/scalable/actions/library-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="music-artist-symbolic.svg">icons/scalable/actions/music-artist-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="music-note-symbolic.svg">icons/scalable/actions/music-note-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="music-playlist-symbolic.svg">icons/scalable/actions/music-playlist-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="person-symbolic.svg">icons/scalable/actions/person-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="stream-symbolic.svg">icons/scalable/actions/stream-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="tv-symbolic.svg">icons/scalable/actions/tv-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="video-symbolic.svg">icons/scalable/actions/video-symbolic.svg</file>
   </gresource>
   <gresource prefix="/moe/tsuna/tsukimi/">
     <file compressed="true">style.css</file>

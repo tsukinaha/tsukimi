@@ -18,7 +18,6 @@ mod imp {
         },
     };
     use once_cell::sync::Lazy;
-    use url::Url;
 
     use crate::{
         client::jellyfin_client::{
@@ -182,6 +181,12 @@ mod imp {
                     .unwrap_or_else(|| format!("Sans {WINDOWS_UI_FONT_PT}"));
                 font_name_with_size(&base, WINDOWS_UI_FONT_PT)
             };
+            settings.set_gtk_font_rendering(gtk::FontRendering::Automatic);
+            settings.set_gtk_hint_font_metrics(false);
+            settings.set_gtk_xft_antialias(1);
+            settings.set_gtk_xft_hinting(1);
+            settings.set_gtk_xft_hintstyle(Some("hintslight"));
+            settings.set_gtk_xft_rgba(Some("none"));
             settings.set_gtk_font_name(Some(&font_name));
         }
     }
@@ -438,15 +443,6 @@ mod imp {
                 init.set_option("audio-channels", match_audio_channels(audio_channel_idx))?;
             }
 
-            if let Some(uri) = crate::client::proxy::get_proxy_settings() {
-                let url = if Url::parse(&uri).is_ok() {
-                    uri
-                } else {
-                    format!("http://{uri}")
-                };
-                init.set_option("http-proxy", url.as_str())?;
-            }
-
             init.set_option(
                 "alang",
                 match SETTINGS.mpv_audio_preferred_lang() {
@@ -550,8 +546,8 @@ mod tests {
             "Segoe UI 11"
         );
         assert_eq!(
-            font_name_with_size("LXGW WenKai Screen 12", WINDOWS_UI_FONT_PT),
-            "LXGW WenKai Screen 11"
+            font_name_with_size("MiSans 12", WINDOWS_UI_FONT_PT),
+            "MiSans 11"
         );
         assert_eq!(font_name_with_size("", WINDOWS_UI_FONT_PT), "Sans 11");
     }

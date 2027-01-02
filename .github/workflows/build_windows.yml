@@ -126,7 +126,14 @@ jobs:
             "$GITHUB_WORKSPACE/windows/.gtk4-cache" \
             "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-dcomp-dxgi-perf.patch" \
             "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-d3d12-renderer.patch" \
-            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-fractional-scale.patch"
+            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-fractional-scale.patch" \
+            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-freetype-glyphs.patch"
+
+      - name: Cache bundled MiSans fonts
+        uses: actions/cache@v5
+        with:
+          path: windows/.misans-cache
+          key: win-misans-otf-v1
 
       - name: Build tsukimi-${{ matrix.target }}
         shell: msys2 {0}
@@ -151,15 +158,55 @@ jobs:
             fi
           done
 
-          if [ -d "/${{ matrix.msystem }}/etc/fonts" ]; then
-            cp -rvL "/${{ matrix.msystem }}/etc/fonts" etc/
-          fi
-          mkdir -p etc/fonts share/fonts
-          cp -v "$GITHUB_WORKSPACE/windows/fonts/local.conf" etc/fonts/local.conf
-          curl -fsSL -o share/fonts/LXGWWenKaiScreen.ttf \
-            "https://github.com/lxgw/LxgwWenKai-Screen/releases/download/v1.520/LXGWWenKaiScreen.ttf"
-          curl -fsSL -o share/fonts/LXGWWenKaiMonoScreen.ttf \
-            "https://github.com/lxgw/LxgwWenKai-Screen/releases/download/v1.520/LXGWWenKaiMonoScreen.ttf"
+          mkdir -p etc/fonts share/fonts "$GITHUB_WORKSPACE/windows/.misans-cache"
+          cp -v "$GITHUB_WORKSPACE/windows/fonts/fonts.conf" etc/fonts/fonts.conf
+
+          MISANS_CACHE="$GITHUB_WORKSPACE/windows/.misans-cache"
+          extract_fonts() {
+            local url="$1"
+            shift
+            local missing=0 f
+            for f in "$@"; do
+              if [ ! -s "$MISANS_CACHE/$f" ]; then
+                missing=1
+                break
+              fi
+            done
+            if [ "$missing" -eq 0 ]; then
+              return 0
+            fi
+            local zip_path="$MISANS_CACHE/download.zip"
+            curl -fsSL -o "$zip_path" "$url"
+            python3 -c '
+          import os, sys, zipfile
+          zip_path, cache_dir, *members = sys.argv[1:]
+          with zipfile.ZipFile(zip_path) as zf:
+              infos = [i for i in zf.infolist() if not i.is_dir() and not i.filename.startswith("__MACOSX/")]
+              for member in members:
+                  matches = [i for i in infos if i.filename.rsplit("/", 1)[-1] == member]
+                  if len(matches) != 1:
+                      raise SystemExit(f"Expected 1 match for {member}, got {[m.filename for m in matches]}")
+                  out_path = os.path.join(cache_dir, member)
+                  tmp_path = out_path + ".tmp"
+                  with zf.open(matches[0]) as src, open(tmp_path, "wb") as dst:
+                      while chunk := src.read(1024 * 1024):
+                          dst.write(chunk)
+                  os.replace(tmp_path, out_path)
+          ' "$zip_path" "$MISANS_CACHE" "$@"
+            rm -f "$zip_path"
+          }
+          extract_fonts "https://hyperos.mi.com/font-download/MiSans.zip" \
+            "MiSans-Regular.otf" "MiSans-Semibold.otf" "MiSans-Bold.otf"
+          extract_fonts "https://hyperos.mi.com/font-download/MiSans_TC.zip" \
+            "MisansTC-Regular.otf" "MisansTC-Bold.otf"
+          extract_fonts "https://hyperos.mi.com/font-download/MiSans_Latin.zip" \
+            "MiSansLatin-Regular.otf" "MiSansLatin-Bold.otf"
+          for f in MiSans-Regular.otf MiSans-Semibold.otf MiSans-Bold.otf \
+                   MisansTC-Regular.otf MisansTC-Bold.otf \
+                   MiSansLatin-Regular.otf MiSansLatin-Bold.otf; do
+            test -s "$MISANS_CACHE/$f"
+            cp -v "$MISANS_CACHE/$f" share/fonts/
+          done
 
           if [ -d "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" ]; then
             if command -v gdk-pixbuf-query-loaders.exe >/dev/null 2>&1; then
@@ -234,7 +281,7 @@ jobs:
           Set-Content -NoNewline -Path artifact/version.txt -Value $ver
           Copy-Item LICENSE artifact/LICENSE.txt
           Copy-Item installer/tsukimi_installer.nsi artifact/
-          & 'C:\Program Files (x86)\NSIS\makensis.exe' /V4 artifact/tsukimi_installer.nsi
+          & 'C:\Program Files (x86)\NSIS\makensis.exe' /INPUTCHARSET UTF8 /V4 artifact/tsukimi_installer.nsi
           Remove-Item artifact/tsukimi_installer.nsi
 
       - name: Build Thin Package

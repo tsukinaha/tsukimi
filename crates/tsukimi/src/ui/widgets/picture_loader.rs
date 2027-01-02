@@ -164,6 +164,8 @@ pub mod imp {
         pub spinner: TemplateChild<adw::Spinner>,
         #[template_child]
         pub broken: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub broken_icon: TemplateChild<gtk::Image>,
         pub cancellable: RefCell<Option<gio::Cancellable>>,
         pub generation: Cell<u64>,
         pub active_source: RefCell<Option<PictureSource>>,
@@ -205,6 +207,12 @@ glib::wrapper! {
 }
 
 impl PictureLoader {
+    pub fn new_placeholder(icon_name: &str) -> Self {
+        let obj: Self = glib::Object::new();
+        obj.show_placeholder(icon_name);
+        obj
+    }
+
     pub fn new_for_url(url: &str) -> Self {
         Self::new_for_source(PictureSource::Url {
             url: url.to_string(),
@@ -269,6 +277,21 @@ impl PictureLoader {
             PictureSource::User { .. } => unreachable!(),
         }
         self.load_source(source);
+    }
+
+    pub fn set_fallback_icon_name(&self, icon_name: &str) {
+        self.imp().broken_icon.set_icon_name(Some(icon_name));
+    }
+
+    pub fn show_placeholder(&self, icon_name: &str) {
+        self.imp().active_source.replace(None);
+        self.cancel_current_request();
+        let imp = self.imp();
+        imp.picture.set_paintable(None::<&gdk::Paintable>);
+        imp.broken_icon.set_icon_name(Some(icon_name));
+        imp.spinner.set_visible(false);
+        imp.broken.set_visible(true);
+        imp.revealer.set_reveal_child(true);
     }
 
     pub fn reset(&self) {

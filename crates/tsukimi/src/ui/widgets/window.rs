@@ -16,6 +16,7 @@ mod imp {
         CompositeTemplate,
         glib,
         prelude::{
+            ObjectExt,
             StaticTypeExt,
             WidgetExt,
         },
@@ -122,6 +123,8 @@ mod imp {
         #[template_child]
         pub mpv_view: TemplateChild<adw::OverlaySplitView>,
         #[template_child]
+        pub mpv_view_switcher: TemplateChild<adw::ViewSwitcher>,
+        #[template_child]
         pub mpv_view_stack: TemplateChild<adw::ViewStack>,
 
         #[template_child]
@@ -130,6 +133,9 @@ mod imp {
         pub last_content_list_selection: Cell<Option<i32>>,
 
         pub mpv_playlist_selection: gtk::SingleSelection,
+        pub mpv_playlist_generation: Cell<u64>,
+        pub mpv_switcher_pressed_active_tab: Cell<bool>,
+        pub fullscreen_before_playback: Cell<bool>,
 
         pub suspend_cookie: Cell<Option<u32>>,
         pub reset_generation: Cell<u64>,
@@ -210,6 +216,10 @@ mod imp {
             self.player_content_inset_provider
                 .set(player_content_inset_provider)
                 .expect("player content inset provider must only be initialized once");
+            self.player_toolbar_box
+                .bind_property("revealed", &*self.main_toolbar_view, "reveal-bottom-bars")
+                .sync_create()
+                .build();
             self.main_toolbar_view
                 .connect_bottom_bar_height_notify(glib::clone!(
                     #[weak]
@@ -237,6 +247,7 @@ mod imp {
 
             obj.bind_about_action();
             obj.setup_sidebar_servers();
+            obj.setup_mpv_view_switcher();
 
             spawn(glib::clone!(
                 #[weak(rename_to = obj)]
@@ -387,24 +398,32 @@ impl Window {
     pub fn sync_home_hero_header(&self) {
         let imp = self.imp();
         let on_home = imp.insidestack.visible_child_name().as_deref() == Some("homepage");
-        let (extend_to_top, transparent) =
-            if on_home && let Some(home) = imp.homepage.child().and_downcast::<HomePage>() {
-                home.hero_header_state()
-            } else {
-                (false, false)
-            };
-
-        if imp.nav_toolbar_view.is_extend_content_to_top_edge() != extend_to_top {
-            imp.nav_toolbar_view
-                .set_extend_content_to_top_edge(extend_to_top);
-        }
-        if imp.nav_header_bar.shows_title() != !transparent {
-            imp.nav_header_bar.set_show_title(!transparent);
-        }
-        if transparent {
-            imp.nav_toolbar_view.add_css_class("home-hero-header");
+        let state = if on_home && let Some(home) = imp.homepage.child().and_downcast::<HomePage>() {
+            home.hero_header_state()
         } else {
-            imp.nav_toolbar_view.remove_css_class("home-hero-header");
+            super::home::HomeHeaderState::default()
+        };
+
+        if imp.nav_toolbar_view.is_extend_content_to_top_edge() != state.extend_to_top {
+            imp.nav_toolbar_view
+                .set_extend_content_to_top_edge(state.extend_to_top);
+        }
+        if imp.nav_header_bar.shows_title() != state.show_title {
+            imp.nav_header_bar.set_show_title(state.show_title);
+        }
+        if state.hero_transparent != imp.nav_toolbar_view.has_css_class("home-hero-header") {
+            if state.hero_transparent {
+                imp.nav_toolbar_view.add_css_class("home-hero-header");
+            } else {
+                imp.nav_toolbar_view.remove_css_class("home-hero-header");
+            }
+        }
+        if state.scrolled != imp.nav_toolbar_view.has_css_class("home-hero-scrolled") {
+            if state.scrolled {
+                imp.nav_toolbar_view.add_css_class("home-hero-scrolled");
+            } else {
+                imp.nav_toolbar_view.remove_css_class("home-hero-scrolled");
+            }
         }
     }
 
@@ -779,11 +798,102 @@ impl Window {
         matcher: Option<String>, start_seconds: f64,
     ) {
         let imp = self.imp();
+        imp.fullscreen_before_playback.set(self.is_fullscreen());
+        let playlist_gen = imp.mpv_playlist_generation.get().wrapping_add(1);
+        imp.mpv_playlist_generation.set(playlist_gen);
         imp.stack.set_visible_child_name("mpv");
         self.prevent_suspend();
+
+        let should_load_season_playlist = episode_list.is_empty()
+            && item.item_type() == crate::ui::provider::tu_item::item_type::EPISODE;
+        let episode_for_playlist = should_load_season_playlist.then(|| item.clone());
+
         self.set_mpv_playlist(&episode_list);
         imp.mpvnav
             .play(selected, item, episode_list, matcher, start_seconds);
+
+        if let Some(episode) = episode_for_playlist {
+            self.load_season_playlist_for_episode(episode, playlist_gen);
+        }
+    }
+
+    pub fn exit_mpv(&self) {
+        let imp = self.imp();
+        imp.mpv_playlist_generation
+            .set(imp.mpv_playlist_generation.get().wrapping_add(1));
+        imp.mpv_view.set_show_sidebar(false);
+        imp.stack.set_visible_child_name("main");
+        if self.is_fullscreen() && !imp.fullscreen_before_playback.get() {
+            self.unfullscreen();
+        }
+        self.allow_suspend();
+        self.refresh_homepage_if_needed();
+    }
+
+    fn load_season_playlist_for_episode(&self, item: TuItem, generation: u64) {
+        let item_id = item.id();
+        let series_id = item.series_id();
+        let season_id = item.season_id();
+
+        spawn(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                let (series_id, season_id) = match (series_id, season_id) {
+                    (Some(series_id), Some(season_id))
+                        if !series_id.is_empty() && !season_id.is_empty() =>
+                    {
+                        (series_id, season_id)
+                    }
+                    _ => {
+                        let id_clone = item_id.clone();
+                        let Ok(info) =
+                            spawn_tokio(
+                                async move { JELLYFIN_CLIENT.get_item_info(&id_clone).await },
+                            )
+                            .await
+                        else {
+                            return;
+                        };
+                        let (Some(series_id), Some(season_id)) = (info.series_id, info.season_id)
+                        else {
+                            return;
+                        };
+                        if series_id.is_empty() || season_id.is_empty() {
+                            return;
+                        }
+                        (series_id, season_id)
+                    }
+                };
+
+                let mut events = crate::utils::fetch_with_cache(
+                    &format!("season_{season_id}"),
+                    crate::utils::CachePolicy::ReadCacheAndRefresh,
+                    async move {
+                        JELLYFIN_CLIENT
+                            .get_episodes_all(&series_id, &season_id)
+                            .await
+                    },
+                )
+                .await;
+
+                while let Some(event) = events.recv().await {
+                    if window.imp().mpv_playlist_generation.get() != generation
+                        || !window.is_on_mpv_stack()
+                    {
+                        return;
+                    }
+                    if let crate::utils::CacheEvent::Data { data, .. } = event {
+                        let episodes: Vec<TuItem> =
+                            data.items.into_iter().map(TuItem::from_simple).collect();
+                        if !episodes.is_empty() {
+                            window.set_mpv_playlist(&episodes);
+                            window.imp().mpvnav.set_episode_list(episodes);
+                        }
+                    }
+                }
+            }
+        ));
     }
 
     pub fn push_page<T>(&self, page: &T, tag: &str, name: &str)
@@ -982,16 +1092,53 @@ impl Window {
         store.splice(0, store.n_items(), &items);
     }
 
-    pub fn view_playlist(&self) {
+    fn setup_mpv_view_switcher(&self) {
+        let switcher = self.imp().mpv_view_switcher.get();
+        let gesture = gtk::GestureClick::builder()
+            .button(1)
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
+        gesture.connect_pressed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_, _, x, y| {
+                let imp = window.imp();
+                let on_active = is_active_switcher_tab_at(&imp.mpv_view_switcher, x, y);
+                imp.mpv_switcher_pressed_active_tab.set(on_active);
+            }
+        ));
+        gesture.connect_released(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_, _, x, y| {
+                let imp = window.imp();
+                let was_active = imp.mpv_switcher_pressed_active_tab.replace(false);
+                if was_active && is_active_switcher_tab_at(&imp.mpv_view_switcher, x, y) {
+                    imp.mpv_view.set_show_sidebar(false);
+                }
+            }
+        ));
+        switcher.add_controller(gesture);
+    }
+
+    fn toggle_mpv_sidebar_tab(&self, tab: &str) {
         let imp = self.imp();
-        imp.mpv_view.set_show_sidebar(!imp.mpv_view.shows_sidebar());
-        imp.mpv_view_stack.set_visible_child_name("playlist");
+        if imp.mpv_view.shows_sidebar()
+            && imp.mpv_view_stack.visible_child_name().as_deref() == Some(tab)
+        {
+            imp.mpv_view.set_show_sidebar(false);
+        } else {
+            imp.mpv_view_stack.set_visible_child_name(tab);
+            imp.mpv_view.set_show_sidebar(true);
+        }
+    }
+
+    pub fn view_playlist(&self) {
+        self.toggle_mpv_sidebar_tab("playlist");
     }
 
     pub fn view_control_sidebar(&self) {
-        let imp = self.imp();
-        imp.mpv_view.set_show_sidebar(!imp.mpv_view.shows_sidebar());
-        imp.mpv_view_stack.set_visible_child_name("control-bar");
+        self.toggle_mpv_sidebar_tab("control-bar");
     }
 
     #[template_callback]
@@ -1087,5 +1234,24 @@ impl Window {
             .build();
 
         self.add_action_entries([about_action]);
+    }
+}
+
+fn is_active_switcher_tab_at(switcher: &adw::ViewSwitcher, x: f64, y: f64) -> bool {
+    let Some(mut widget) = switcher.pick(x, y, gtk::PickFlags::DEFAULT) else {
+        return false;
+    };
+    let switcher_widget = switcher.upcast_ref::<gtk::Widget>();
+    loop {
+        if widget == *switcher_widget {
+            return false;
+        }
+        if widget.state_flags().contains(gtk::StateFlags::CHECKED) {
+            return true;
+        }
+        let Some(parent) = widget.parent() else {
+            return false;
+        };
+        widget = parent;
     }
 }

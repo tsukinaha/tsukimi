@@ -1,0 +1,51 @@
+diff -ruN a/gdk/win32/gdkwin32misc.c b/gdk/win32/gdkwin32misc.c
+--- a/gdk/win32/gdkwin32misc.c	2027-01-03 00:55:45.734695766 +0800
++++ b/gdk/win32/gdkwin32misc.c	2027-01-03 00:55:45.757556961 +0800
+@@ -370,6 +370,13 @@
+       char *font_name = NULL;
+       HDC hdc = NULL;
+ 
++      if (g_strcmp0 (g_getenv ("PANGOCAIRO_BACKEND"), "fc") == 0)
++        {
++          g_value_set_static_string (value, "Sans 11");
++          GDK_NOTE(MISC, g_print("gdk_screen_get_setting(\"%s\") : Sans 11\n", name));
++          return TRUE;
++        }
++
+       if ((hdc = GetDC (HWND_DESKTOP)) != NULL)
+         {
+           font_name = _get_system_font_name (hdc);
+@@ -391,7 +398,7 @@
+     }
+   else if (strcmp ("gtk-hint-font-metrics", name) == 0)
+     {
+-      gboolean hint_font_metrics = TRUE;
++      gboolean hint_font_metrics = g_strcmp0 (g_getenv ("PANGOCAIRO_BACKEND"), "fc") != 0;
+       GDK_NOTE(MISC, g_print("gdk_screen_get_setting(\"%s\") : %s\n", name,
+                              hint_font_metrics ? "TRUE" : "FALSE"));
+       g_value_set_boolean (value, hint_font_metrics);
+@@ -488,13 +495,23 @@
+     }
+   else if (strcmp ("gtk-xft-hintstyle", name) == 0)
+     {
+-      g_value_set_static_string (value, "hintfull");
++      if (g_strcmp0 (g_getenv ("PANGOCAIRO_BACKEND"), "fc") == 0)
++        g_value_set_static_string (value, "hintslight");
++      else
++        g_value_set_static_string (value, "hintfull");
+       GDK_NOTE(MISC, g_print ("gdk_screen_get_setting(\"%s\") : %s\n", name, g_value_get_string (value)));
+       return TRUE;
+     }
+   else if (strcmp ("gtk-xft-rgba", name) == 0)
+     {
+       unsigned int orientation = 0;
++
++      if (g_strcmp0 (g_getenv ("PANGOCAIRO_BACKEND"), "fc") == 0)
++        {
++          g_value_set_static_string (value, "none");
++          GDK_NOTE(MISC, g_print ("gdk_screen_get_setting(\"%s\") : none\n", name));
++          return TRUE;
++        }
+       if (SystemParametersInfoW (SPI_GETFONTSMOOTHINGORIENTATION, 0, &orientation, 0))
+         {
+           if (orientation == FE_FONTSMOOTHINGORIENTATIONRGB)

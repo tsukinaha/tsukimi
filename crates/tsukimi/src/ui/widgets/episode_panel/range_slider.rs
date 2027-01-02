@@ -126,6 +126,7 @@ mod imp {
         pub(super) snap_anim_t1: RefCell<Option<SpringAnimation>>,
         pub(super) drag_mode: Cell<DragMode>,
         pub(super) hover_target: Cell<HoverTarget>,
+        pub(super) dark_handler: RefCell<Option<glib::SignalHandlerId>>,
     }
 
     impl Default for EpisodeRangeSlider {
@@ -141,6 +142,7 @@ mod imp {
                 snap_anim_t1: RefCell::new(None),
                 drag_mode: Cell::new(DragMode::None),
                 hover_target: Cell::new(HoverTarget::None),
+                dark_handler: RefCell::new(None),
             }
         }
     }
@@ -162,16 +164,20 @@ mod imp {
             obj.setup_controllers();
 
             let style_manager = adw::StyleManager::default();
-            style_manager.connect_dark_notify(glib::clone!(
+            let dark_handler = style_manager.connect_dark_notify(glib::clone!(
                 #[weak]
                 obj,
                 move |_| {
                     obj.queue_draw();
                 }
             ));
+            self.dark_handler.replace(Some(dark_handler));
         }
 
         fn dispose(&self) {
+            if let Some(handler) = self.dark_handler.borrow_mut().take() {
+                adw::StyleManager::default().disconnect(handler);
+            }
             if let Some(anim) = self.snap_anim_t0.borrow_mut().take() {
                 anim.skip();
             }

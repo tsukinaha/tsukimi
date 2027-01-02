@@ -547,23 +547,34 @@ mod imp {
             obj.add_controller(click);
 
             let scroll =
-                gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::HORIZONTAL);
+                gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
             scroll.connect_scroll(glib::clone!(
                 #[weak]
                 obj,
                 #[upgrade_or]
                 glib::Propagation::Proceed,
-                move |_, dx, dy| {
+                move |ctrl, dx, dy| {
                     let imp = obj.imp();
                     let page_count = imp.page_count.get();
-                    if page_count <= 1 || dx.abs() <= dy.abs() || dx.abs() < 0.01 {
+                    if page_count <= 1 {
                         return glib::Propagation::Proceed;
                     }
+                    let shift = ctrl.current_event().is_some_and(|e| {
+                        e.modifier_state()
+                            .contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                    });
+                    let delta = if dx.abs() > dy.abs() && dx.abs() >= 0.01 {
+                        dx
+                    } else if shift && dy.abs() >= 0.01 {
+                        dy
+                    } else {
+                        return glib::Propagation::Proceed;
+                    };
                     let now_us = glib::monotonic_time();
                     if now_us - imp.last_scroll_page_us.get() < SCROLL_PAGE_COOLDOWN_US {
                         return glib::Propagation::Stop;
                     }
-                    let accum = imp.scroll_accum_x.get() + dx;
+                    let accum = imp.scroll_accum_x.get() + delta;
                     if accum.abs() >= SCROLL_PAGE_THRESHOLD {
                         imp.scroll_accum_x.set(0.0);
                         imp.last_scroll_page_us.set(now_us);

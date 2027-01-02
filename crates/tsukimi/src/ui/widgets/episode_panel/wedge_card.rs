@@ -94,6 +94,7 @@ mod imp {
         pub(super) anim_offset_y: Cell<f64>,
         pub(super) anim_opacity: Cell<f64>,
         pub(super) slide_anim: RefCell<Option<SpringAnimation>>,
+        pub(super) dark_handler: RefCell<Option<glib::SignalHandlerId>>,
     }
 
     #[glib::object_subclass]
@@ -123,13 +124,14 @@ mod imp {
             obj.add_controller(obj.gesture_click());
 
             let style_manager = adw::StyleManager::default();
-            style_manager.connect_dark_notify(glib::clone!(
+            let dark_handler = style_manager.connect_dark_notify(glib::clone!(
                 #[weak]
                 obj,
                 move |_| {
                     obj.queue_draw();
                 }
             ));
+            self.dark_handler.replace(Some(dark_handler));
 
             self.watched_icon.connect_visible_notify(glib::clone!(
                 #[weak]
@@ -143,6 +145,9 @@ mod imp {
         }
 
         fn dispose(&self) {
+            if let Some(handler) = self.dark_handler.borrow_mut().take() {
+                adw::StyleManager::default().disconnect(handler);
+            }
             if let Some(anim) = self.slide_anim.borrow_mut().take() {
                 anim.pause();
             }

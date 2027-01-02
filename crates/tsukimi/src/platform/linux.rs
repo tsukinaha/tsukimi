@@ -70,3 +70,13 @@ pub fn allow_suspend(window: &Window) {
         app.uninhibit(cookie);
     }
 }
+
+pub fn system_proxy_for_url(url: &url::Url) -> Option<String> {
+    let resolver = gtk::gio::ProxyResolver::default();
+    let proxies = resolver
+        .lookup(url.as_str(), gtk::gio::Cancellable::NONE)
+        .ok()?;
+    let proxy = proxies.into_iter().next()?;
+    let s = proxy.as_str();
+    (!s.is_empty() && !s.eq_ignore_ascii_case("direct://")).then(|| s.to_owned())
+}

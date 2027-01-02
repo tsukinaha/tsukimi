@@ -24,8 +24,8 @@ mod imp {
         pub child: RefCell<Option<gtk::Widget>>,
         #[property(get, set = Self::set_fade_height, minimum = 0, default = DEFAULT_FADE_HEIGHT)]
         pub fade_height: Cell<i32>,
-        pub anchor: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
-        pub sync_scheduled: Cell<bool>,
+        #[property(get, set = Self::set_scroll_offset, minimum = 0.0, default = 0.0)]
+        pub scroll_offset: Cell<f64>,
     }
 
     impl Default for FadedBackdrop {
@@ -33,8 +33,7 @@ mod imp {
             Self {
                 child: RefCell::new(None),
                 fade_height: Cell::new(DEFAULT_FADE_HEIGHT),
-                anchor: RefCell::new(None),
-                sync_scheduled: Cell::new(false),
+                scroll_offset: Cell::new(0.0),
             }
         }
     }
@@ -67,19 +66,12 @@ mod imp {
             if let Some(child) = self.child.borrow().as_ref() {
                 let _ = child.measure(orientation, for_size);
             }
-            match orientation {
-                gtk::Orientation::Vertical => {
-                    let h = self.fade_height.get();
-                    (h, h, -1, -1)
-                }
-                _ => (0, 0, -1, -1),
-            }
+            (0, 0, -1, -1)
         }
 
-        fn size_allocate(&self, width: i32, _height: i32, baseline: i32) {
-            let fade_h = self.fade_height.get().max(1);
+        fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
             if let Some(child) = self.child.borrow().as_ref() {
-                child.allocate(width, fade_h, baseline, None);
+                child.allocate(width.max(1), height.max(1), baseline, None);
             }
         }
 
@@ -89,30 +81,19 @@ mod imp {
                 return;
             };
             let w = obj.width() as f32;
-            let allocated_h = child.height().max(1);
-            if w <= 1.0 {
+            let h = obj.height() as f32;
+            let fade_h = self.fade_height.get().max(1);
+            if w <= 1.0 || h <= 1.0 {
                 return;
             }
 
-            // Track anchor widget's top edge so the backdrop covers and dissolves right at it.
-            let mut effective_h = allocated_h as f32;
-            if let Some(anchor) = self.anchor.borrow().as_ref().and_then(|w| w.upgrade())
-                && let Some(bounds) = anchor.compute_bounds(&*obj)
-            {
-                let target_h = (bounds.y().round() as i32).max(120);
-                if (target_h - self.fade_height.get()).abs() >= 2
-                    && !self.sync_scheduled.replace(true)
-                {
-                    glib::idle_add_local_once(glib::clone!(
-                        #[weak]
-                        obj,
-                        move || {
-                            obj.imp().sync_scheduled.set(false);
-                            obj.set_fade_height(target_h);
-                        }
-                    ));
-                }
-                effective_h = target_h.min(allocated_h).max(1) as f32;
+            let offset = self.scroll_offset.get().max(0.0) as f32;
+            let grad_start_y = -offset;
+            let grad_end_y = fade_h as f32 - offset;
+
+            let visible_end_y = grad_end_y.min(h);
+            if visible_end_y <= 0.5 {
+                return;
             }
 
             let source_snapshot = gtk::Snapshot::new();
@@ -122,7 +103,9 @@ mod imp {
             };
 
             let mask_snapshot = gtk::Snapshot::new();
-            let bounds = graphene::Rect::new(0.0, 0.0, w, effective_h);
+            // Keep mask bounds fixed to the widget allocation so GPU offscreen pools
+            // reuse the exact same render target size across every scroll frame.
+            let bounds = graphene::Rect::new(0.0, 0.0, w, h);
             let stops = [
                 gsk::ColorStop::new(0.00, gdk::RGBA::new(1.0, 1.0, 1.0, 0.95)),
                 gsk::ColorStop::new(0.45, gdk::RGBA::new(1.0, 1.0, 1.0, 0.90)),
@@ -133,8 +116,8 @@ mod imp {
             ];
             mask_snapshot.append_linear_gradient(
                 &bounds,
-                &graphene::Point::new(0.0, 0.0),
-                &graphene::Point::new(0.0, effective_h),
+                &graphene::Point::new(0.0, grad_start_y),
+                &graphene::Point::new(0.0, grad_end_y),
                 &stops,
             );
             let Some(mask_node) = mask_snapshot.to_node() else {
@@ -167,7 +150,14 @@ mod imp {
         fn set_fade_height(&self, height: i32) {
             let height = height.max(0);
             if self.fade_height.replace(height) != height {
-                self.obj().queue_resize();
+                self.obj().queue_draw();
+            }
+        }
+
+        fn set_scroll_offset(&self, offset: f64) {
+            let offset = offset.max(0.0);
+            if (self.scroll_offset.get() - offset).abs() > 0.25 {
+                self.scroll_offset.set(offset);
                 self.obj().queue_draw();
             }
         }
@@ -189,11 +179,5 @@ impl Default for FadedBackdrop {
 impl FadedBackdrop {
     pub fn new() -> Self {
         glib::Object::new()
-    }
-
-    pub fn set_anchor(&self, widget: Option<&impl IsA<gtk::Widget>>) {
-        let weak = widget.map(|w| w.upcast_ref::<gtk::Widget>().downgrade());
-        self.imp().anchor.replace(weak);
-        self.queue_draw();
     }
 }

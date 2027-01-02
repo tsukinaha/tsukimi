@@ -237,6 +237,10 @@ impl HortuScrolled {
         imp.morebutton.set_visible(true);
     }
 
+    pub fn set_right_fade_boundary(&self, boundary: Option<&gtk::Widget>) {
+        self.imp().diffview.set_right_fade_boundary(boundary);
+    }
+
     pub fn drag_handle(&self) -> gtk::Box {
         self.imp().header_box.get()
     }

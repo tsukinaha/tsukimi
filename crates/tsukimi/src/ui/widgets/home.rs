@@ -12,6 +12,7 @@ use gtk::{
 use tracing::warn;
 
 use super::{
+    hero_transition::HeroStage,
     hortu_scrolled::HortuScrolled,
     single_grid::{
         SingleGrid,
@@ -52,11 +53,29 @@ use crate::{
         CacheSource,
         fetch_with_cache,
         spawn,
-        spawn_g_timeout,
         spawn_tokio,
         write_cache_entry,
     },
 };
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct HomeHeaderState {
+    pub extend_to_top: bool,
+    pub hero_transparent: bool,
+    pub scrolled: bool,
+    pub show_title: bool,
+}
+
+impl Default for HomeHeaderState {
+    fn default() -> Self {
+        Self {
+            extend_to_top: false,
+            hero_transparent: false,
+            scrolled: false,
+            show_title: true,
+        }
+    }
+}
 
 const INITIAL_EAGER_LATEST_SHELVES: usize = 2;
 const VIEWPORT_PRELOAD_MARGIN_PX: f64 = 520.0;
@@ -194,7 +213,7 @@ impl HomePage {
     }
 
     pub fn update(&self, enable_cache: bool) {
-        spawn_g_timeout(glib::clone!(
+        spawn(glib::clone!(
             #[weak(rename_to = obj)]
             self,
             async move {
@@ -339,6 +358,7 @@ impl HomePage {
         };
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, .. } => {
                     carousel.set_items(data.items);
@@ -381,6 +401,7 @@ impl HomePage {
         .await;
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, .. } => {
                     hortu.set_items(data.items);
@@ -443,6 +464,7 @@ impl HomePage {
         .await;
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, source } => {
                     self.imp().library_views.replace(data.items.clone());
@@ -459,19 +481,30 @@ impl HomePage {
         }
     }
 
-    pub fn hero_header_state(&self) -> (bool, bool) {
+    pub fn hero_header_state(&self) -> HomeHeaderState {
         let imp = self.imp();
-        if !imp.hishortu.is_visible() {
-            return (false, false);
-        }
         let scroll_y = imp.root.vadjustment().value();
+        let scrolled = scroll_y > 16.0;
+        if !imp.hishortu.is_visible() {
+            return HomeHeaderState {
+                extend_to_top: false,
+                hero_transparent: false,
+                scrolled,
+                show_title: true,
+            };
+        }
         let hero_h = imp.hishortu.height() as f64;
-        let threshold = if hero_h > 160.0 {
+        let title_threshold = if hero_h > 160.0 {
             hero_h - 110.0
         } else {
             340.0
         };
-        (true, scroll_y < threshold)
+        HomeHeaderState {
+            extend_to_top: true,
+            hero_transparent: !scrolled,
+            scrolled,
+            show_title: scroll_y >= title_threshold,
+        }
     }
 
     fn notify_hero_header(&self) {
@@ -692,6 +725,7 @@ impl HomePage {
         .await;
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, .. } => {
                     hortu.set_items(data);

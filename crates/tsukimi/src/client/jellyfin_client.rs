@@ -241,11 +241,13 @@ fn generate_hash(s: &str) -> String {
     format!("{:x}", hasher.finish())
 }
 
+const MAX_CONCURRENT_REQUESTS: usize = 8;
+
 impl Default for JellyfinClient {
     fn default() -> Self {
         Self {
             session: ArcSwap::from_pointee(Session::empty()),
-            semaphore: tokio::sync::Semaphore::new(SETTINGS.threads() as usize),
+            semaphore: tokio::sync::Semaphore::new(MAX_CONCURRENT_REQUESTS),
             client: ReqClient::build(),
             next_up_date_cache: Cache::builder()
                 .max_capacity(256)

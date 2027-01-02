@@ -1,4 +1,7 @@
+mod fraction_cap_bin;
 mod hero;
+mod media_info;
+mod percent_clamp;
 mod playback_selectors;
 mod sections;
 
@@ -65,12 +68,15 @@ use crate::{
                 WRITER,
             },
         },
-        widgets::tu_item::{
-            CardOptions,
-            CardShape,
-            select_backdrop_picture_source,
-            select_logo_picture_source,
-            select_picture_source,
+        widgets::{
+            hero_transition::HeroStage,
+            tu_item::{
+                CardOptions,
+                CardShape,
+                select_backdrop_picture_source,
+                select_logo_picture_source,
+                select_picture_source,
+            },
         },
     },
     utils::{
@@ -83,7 +89,10 @@ use crate::{
     },
 };
 
+use fraction_cap_bin::FractionCapBin;
 use hero::ItemHero;
+use percent_clamp::PercentClamp;
+pub(crate) use playback_selectors::subtitle_display_labels;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum ItemViewMode {
@@ -153,9 +162,11 @@ pub(crate) mod imp {
     };
 
     use super::{
+        FractionCapBin,
         ItemHero,
         ItemSections,
         ItemViewMode,
+        PercentClamp,
         SimpleListItem,
         gettext,
     };
@@ -170,7 +181,7 @@ pub(crate) mod imp {
                 item_actionbox::ItemActionsBox,
             },
         },
-        utils::spawn_g_timeout,
+        utils::spawn,
     };
 
     #[derive(CompositeTemplate, Default, glib::Properties)]
@@ -181,11 +192,13 @@ pub(crate) mod imp {
         pub item: OnceCell<TuItem>,
 
         #[template_child]
+        pub floating_header: TemplateChild<adw::HeaderBar>,
+        #[template_child]
+        pub backdrop_bin: TemplateChild<adw::Bin>,
+        #[template_child]
         pub detail_scrolled: TemplateChild<gtk::ScrolledWindow>,
         #[template_child]
         pub hero_overlay: TemplateChild<gtk::Overlay>,
-        #[template_child]
-        pub hero_foreground: TemplateChild<adw::Clamp>,
         #[template_child]
         pub hero_content_box: TemplateChild<gtk::Box>,
         #[template_child]
@@ -232,6 +245,7 @@ pub(crate) mod imp {
         pub season_initialized: Cell<bool>,
         pub season_episodes_requested: Cell<bool>,
         pub expect_backdrop: Cell<bool>,
+        pub setup_started: Cell<bool>,
         pub backdrop_loading: Cell<bool>,
         pub hero_margin_sync_scheduled: Cell<bool>,
     }
@@ -245,6 +259,8 @@ pub(crate) mod imp {
         fn class_init(klass: &mut Self::Class) {
             HeroTarget::ensure_type();
             ItemSections::ensure_type();
+            FractionCapBin::ensure_type();
+            PercentClamp::ensure_type();
             FixedBin::ensure_type();
             HoverScale::ensure_type();
             klass.bind_template();
@@ -261,10 +277,11 @@ pub(crate) mod imp {
             self.parent_constructed();
 
             self.hero_overlay
-                .set_measure_overlay(&*self.hero_foreground, true);
+                .set_measure_overlay(&*self.hero_split, true);
 
             let hero = ItemHero::new(
                 self.hero_overlay.get(),
+                self.backdrop_bin.get(),
                 self.hero_content_box.get(),
                 self.hero_info_box.get(),
                 self.title_row.get(),
@@ -284,16 +301,26 @@ pub(crate) mod imp {
                 );
             self.expect_backdrop.set(expect_backdrop);
 
-            self.detail_scrolled
-                .vadjustment()
-                .connect_page_size_notify(glib::clone!(
-                    #[weak]
-                    obj,
-                    move |_| {
-                        obj.sync_hero_top_margin();
-                        obj.schedule_hero_top_margin_sync();
-                    }
-                ));
+            if let Some(viewport) = self.detail_scrolled.child() {
+                viewport.set_overflow(gtk::Overflow::Visible);
+            }
+
+            let detail_vadj = self.detail_scrolled.vadjustment();
+            detail_vadj.connect_value_changed(glib::clone!(
+                #[weak]
+                obj,
+                move |adj| {
+                    obj.sync_header_scroll_state(adj.value());
+                }
+            ));
+            detail_vadj.connect_page_size_notify(glib::clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    obj.sync_hero_top_margin();
+                    obj.schedule_hero_top_margin_sync();
+                }
+            ));
 
             self.hero_header_row.connect_map(glib::clone!(
                 #[weak]
@@ -305,12 +332,9 @@ pub(crate) mod imp {
             ));
 
             if obj.is_square_poster() {
-                obj.hero().set_poster_size(220, 220);
+                obj.hero().set_poster_size(264, 264);
             }
 
-            // Seed the title and poster immediately on construction so the poster texture
-            // starts decoding during the shared-element hero flight instead of waiting for
-            // `spawn_g_timeout`.
             let item = obj.item();
             if mode == ItemViewMode::Series
                 && let Some(series_name) = item.series_name()
@@ -340,7 +364,14 @@ pub(crate) mod imp {
             }
 
             if mode.has_video_selectors() {
-                obj.hero().ensure_playback_selectors();
+                let selectors = obj.hero().ensure_playback_selectors();
+                selectors.connect_source_changed(glib::clone!(
+                    #[weak]
+                    obj,
+                    move |source_id| {
+                        obj.imp().sections.select_media_source(source_id);
+                    }
+                ));
             }
 
             if mode.has_episode_panel() {
@@ -352,21 +383,27 @@ pub(crate) mod imp {
                 mode,
                 ItemViewMode::Series | ItemViewMode::Movie | ItemViewMode::DirectPlay
             ));
-
-            spawn_g_timeout(glib::clone!(
-                #[weak]
-                obj,
-                async move {
-                    obj.setup().await;
-                }
-            ));
         }
     }
 
     impl WidgetImpl for ItemPage {}
     impl WindowImpl for ItemPage {}
     impl ApplicationWindowImpl for ItemPage {}
-    impl adw::subclass::navigation_page::NavigationPageImpl for ItemPage {}
+    impl adw::subclass::navigation_page::NavigationPageImpl for ItemPage {
+        fn shown(&self) {
+            self.parent_shown();
+            if !self.setup_started.replace(true) {
+                let obj = self.obj();
+                spawn(glib::clone!(
+                    #[weak]
+                    obj,
+                    async move {
+                        obj.setup().await;
+                    }
+                ));
+            }
+        }
+    }
 }
 
 glib::wrapper! {
@@ -470,6 +507,8 @@ impl ItemPage {
 
             imp.hero_split.set_sidebar(Some(&panel));
             imp.hero_split.set_show_sidebar(true);
+            imp.sections
+                .set_right_fade_boundary(Some(panel.upcast_ref()));
             panel
         });
 
@@ -503,25 +542,14 @@ impl ItemPage {
                     let series_id = item.id();
                     imp.actionbox.set_id(Some(series_id.to_owned()));
                     imp.actionbox.set_item_type(type_);
-                    futures_util::join!(self.setup_item(&series_id, backdrop_source), async {
-                        if let Some(next_up) = self.fetch_shows_next_up(&series_id).await {
-                            self.set_current_item(Some(&next_up));
-                            spawn(glib::clone!(
-                                #[weak(rename_to = obj)]
-                                self,
-                                #[strong]
-                                next_up,
-                                async move {
-                                    obj.set_intro::<false>(&next_up).await;
-                                }
-                            ));
-                        } else {
-                            self.hero().set_play_sensitive(false);
-                        }
-                        self.setup_seasons(&series_id).await;
-                    });
+                    futures_util::join!(
+                        self.setup_item(&series_id, backdrop_source),
+                        self.setup_seasons(&series_id),
+                        self.setup_series_next_up(&series_id),
+                    );
                 } else {
                     let series_id = item.series_id().unwrap_or(item.id());
+                    let initial_season_id = item.season_id();
                     self.set_current_item(Some(&item));
                     spawn(glib::clone!(
                         #[weak(rename_to = obj)]
@@ -538,6 +566,15 @@ impl ItemPage {
                     futures_util::join!(
                         self.setup_item(&series_id, backdrop_source),
                         self.setup_seasons(&series_id),
+                        async {
+                            if let Some(season_id) = initial_season_id
+                                && !season_id.is_empty()
+                            {
+                                let generation = self.next_season_generation();
+                                self.load_season_episodes_by_id(&season_id, generation)
+                                    .await;
+                            }
+                        },
                     );
                 }
             }
@@ -762,6 +799,11 @@ impl ItemPage {
             return;
         }
 
+        HeroStage::wait_for_widget_transition(self).await;
+        if self.imp().intro_generation.get() != generation {
+            return;
+        }
+
         if let Some(selectors) = hero.playback_selectors() {
             selectors.set_playback_info(&playback);
         }
@@ -773,6 +815,12 @@ impl ItemPage {
         self.imp()
             .sections
             .set_media_info(playback.media_sources, None);
+        if let Some(source_id) = hero
+            .playback_selectors()
+            .and_then(|selectors| selectors.selected_source_id())
+        {
+            self.imp().sections.select_media_source(&source_id);
+        }
         self.schedule_hero_top_margin_sync();
     }
 
@@ -818,6 +866,7 @@ impl ItemPage {
 
         let mut loaded_any = false;
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             if self.imp().season_generation.get() != generation {
                 return;
             }
@@ -869,7 +918,6 @@ impl ItemPage {
             return;
         };
 
-        let item = self.item();
         let imp = self.imp();
         let generation = self.next_season_generation();
         let position = panel.selected_season_index();
@@ -889,13 +937,26 @@ impl ItemPage {
             season.id.to_owned()
         };
 
-        let season_changed = self.current_season().as_deref() != Some(season_id.as_str());
-        if season_changed || imp.episode_list_vec.borrow().is_empty() {
+        self.load_season_episodes_by_id(&season_id, generation)
+            .await;
+    }
+
+    async fn load_season_episodes_by_id(&self, season_id: &str, generation: u64) {
+        let Some(panel) = self.episode_panel() else {
+            return;
+        };
+        let item = self.item();
+        let imp = self.imp();
+        imp.season_episodes_requested.set(true);
+
+        let season_changed = self.current_season().as_deref() != Some(season_id);
+        if season_changed && !imp.episode_list_vec.borrow().is_empty() {
             panel.set_loading();
         }
         self.set_current_season(Some(season_id.to_owned()));
 
         let series_id = item.series_id().unwrap_or(item.id());
+        let season_id = season_id.to_owned();
         let mut events = fetch_with_cache(
             &format!("season_{season_id}"),
             CachePolicy::ReadCacheAndRefresh,
@@ -909,6 +970,7 @@ impl ItemPage {
 
         let mut loaded_any = false;
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             if self.imp().season_generation.get() != generation {
                 return;
             }
@@ -996,6 +1058,48 @@ impl ItemPage {
         }
     }
 
+    async fn setup_series_next_up(&self, series_id: &str) {
+        let Some(next_up) = self.fetch_shows_next_up(series_id).await else {
+            if self.current_item().is_none() {
+                self.hero().set_play_sensitive(false);
+            }
+            return;
+        };
+
+        self.set_current_item(Some(&next_up));
+        spawn(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[strong]
+            next_up,
+            async move {
+                obj.set_intro::<false>(&next_up).await;
+            }
+        ));
+
+        if let Some(target_season_id) = next_up.season_id()
+            && !target_season_id.is_empty()
+            && self.imp().season_initialized.get()
+            && self.current_season().as_deref() != Some(target_season_id.as_str())
+            && let Some(idx) = self.season_index_by_id(&target_season_id)
+        {
+            let generation = self.next_season_generation();
+            let target_for_load = target_season_id.clone();
+            spawn(glib::clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    obj.load_season_episodes_by_id(&target_for_load, generation)
+                        .await;
+                }
+            ));
+            HeroStage::wait_for_widget_transition(self).await;
+            if self.current_season().as_deref() == Some(target_season_id.as_str()) {
+                self.select_season_silently(idx as u32);
+            }
+        }
+    }
+
     async fn fetch_shows_next_up(&self, id: &str) -> Option<TuItem> {
         let id = id.to_string();
         let next_up =
@@ -1071,6 +1175,7 @@ impl ItemPage {
         let Ok(file) = resolve_picture_file(source).await else {
             return;
         };
+        HeroStage::wait_for_widget_transition(self).await;
         if !self.hero().has_backdrop()
             && let Some(window) = self.root().and_downcast::<Window>()
         {
@@ -1090,6 +1195,7 @@ impl ItemPage {
         .await;
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data: songs, .. } => {
                     let count = songs.items.len();
@@ -1147,6 +1253,7 @@ impl ItemPage {
             .await;
 
             while let Some(event) = events.recv().await {
+                HeroStage::wait_for_widget_transition(self).await;
                 match event {
                     CacheEvent::Data { data, .. } => {
                         self.imp().sections.set_hortu(
@@ -1187,6 +1294,7 @@ impl ItemPage {
 
         let title = gettext(type_);
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, .. } => {
                     let type_for_more = type_.to_owned();
@@ -1261,6 +1369,7 @@ impl ItemPage {
         .await;
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, .. } => {
                     let mut movies = Vec::new();
@@ -1309,12 +1418,43 @@ impl ItemPage {
         let imp = self.imp();
         imp.expect_backdrop.set(true);
         imp.backdrop_loading.set(true);
-        let result = resolve_picture_file(source).await;
+        let decoded = match resolve_picture_file(source).await {
+            Ok(file) => {
+                let paintable = super::image_paintable::paintable_from_file(file.clone(), None)
+                    .await
+                    .ok();
+                Some((file, paintable))
+            }
+            Err(_) => None,
+        };
+        HeroStage::wait_for_widget_transition(self).await;
         imp.backdrop_loading.set(false);
 
-        if let Ok(file) = result {
-            self.hero().set_backdrop_file(&file);
+        if let Some((file, Some(paintable))) = decoded {
+            self.hero().set_backdrop_paintable(&paintable);
             self.schedule_hero_top_margin_sync();
+            if self.episode_panel().is_some()
+                && let Some(path) = file.path()
+            {
+                spawn(glib::clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    async move {
+                        let tint = spawn_tokio(async move {
+                            tokio::task::spawn_blocking(move || extract_backdrop_tint(&path))
+                                .await
+                                .ok()
+                                .flatten()
+                        })
+                        .await;
+                        if let Some((r, g, b)) = tint
+                            && let Some(panel) = obj.episode_panel()
+                        {
+                            panel.set_backdrop_tint(r, g, b);
+                        }
+                    }
+                ));
+            }
             spawn(glib::clone!(
                 #[weak(rename_to = obj)]
                 self,
@@ -1368,18 +1508,38 @@ impl ItemPage {
                     let next_season_id =
                         target_index.and_then(|idx| season_list.get(idx).map(|s| s.id.clone()));
 
-                    panel.set_seasons(&season_list, target_index.map(|i| i as u32));
-                    imp.season_list_vec.replace(season_list);
+                    imp.season_list_vec.replace(season_list.clone());
                     imp.season_initialized.set(true);
 
-                    if !was_initialized || previous_season_id != next_season_id {
+                    let should_load_episodes = (!was_initialized
+                        && !imp.season_episodes_requested.get())
+                        || previous_season_id != next_season_id;
+                    if should_load_episodes && let Some(next_season_id) = next_season_id.clone() {
+                        let generation = self.next_season_generation();
                         spawn(glib::clone!(
                             #[weak(rename_to = obj)]
                             self,
                             async move {
-                                obj.load_selected_season().await;
+                                obj.load_season_episodes_by_id(&next_season_id, generation)
+                                    .await;
                             }
                         ));
+                    }
+
+                    HeroStage::wait_for_widget_transition(self).await;
+                    let selected_index = self
+                        .current_season()
+                        .as_deref()
+                        .and_then(|sid| season_list.iter().position(|s| s.id == sid))
+                        .or(target_index);
+                    panel.set_seasons(&season_list, selected_index.map(|i| i as u32));
+                    if should_load_episodes && next_season_id.is_none() {
+                        self.set_current_season(None::<String>);
+                        imp.episode_list_vec.replace(Vec::new());
+                        panel.set_fallback();
+                        if self.current_item().is_none() {
+                            self.set_no_episode_selected();
+                        }
                     }
                 }
                 CacheEvent::Error(e) => {
@@ -1427,22 +1587,47 @@ impl ItemPage {
         ));
     }
 
+    fn sync_header_scroll_state(&self, scroll_y: f64) {
+        let header = self.imp().floating_header.get();
+        let scrolled = scroll_y > 16.0;
+        if scrolled != header.has_css_class("item-header-scrolled") {
+            if scrolled {
+                header.add_css_class("item-header-scrolled");
+            } else {
+                header.remove_css_class("item-header-scrolled");
+            }
+        }
+        self.hero().set_backdrop_scroll_offset(scroll_y);
+    }
+
     fn sync_hero_top_margin(&self) {
         let imp = self.imp();
-        if !self.hero().has_backdrop() && !imp.expect_backdrop.get() {
+        let adj = imp.detail_scrolled.vadjustment();
+        let page_h = adj.page_size().round() as i32;
+        let has_backdrop = self.hero().has_backdrop() || imp.expect_backdrop.get();
+
+        if !has_backdrop {
             if imp.hero_content_box.margin_top() != 72 {
                 imp.hero_content_box.set_margin_top(72);
             }
             return;
         }
 
-        let adj = imp.detail_scrolled.vadjustment();
-        // Once the user has scrolled down the left page, stop re-aligning the hero margin.
-        if adj.value() > 1.0 {
-            return;
+        if page_h > 0 {
+            let fallback_backdrop_h = (page_h as f64 * 0.75 - 46.0).round() as i32;
+            let backdrop_h = if adj.value() <= 1.0
+                && let Some(bounds) = imp.actions_row.compute_bounds(&*imp.hero_overlay)
+                && bounds.y() > 120.0
+            {
+                bounds.y().round() as i32
+            } else {
+                fallback_backdrop_h
+            };
+            self.hero().set_backdrop_height(backdrop_h.max(220));
         }
-        let page_h = adj.page_size().round() as i32;
-        if page_h <= 0 {
+
+        // Once the user has scrolled down the left page, stop re-aligning the hero margin.
+        if adj.value() > 1.0 || page_h <= 0 {
             return;
         }
         let target_bottom = (page_h as f64 * 0.75).round() as i32;
@@ -1454,13 +1639,14 @@ impl ItemPage {
             let current_poster_bottom = (bounds.y() + bounds.height()).round() as i32;
             (current_margin + (target_bottom - current_poster_bottom)).max(56)
         } else {
-            let poster_h = if self.is_square_poster() { 220 } else { 285 };
+            let poster_h = if self.is_square_poster() { 264 } else { 342 };
             let row_h = imp.hero_header_row.height().max(poster_h);
             (target_bottom - row_h).max(56)
         };
         if (current_margin - desired_margin_top).abs() >= 2 {
             imp.hero_content_box.set_margin_top(desired_margin_top);
             self.hero().queue_backdrop_draw();
+            self.schedule_hero_top_margin_sync();
         }
     }
 
@@ -1496,22 +1682,17 @@ impl ItemPage {
         let hero = self.hero();
         let tu_item = TuItem::from_simple(item.clone());
 
-        hero.set_poster(&tu_item, self.poster_card_options());
-
-        if !hero.has_backdrop() {
-            if let Some(backdrop_source) = select_backdrop_picture_source(&tu_item) {
-                self.imp().expect_backdrop.set(true);
-                spawn(glib::clone!(
-                    #[weak(rename_to = obj)]
-                    self,
-                    async move {
-                        obj.setup_background(backdrop_source).await;
-                    }
-                ));
-            } else if !self.imp().backdrop_loading.get() {
-                self.imp().expect_backdrop.set(false);
-                self.schedule_hero_top_margin_sync();
-            }
+        if !hero.has_backdrop()
+            && let Some(backdrop_source) = select_backdrop_picture_source(&tu_item)
+        {
+            self.imp().expect_backdrop.set(true);
+            spawn(glib::clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    obj.setup_background(backdrop_source).await;
+                }
+            ));
         }
 
         if mode == ItemViewMode::Season
@@ -1526,6 +1707,18 @@ impl ItemPage {
                     obj.load_single_season(&series_id, &season_id).await;
                 }
             ));
+        }
+
+        HeroStage::wait_for_widget_transition(self).await;
+
+        hero.set_poster(&tu_item, self.poster_card_options());
+
+        if !hero.has_backdrop()
+            && select_backdrop_picture_source(&tu_item).is_none()
+            && !self.imp().backdrop_loading.get()
+        {
+            self.imp().expect_backdrop.set(false);
+            self.schedule_hero_top_margin_sync();
         }
 
         self.set_logo(&item).await;
@@ -1639,6 +1832,7 @@ impl ItemPage {
         .await;
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, .. } => {
                     self.imp()
@@ -1716,6 +1910,74 @@ impl ItemPage {
     }
 }
 
+fn extract_backdrop_tint(path: &std::path::Path) -> Option<(u8, u8, u8)> {
+    let pixbuf = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(path, 32, 32, false).ok()?;
+    let width = pixbuf.width().max(0) as usize;
+    let height = pixbuf.height().max(0) as usize;
+    let n_channels = pixbuf.n_channels().max(0) as usize;
+    let rowstride = pixbuf.rowstride().max(0) as usize;
+    if width == 0 || height == 0 || n_channels < 3 {
+        return None;
+    }
+
+    let pixels = pixbuf.read_pixel_bytes();
+    let data = pixels.as_ref();
+    let mut sum_r = 0.0_f64;
+    let mut sum_g = 0.0_f64;
+    let mut sum_b = 0.0_f64;
+    let mut sum_w = 0.0_f64;
+
+    for y in 0..height {
+        let row_start = y * rowstride;
+        for x in 0..width {
+            let idx = row_start + x * n_channels;
+            if idx + 2 >= data.len() {
+                break;
+            }
+            if n_channels >= 4 && data[idx + 3] < 128 {
+                continue;
+            }
+            let r = data[idx] as f64 / 255.0;
+            let g = data[idx + 1] as f64 / 255.0;
+            let b = data[idx + 2] as f64 / 255.0;
+            let max = r.max(g).max(b);
+            let min = r.min(g).min(b);
+            let chroma = max - min;
+            let w = 0.35 + 1.4 * chroma;
+            sum_r += r * w;
+            sum_g += g * w;
+            sum_b += b * w;
+            sum_w += w;
+        }
+    }
+
+    if sum_w <= f64::EPSILON {
+        return None;
+    }
+
+    let mut r = sum_r / sum_w;
+    let mut g = sum_g / sum_w;
+    let mut b = sum_b / sum_w;
+
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let chroma = max - min;
+    const MAX_CHROMA: f64 = 0.55;
+    if chroma > MAX_CHROMA {
+        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        let factor = MAX_CHROMA / chroma;
+        r = luma + (r - luma) * factor;
+        g = luma + (g - luma) * factor;
+        b = luma + (b - luma) * factor;
+    }
+
+    Some((
+        (r.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (g.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (b.clamp(0.0, 1.0) * 255.0).round() as u8,
+    ))
+}
+
 pub fn dt(date: Option<chrono::DateTime<Utc>>) -> String {
     let Some(date) = date else {
         return String::new();
@@ -1726,8 +1988,8 @@ pub fn dt(date: Option<chrono::DateTime<Utc>>) -> String {
 #[derive(Debug, Clone)]
 pub struct SelectedVideoSubInfo {
     pub sub_lang: String,
-    pub sub_index: i64,
-    pub video_index: i64,
+    pub sub_index: Option<i64>,
+    pub video_index: Option<usize>,
     pub media_source_id: String,
 }
 

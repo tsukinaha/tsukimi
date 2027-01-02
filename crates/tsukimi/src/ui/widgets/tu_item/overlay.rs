@@ -12,6 +12,7 @@ use crate::{
     ui::{
         provider::tu_item::{
             TuItem,
+            collection_type,
             image_type::{
                 BACKDROP,
                 BANNER,
@@ -20,8 +21,35 @@ use crate::{
                 THUMB,
             },
             item_type::{
+                ACTOR,
+                ADULT_VIDEO,
+                AUDIO,
+                BOX_SET,
+                CHANNEL,
+                COLLECTION_FOLDER,
+                DANMAKU_ANIME,
+                DANMAKU_EPISODE,
+                DIRECTOR,
                 EPISODE,
+                FOLDER,
+                GENRE,
+                GUEST_STAR,
+                MOVIE,
+                MUSIC_ALBUM,
+                MUSIC_ARTIST,
+                MUSIC_GENRE,
+                MUSIC_VIDEO,
+                PERSON,
+                PLAYLIST,
+                PRODUCER,
                 SEASON,
+                SERIES,
+                TAG,
+                TV_CHANNEL,
+                USER_VIEW,
+                VIDEO,
+                VIEWS,
+                WRITER,
             },
         },
         widgets::{
@@ -302,6 +330,32 @@ pub fn select_picture_source(item: &TuItem, options: CardOptions) -> Option<Pict
         .or_else(|| parent_backdrop_source(item))
 }
 
+pub fn placeholder_icon_name(item: &TuItem) -> &'static str {
+    match item.item_type().as_str() {
+        ACTOR | PERSON | DIRECTOR | WRITER | PRODUCER | GUEST_STAR => "person-symbolic",
+        MUSIC_ARTIST => "music-artist-symbolic",
+        MOVIE => "clapper-symbolic",
+        SERIES | SEASON | DANMAKU_ANIME => "tv-symbolic",
+        EPISODE | VIDEO | MUSIC_VIDEO | ADULT_VIDEO | DANMAKU_EPISODE => "video-symbolic",
+        CHANNEL | TV_CHANNEL => "stream-symbolic",
+        BOX_SET => "library-symbolic",
+        MUSIC_ALBUM => "cd-symbolic",
+        AUDIO => "music-note-symbolic",
+        PLAYLIST => "music-playlist-symbolic",
+        TAG | GENRE | MUSIC_GENRE => "tag-outline-symbolic",
+        COLLECTION_FOLDER | USER_VIEW | VIEWS | FOLDER => match item.collection_type().as_deref() {
+            Some(collection_type::MOVIES) => "clapper-symbolic",
+            Some(collection_type::TV_SHOWS) => "tv-symbolic",
+            Some(collection_type::MUSIC) => "music-note-symbolic",
+            Some(collection_type::HOME_VIDEOS) => "video-symbolic",
+            Some(collection_type::BOOKS) => "book-symbolic",
+            Some(collection_type::LIVE_TV) => "stream-symbolic",
+            _ => "folder-symbolic",
+        },
+        _ => "image-missing-symbolic",
+    }
+}
+
 pub trait TuItemOverlayPrelude {
     fn get_image_source(&self, item: &TuItem) -> Option<PictureSource> {
         select_picture_source(item, self.card_options_ext(item))
@@ -323,17 +377,26 @@ where
     fn set_picture(&self) {
         let item = self.item();
         let overlay = self.overlay();
+        let fallback_icon = placeholder_icon_name(&item);
 
         let Some(source) = self.get_image_source(&item) else {
+            if let Some(picture_loader) = overlay.child().and_downcast::<PictureLoader>() {
+                picture_loader.show_placeholder(fallback_icon);
+            } else {
+                let picture_loader = PictureLoader::new_placeholder(fallback_icon);
+                overlay.set_child(Some(&picture_loader));
+            }
             return;
         };
 
         if let Some(picture_loader) = overlay.child().and_downcast::<PictureLoader>() {
+            picture_loader.set_fallback_icon_name(fallback_icon);
             picture_loader.reload_source(source);
             return;
         }
 
         let picture_loader = PictureLoader::new_for_source(source);
+        picture_loader.set_fallback_icon_name(fallback_icon);
         overlay.set_child(Some(&picture_loader));
     }
 }

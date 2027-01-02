@@ -1,4 +1,4 @@
-Unicode True
+﻿Unicode True
 
 ; Tsukimi Installer Script
 !include "MUI2.nsh"
@@ -29,11 +29,15 @@ VIAddVersionKey "FileDescription" "Tsukimi Installer"
         MessageBox MB_OKCANCEL|MB_ICONINFORMATION "$(PreviousInstallDetected)" IDOK uninstall
         Abort
     uninstall:
-        ExecWait '"$R1\uninstall.exe" /S _?=$R1' $0
-        ${If} $0 != 0
+        RMDir /r "$R1"
+        IfFileExists "$R1\bin\tsukimi.exe" 0 +3
             MessageBox MB_OK|MB_ICONSTOP "$(UninstallFailed)"
             Abort
-        ${EndIf}
+        Delete "$SMPROGRAMS\Tsukimi\Tsukimi.lnk"
+        Delete "$SMPROGRAMS\Tsukimi\Uninstall Tsukimi.lnk"
+        RMDir "$SMPROGRAMS\Tsukimi"
+        Delete "$DESKTOP\Tsukimi.lnk"
+        DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Tsukimi"
         StrCpy $INSTDIR $R1
     continue_install:
 !macroend
@@ -132,6 +136,6 @@ FunctionEnd
 
 Function un.onInit
     !insertmacro MUI_UNGETLANGUAGE
-    MessageBox MB_YESNO|MB_ICONQUESTION "$(UninstallQuestion)" IDYES +2
+    MessageBox MB_YESNO|MB_ICONQUESTION "$(UninstallQuestion)" /SD IDYES IDYES +2
     Abort
 FunctionEnd

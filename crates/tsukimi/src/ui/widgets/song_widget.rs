@@ -19,6 +19,7 @@ use crate::{
             picture_loader::PictureLoader,
             tu_item::{
                 CardOptions,
+                placeholder_icon_name,
                 select_picture_source,
             },
         },
@@ -201,10 +202,15 @@ impl SongWidget {
         if view_type == SongWidgetView::MusicAlbumItem {
             imp.cover_container.set_visible(false);
         } else {
-            if let Some(source) = self.coresong().image_source() {
-                let picture_loader = PictureLoader::new_for_source(source);
-                imp.cover_container.append(&picture_loader);
-            }
+            let fallback_icon = placeholder_icon_name(item);
+            let picture_loader = if let Some(source) = self.coresong().image_source() {
+                let loader = PictureLoader::new_for_source(source);
+                loader.set_fallback_icon_name(fallback_icon);
+                loader
+            } else {
+                PictureLoader::new_placeholder(fallback_icon)
+            };
+            imp.cover_container.append(&picture_loader);
             imp.number_label.set_visible(false);
         }
 

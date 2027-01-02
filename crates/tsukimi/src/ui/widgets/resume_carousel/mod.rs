@@ -345,6 +345,19 @@ impl ResumeCarousel {
             (page_raw, page_tu, next_raw, next_tu)
         };
 
+        let keep_ids: Vec<String> = page_tu
+            .iter()
+            .chain(next_page_tu.iter())
+            .map(TuItem::id)
+            .collect();
+        imp.stage.retain_cached_ids(&keep_ids);
+        imp.poster_cache
+            .borrow_mut()
+            .retain(|id, _| keep_ids.contains(id));
+        imp.logo_cache
+            .borrow_mut()
+            .retain(|id, _| keep_ids.contains(id));
+
         imp.stage.set_page_info(page, page_count);
         self.preload_hud_images(&page_raw, &page_tu, &next_page_raw, &next_page_tu);
         imp.stage.set_items_with_transition(page_tu, page_dir);

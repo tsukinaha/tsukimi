@@ -29,21 +29,23 @@
         <child type="overlay">
           <object class="GtkBox" id="broken">
             <property name="hexpand">True</property>
+            <property name="vexpand">True</property>
             <property name="visible">False</property>
             <child>
-              <object class="GtkImage">
+              <object class="GtkImage" id="broken_icon">
                 <property name="halign">center</property>
                 <property name="hexpand">True</property>
                 <property name="valign">center</property>
+                <property name="vexpand">True</property>
                 <property name="icon-name">image-missing-symbolic</property>
-                <property name="icon-size">GTK_ICON_SIZE_LARGE</property>
                 <style>
-                  <class name="accent"/>
+                  <class name="picture-placeholder-icon"/>
                 </style>
               </object>
             </child>
             <style>
               <class name="card"/>
+              <class name="picture-placeholder"/>
             </style>
           </object>
         </child>
