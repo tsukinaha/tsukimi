@@ -10,7 +10,7 @@ use std::{
 use adw::prelude::*;
 use gettextrs::gettext;
 use gtk::{
-    gio,
+    gdk,
     glib,
 };
 
@@ -129,7 +129,7 @@ impl ItemHero {
         self.backdrop.borrow().is_some()
     }
 
-    pub fn set_backdrop_file(&self, file: &gio::File) {
+    pub fn set_backdrop_paintable(&self, paintable: &gdk::Paintable) {
         let mut slot = self.backdrop.borrow_mut();
         let parts = slot.get_or_insert_with(|| {
             let picture = gtk::Picture::builder()
@@ -160,7 +160,7 @@ impl ItemHero {
             }
         });
 
-        parts.picture.set_file(Some(file));
+        parts.picture.set_paintable(Some(paintable));
         parts.revealer.set_reveal_child(true);
     }
 

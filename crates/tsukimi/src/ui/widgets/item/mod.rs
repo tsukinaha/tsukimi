@@ -68,12 +68,15 @@ use crate::{
                 WRITER,
             },
         },
-        widgets::tu_item::{
-            CardOptions,
-            CardShape,
-            select_backdrop_picture_source,
-            select_logo_picture_source,
-            select_picture_source,
+        widgets::{
+            hero_transition::HeroStage,
+            tu_item::{
+                CardOptions,
+                CardShape,
+                select_backdrop_picture_source,
+                select_logo_picture_source,
+                select_picture_source,
+            },
         },
     },
     utils::{
@@ -89,6 +92,7 @@ use crate::{
 use fraction_cap_bin::FractionCapBin;
 use hero::ItemHero;
 use percent_clamp::PercentClamp;
+pub(crate) use playback_selectors::subtitle_display_labels;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum ItemViewMode {
@@ -177,7 +181,7 @@ pub(crate) mod imp {
                 item_actionbox::ItemActionsBox,
             },
         },
-        utils::spawn_g_timeout,
+        utils::spawn,
     };
 
     #[derive(CompositeTemplate, Default, glib::Properties)]
@@ -241,6 +245,7 @@ pub(crate) mod imp {
         pub season_initialized: Cell<bool>,
         pub season_episodes_requested: Cell<bool>,
         pub expect_backdrop: Cell<bool>,
+        pub setup_started: Cell<bool>,
         pub backdrop_loading: Cell<bool>,
         pub hero_margin_sync_scheduled: Cell<bool>,
     }
@@ -330,9 +335,6 @@ pub(crate) mod imp {
                 obj.hero().set_poster_size(264, 264);
             }
 
-            // Seed the title and poster immediately on construction so the poster texture
-            // starts decoding during the shared-element hero flight instead of waiting for
-            // `spawn_g_timeout`.
             let item = obj.item();
             if mode == ItemViewMode::Series
                 && let Some(series_name) = item.series_name()
@@ -381,21 +383,27 @@ pub(crate) mod imp {
                 mode,
                 ItemViewMode::Series | ItemViewMode::Movie | ItemViewMode::DirectPlay
             ));
-
-            spawn_g_timeout(glib::clone!(
-                #[weak]
-                obj,
-                async move {
-                    obj.setup().await;
-                }
-            ));
         }
     }
 
     impl WidgetImpl for ItemPage {}
     impl WindowImpl for ItemPage {}
     impl ApplicationWindowImpl for ItemPage {}
-    impl adw::subclass::navigation_page::NavigationPageImpl for ItemPage {}
+    impl adw::subclass::navigation_page::NavigationPageImpl for ItemPage {
+        fn shown(&self) {
+            self.parent_shown();
+            if !self.setup_started.replace(true) {
+                let obj = self.obj();
+                spawn(glib::clone!(
+                    #[weak]
+                    obj,
+                    async move {
+                        obj.setup().await;
+                    }
+                ));
+            }
+        }
+    }
 }
 
 glib::wrapper! {
@@ -534,25 +542,14 @@ impl ItemPage {
                     let series_id = item.id();
                     imp.actionbox.set_id(Some(series_id.to_owned()));
                     imp.actionbox.set_item_type(type_);
-                    futures_util::join!(self.setup_item(&series_id, backdrop_source), async {
-                        if let Some(next_up) = self.fetch_shows_next_up(&series_id).await {
-                            self.set_current_item(Some(&next_up));
-                            spawn(glib::clone!(
-                                #[weak(rename_to = obj)]
-                                self,
-                                #[strong]
-                                next_up,
-                                async move {
-                                    obj.set_intro::<false>(&next_up).await;
-                                }
-                            ));
-                        } else {
-                            self.hero().set_play_sensitive(false);
-                        }
-                        self.setup_seasons(&series_id).await;
-                    });
+                    futures_util::join!(
+                        self.setup_item(&series_id, backdrop_source),
+                        self.setup_seasons(&series_id),
+                        self.setup_series_next_up(&series_id),
+                    );
                 } else {
                     let series_id = item.series_id().unwrap_or(item.id());
+                    let initial_season_id = item.season_id();
                     self.set_current_item(Some(&item));
                     spawn(glib::clone!(
                         #[weak(rename_to = obj)]
@@ -569,6 +566,15 @@ impl ItemPage {
                     futures_util::join!(
                         self.setup_item(&series_id, backdrop_source),
                         self.setup_seasons(&series_id),
+                        async {
+                            if let Some(season_id) = initial_season_id
+                                && !season_id.is_empty()
+                            {
+                                let generation = self.next_season_generation();
+                                self.load_season_episodes_by_id(&season_id, generation)
+                                    .await;
+                            }
+                        },
                     );
                 }
             }
@@ -793,6 +799,11 @@ impl ItemPage {
             return;
         }
 
+        HeroStage::wait_for_widget_transition(self).await;
+        if self.imp().intro_generation.get() != generation {
+            return;
+        }
+
         if let Some(selectors) = hero.playback_selectors() {
             selectors.set_playback_info(&playback);
         }
@@ -855,6 +866,7 @@ impl ItemPage {
 
         let mut loaded_any = false;
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             if self.imp().season_generation.get() != generation {
                 return;
             }
@@ -906,7 +918,6 @@ impl ItemPage {
             return;
         };
 
-        let item = self.item();
         let imp = self.imp();
         let generation = self.next_season_generation();
         let position = panel.selected_season_index();
@@ -926,13 +937,26 @@ impl ItemPage {
             season.id.to_owned()
         };
 
-        let season_changed = self.current_season().as_deref() != Some(season_id.as_str());
-        if season_changed || imp.episode_list_vec.borrow().is_empty() {
+        self.load_season_episodes_by_id(&season_id, generation)
+            .await;
+    }
+
+    async fn load_season_episodes_by_id(&self, season_id: &str, generation: u64) {
+        let Some(panel) = self.episode_panel() else {
+            return;
+        };
+        let item = self.item();
+        let imp = self.imp();
+        imp.season_episodes_requested.set(true);
+
+        let season_changed = self.current_season().as_deref() != Some(season_id);
+        if season_changed && !imp.episode_list_vec.borrow().is_empty() {
             panel.set_loading();
         }
         self.set_current_season(Some(season_id.to_owned()));
 
         let series_id = item.series_id().unwrap_or(item.id());
+        let season_id = season_id.to_owned();
         let mut events = fetch_with_cache(
             &format!("season_{season_id}"),
             CachePolicy::ReadCacheAndRefresh,
@@ -946,6 +970,7 @@ impl ItemPage {
 
         let mut loaded_any = false;
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             if self.imp().season_generation.get() != generation {
                 return;
             }
@@ -1033,6 +1058,48 @@ impl ItemPage {
         }
     }
 
+    async fn setup_series_next_up(&self, series_id: &str) {
+        let Some(next_up) = self.fetch_shows_next_up(series_id).await else {
+            if self.current_item().is_none() {
+                self.hero().set_play_sensitive(false);
+            }
+            return;
+        };
+
+        self.set_current_item(Some(&next_up));
+        spawn(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[strong]
+            next_up,
+            async move {
+                obj.set_intro::<false>(&next_up).await;
+            }
+        ));
+
+        if let Some(target_season_id) = next_up.season_id()
+            && !target_season_id.is_empty()
+            && self.imp().season_initialized.get()
+            && self.current_season().as_deref() != Some(target_season_id.as_str())
+            && let Some(idx) = self.season_index_by_id(&target_season_id)
+        {
+            let generation = self.next_season_generation();
+            let target_for_load = target_season_id.clone();
+            spawn(glib::clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    obj.load_season_episodes_by_id(&target_for_load, generation)
+                        .await;
+                }
+            ));
+            HeroStage::wait_for_widget_transition(self).await;
+            if self.current_season().as_deref() == Some(target_season_id.as_str()) {
+                self.select_season_silently(idx as u32);
+            }
+        }
+    }
+
     async fn fetch_shows_next_up(&self, id: &str) -> Option<TuItem> {
         let id = id.to_string();
         let next_up =
@@ -1108,6 +1175,7 @@ impl ItemPage {
         let Ok(file) = resolve_picture_file(source).await else {
             return;
         };
+        HeroStage::wait_for_widget_transition(self).await;
         if !self.hero().has_backdrop()
             && let Some(window) = self.root().and_downcast::<Window>()
         {
@@ -1127,6 +1195,7 @@ impl ItemPage {
         .await;
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data: songs, .. } => {
                     let count = songs.items.len();
@@ -1184,6 +1253,7 @@ impl ItemPage {
             .await;
 
             while let Some(event) = events.recv().await {
+                HeroStage::wait_for_widget_transition(self).await;
                 match event {
                     CacheEvent::Data { data, .. } => {
                         self.imp().sections.set_hortu(
@@ -1224,6 +1294,7 @@ impl ItemPage {
 
         let title = gettext(type_);
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, .. } => {
                     let type_for_more = type_.to_owned();
@@ -1298,6 +1369,7 @@ impl ItemPage {
         .await;
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, .. } => {
                     let mut movies = Vec::new();
@@ -1346,11 +1418,20 @@ impl ItemPage {
         let imp = self.imp();
         imp.expect_backdrop.set(true);
         imp.backdrop_loading.set(true);
-        let result = resolve_picture_file(source).await;
+        let decoded = match resolve_picture_file(source).await {
+            Ok(file) => {
+                let paintable = super::image_paintable::paintable_from_file(file.clone(), None)
+                    .await
+                    .ok();
+                Some((file, paintable))
+            }
+            Err(_) => None,
+        };
+        HeroStage::wait_for_widget_transition(self).await;
         imp.backdrop_loading.set(false);
 
-        if let Ok(file) = result {
-            self.hero().set_backdrop_file(&file);
+        if let Some((file, Some(paintable))) = decoded {
+            self.hero().set_backdrop_paintable(&paintable);
             self.schedule_hero_top_margin_sync();
             if self.episode_panel().is_some()
                 && let Some(path) = file.path()
@@ -1427,18 +1508,38 @@ impl ItemPage {
                     let next_season_id =
                         target_index.and_then(|idx| season_list.get(idx).map(|s| s.id.clone()));
 
-                    panel.set_seasons(&season_list, target_index.map(|i| i as u32));
-                    imp.season_list_vec.replace(season_list);
+                    imp.season_list_vec.replace(season_list.clone());
                     imp.season_initialized.set(true);
 
-                    if !was_initialized || previous_season_id != next_season_id {
+                    let should_load_episodes = (!was_initialized
+                        && !imp.season_episodes_requested.get())
+                        || previous_season_id != next_season_id;
+                    if should_load_episodes && let Some(next_season_id) = next_season_id.clone() {
+                        let generation = self.next_season_generation();
                         spawn(glib::clone!(
                             #[weak(rename_to = obj)]
                             self,
                             async move {
-                                obj.load_selected_season().await;
+                                obj.load_season_episodes_by_id(&next_season_id, generation)
+                                    .await;
                             }
                         ));
+                    }
+
+                    HeroStage::wait_for_widget_transition(self).await;
+                    let selected_index = self
+                        .current_season()
+                        .as_deref()
+                        .and_then(|sid| season_list.iter().position(|s| s.id == sid))
+                        .or(target_index);
+                    panel.set_seasons(&season_list, selected_index.map(|i| i as u32));
+                    if should_load_episodes && next_season_id.is_none() {
+                        self.set_current_season(None::<String>);
+                        imp.episode_list_vec.replace(Vec::new());
+                        panel.set_fallback();
+                        if self.current_item().is_none() {
+                            self.set_no_episode_selected();
+                        }
                     }
                 }
                 CacheEvent::Error(e) => {
@@ -1581,22 +1682,17 @@ impl ItemPage {
         let hero = self.hero();
         let tu_item = TuItem::from_simple(item.clone());
 
-        hero.set_poster(&tu_item, self.poster_card_options());
-
-        if !hero.has_backdrop() {
-            if let Some(backdrop_source) = select_backdrop_picture_source(&tu_item) {
-                self.imp().expect_backdrop.set(true);
-                spawn(glib::clone!(
-                    #[weak(rename_to = obj)]
-                    self,
-                    async move {
-                        obj.setup_background(backdrop_source).await;
-                    }
-                ));
-            } else if !self.imp().backdrop_loading.get() {
-                self.imp().expect_backdrop.set(false);
-                self.schedule_hero_top_margin_sync();
-            }
+        if !hero.has_backdrop()
+            && let Some(backdrop_source) = select_backdrop_picture_source(&tu_item)
+        {
+            self.imp().expect_backdrop.set(true);
+            spawn(glib::clone!(
+                #[weak(rename_to = obj)]
+                self,
+                async move {
+                    obj.setup_background(backdrop_source).await;
+                }
+            ));
         }
 
         if mode == ItemViewMode::Season
@@ -1611,6 +1707,18 @@ impl ItemPage {
                     obj.load_single_season(&series_id, &season_id).await;
                 }
             ));
+        }
+
+        HeroStage::wait_for_widget_transition(self).await;
+
+        hero.set_poster(&tu_item, self.poster_card_options());
+
+        if !hero.has_backdrop()
+            && select_backdrop_picture_source(&tu_item).is_none()
+            && !self.imp().backdrop_loading.get()
+        {
+            self.imp().expect_backdrop.set(false);
+            self.schedule_hero_top_margin_sync();
         }
 
         self.set_logo(&item).await;
@@ -1724,6 +1832,7 @@ impl ItemPage {
         .await;
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, .. } => {
                     self.imp()
@@ -1879,8 +1988,8 @@ pub fn dt(date: Option<chrono::DateTime<Utc>>) -> String {
 #[derive(Debug, Clone)]
 pub struct SelectedVideoSubInfo {
     pub sub_lang: String,
-    pub sub_index: i64,
-    pub video_index: i64,
+    pub sub_index: Option<i64>,
+    pub video_index: Option<usize>,
     pub media_source_id: String,
 }
 

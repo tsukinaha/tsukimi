@@ -309,13 +309,13 @@ diff -ruN gtk-orig/gdk/gdkframeclockidle.c gtk-patched/gdk/gdkframeclockidle.c
 +        else
 +          priv->win32_next_target += period;
 +
-+        /* If we already passed (or are within the wake margin of) the target
-+         * due to frame overrun or Present1(SyncInterval=1) blocking until
-+         * VBlank, pace forward from now so the waitable timer actually sleeps
-+         * and gives resize/idle callbacks a window between frames.
++        /* If Present1(SyncInterval=1) already blocked until VBlank or a frame
++         * overran, do not add another full period (which halves FPS). Reset to
++         * 0 so an unpaced GDK_PRIORITY_REDRAW source lets events/resize/idle
++         * run first and then renders immediately for the very next VBlank.
 +         */
 +        if (priv->win32_next_target <= now + wake_margin)
-+          priv->win32_next_target = now + period;
++          priv->win32_next_target = 0;
 +
 +        priv->min_next_frame_time = priv->win32_next_target;
 +      }
@@ -407,7 +407,7 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
  
  #ifdef HAVE_EGL
  # include <epoxy/egl.h>
-@@ -421,14 +429,76 @@
+@@ -421,14 +429,79 @@
  
 +static void
 +gdk_win32_d3d12_configure_diagnostics (void)
@@ -442,22 +442,25 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
 +            }
 +#endif
 +#ifdef __ID3D12DeviceRemovedExtendedDataSettings_INTERFACE_DEFINED__
-+          if (g_getenv ("GDK_D3D12_NO_DRED") == NULL)
-+            {
-+              static const GUID my_IID_ID3D12DredSettings = {
-+                0x82bc481c, 0x6b9b, 0x4030, { 0xae, 0xdb, 0x7e, 0xe3, 0xd1, 0xdf, 0x1e, 0x63 }
-+              };
-+              ID3D12DeviceRemovedExtendedDataSettings *dred_settings = NULL;
++          {
++            const char *dred_env = g_getenv ("GDK_D3D12_DRED");
++            if (dred_env != NULL && dred_env[0] != '\0' && g_strcmp0 (dred_env, "0") != 0)
++              {
++                static const GUID my_IID_ID3D12DredSettings = {
++                  0x82bc481c, 0x6b9b, 0x4030, { 0xae, 0xdb, 0x7e, 0xe3, 0xd1, 0xdf, 0x1e, 0x63 }
++                };
++                ID3D12DeviceRemovedExtendedDataSettings *dred_settings = NULL;
 +
-+              if (SUCCEEDED (pfn_get_debug (&my_IID_ID3D12DredSettings, (void **) &dred_settings)) && dred_settings != NULL)
-+                {
-+                  ID3D12DeviceRemovedExtendedDataSettings_SetAutoBreadcrumbsEnablement (
-+                      dred_settings, D3D12_DRED_ENABLEMENT_FORCED_ON);
-+                  ID3D12DeviceRemovedExtendedDataSettings_SetPageFaultEnablement (
-+                      dred_settings, D3D12_DRED_ENABLEMENT_FORCED_ON);
-+                  ID3D12DeviceRemovedExtendedDataSettings_Release (dred_settings);
-+                }
-+            }
++                if (SUCCEEDED (pfn_get_debug (&my_IID_ID3D12DredSettings, (void **) &dred_settings)) && dred_settings != NULL)
++                  {
++                    ID3D12DeviceRemovedExtendedDataSettings_SetAutoBreadcrumbsEnablement (
++                        dred_settings, D3D12_DRED_ENABLEMENT_FORCED_ON);
++                    ID3D12DeviceRemovedExtendedDataSettings_SetPageFaultEnablement (
++                        dred_settings, D3D12_DRED_ENABLEMENT_FORCED_ON);
++                    ID3D12DeviceRemovedExtendedDataSettings_Release (dred_settings);
++                  }
++              }
++          }
 +#endif
 +        }
 +
@@ -485,7 +488,7 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
 +    gdk_win32_d3d12_configure_diagnostics ();
 +
    if (d3d11_device && !gdk_has_feature (GDK_FEATURE_D3D11))
-@@ -445,9 +515,33 @@
+@@ -445,9 +518,33 @@
    /* This function records the first error in the error variable and then
       sets error = NULL to ignore future errors. */
  
@@ -520,7 +523,7 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
  
        hr = IDXGIAdapter1_GetDesc1 (adapter, &desc);
        if (!gdk_win32_check_hresult (hr, error, "Failed to get adapter description"))
-@@ -501,9 +595,15 @@
+@@ -501,9 +598,15 @@
          }
  
        gdk_win32_com_clear (&adapter);
@@ -536,7 +539,7 @@ diff -ruN gtk-orig/gdk/win32/gdkdisplay-win32.c gtk-patched/gdk/win32/gdkdisplay
    g_set_error (error, GDK_WIN32_HRESULT_ERROR, DXGI_ERROR_NOT_FOUND, "No adapters available");
    return FALSE;
  }
-@@ -514,11 +614,7 @@
+@@ -514,11 +617,7 @@
    const GUID my_IID_IDCompositionDevice = { 0xC37EA93A,0xE7AA,0x450D, { 0xB1,0x6F,0x97,0x46,0xCB,0x04,0x07,0xF3 } };
    IDXGIDevice *dxgi_device;
  

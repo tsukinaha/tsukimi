@@ -39,6 +39,16 @@ impl Baked {
     pub fn scale(&self) -> f64 {
         self.scale
     }
+
+    pub fn atlas_id(&self) -> usize {
+        self.atlas.as_ptr() as usize
+    }
+
+    pub fn atlas_bytes(&self) -> usize {
+        (self.atlas.width().max(0) as usize)
+            .saturating_mul(self.atlas.height().max(0) as usize)
+            .saturating_mul(4)
+    }
 }
 
 pub struct DanmakuVisual {

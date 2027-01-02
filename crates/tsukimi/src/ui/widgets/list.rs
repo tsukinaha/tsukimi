@@ -18,15 +18,22 @@ use super::{
 };
 use crate::{
     client::jellyfin_client::JELLYFIN_CLIENT,
-    ui::provider::tu_item::{
-        TuItem,
-        collection_type::LIVE_TV,
+    ui::{
+        provider::tu_item::{
+            TuItem,
+            collection_type::LIVE_TV,
+        },
+        widgets::hero_transition::HeroStage,
     },
 };
 mod imp {
 
-    use std::cell::OnceCell;
+    use std::cell::{
+        Cell,
+        OnceCell,
+    };
 
+    use adw::subclass::prelude::NavigationPageImplExt;
     use glib::subclass::InitializingObject;
     use gtk::{
         CompositeTemplate,
@@ -37,7 +44,7 @@ mod imp {
 
     use crate::{
         ui::provider::tu_item::TuItem,
-        utils::spawn_g_timeout,
+        utils::spawn,
     };
 
     // Object holding the state
@@ -49,6 +56,7 @@ mod imp {
         pub item: OnceCell<TuItem>,
         #[template_child]
         pub stack: TemplateChild<gtk::Stack>,
+        pub pages_loaded: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -70,14 +78,6 @@ mod imp {
     impl ObjectImpl for ListPage {
         fn constructed(&self) {
             self.parent_constructed();
-            let obj = self.obj();
-            spawn_g_timeout(glib::clone!(
-                #[weak]
-                obj,
-                async move {
-                    obj.set_pages().await;
-                }
-            ));
         }
     }
 
@@ -87,7 +87,22 @@ mod imp {
 
     impl ApplicationWindowImpl for ListPage {}
 
-    impl adw::subclass::navigation_page::NavigationPageImpl for ListPage {}
+    impl adw::subclass::navigation_page::NavigationPageImpl for ListPage {
+        fn shown(&self) {
+            self.parent_shown();
+            if !self.pages_loaded.replace(true) {
+                let obj = self.obj();
+                spawn(glib::clone!(
+                    #[weak]
+                    obj,
+                    async move {
+                        super::HeroStage::wait_for_widget_transition(&obj).await;
+                        obj.set_pages().await;
+                    }
+                ));
+            }
+        }
+    }
 }
 
 glib::wrapper! {

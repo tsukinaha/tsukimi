@@ -90,6 +90,12 @@ impl MpvTrackKind {
     }
 }
 
+fn find_subtitle_stream(streams: &[MediaStream], index: i64) -> Option<&MediaStream> {
+    streams
+        .iter()
+        .find(|stream| stream.stream_type == "Subtitle" && stream.index == index)
+}
+
 enum MediaSourceFallback {
     DirectPlay(String),
     PlaybackInfo,
@@ -789,8 +795,11 @@ impl MPVPage {
                 imp.network_speed_label
                     .set_text(&gettext("Initializing..."));
 
-                let sub_stream_index = selected.as_ref().map(|s| s.sub_index);
-                let media_source_id = selected.as_ref().map(|s| s.media_source_id.clone());
+                let sub_stream_index = selected.as_ref().and_then(|s| s.sub_index);
+                let media_source_id = selected
+                    .as_ref()
+                    .map(|s| s.media_source_id.clone())
+                    .filter(|id| !id.is_empty());
                 let id_clone = id.to_owned();
                 let playback_info = match spawn_tokio(async move {
                     JELLYFIN_CLIENT
@@ -806,23 +815,35 @@ impl MPVPage {
                     }
                 };
 
-                let media_source =
-                    if let Some(video_stream_index) = selected.as_ref().map(|s| s.video_index) {
-                        playback_info.media_sources.get(video_stream_index as usize)
-                    } else {
-                        let video_version_list: Vec<_> = playback_info
-                            .media_sources
-                            .iter()
-                            .map(|media_source| media_source.name.to_owned())
-                            .collect();
-
-                        if let Some(matcher) = imp.video_version_matcher.borrow().as_ref() {
-                            make_video_version_choice_from_matcher(video_version_list, matcher)
+                let media_source = if let Some(selected) = selected.as_ref() {
+                    (!selected.media_source_id.is_empty())
+                        .then(|| {
+                            playback_info
+                                .media_sources
+                                .iter()
+                                .find(|source| source.id == selected.media_source_id)
+                        })
+                        .flatten()
+                        .or_else(|| {
+                            selected
+                                .video_index
                                 .and_then(|index| playback_info.media_sources.get(index))
-                        } else {
-                            playback_info.media_sources.first()
-                        }
-                    };
+                        })
+                        .or_else(|| playback_info.media_sources.first())
+                } else {
+                    let video_version_list: Vec<_> = playback_info
+                        .media_sources
+                        .iter()
+                        .map(|media_source| media_source.name.to_owned())
+                        .collect();
+
+                    if let Some(matcher) = imp.video_version_matcher.borrow().as_ref() {
+                        make_video_version_choice_from_matcher(video_version_list, matcher)
+                            .and_then(|index| playback_info.media_sources.get(index))
+                    } else {
+                        playback_info.media_sources.first()
+                    }
+                };
 
                 let Some(media_source) = media_source else {
                     obj.fail_playback(gettext("No media source found"));
@@ -844,25 +865,26 @@ impl MPVPage {
                 imp.trickplay
                     .load(id.to_owned(), media_source.id.to_owned(), &imp.video_scale);
 
-                let media_stream =
-                    if let Some(sub_stream_index) = selected.as_ref().map(|s| s.sub_index) {
-                        media_source.media_streams.get(sub_stream_index as usize)
-                    } else {
-                        let sub_version_list: Vec<_> = media_source
-                            .media_streams
-                            .iter()
-                            .filter(|stream| stream.stream_type == "Subtitle")
-                            .map(|stream| {
-                                (
-                                    stream.index,
-                                    stream.display_title.to_owned().unwrap_or_default(),
-                                )
-                            })
-                            .collect();
+                let media_stream = if let Some(selected) = selected.as_ref() {
+                    selected
+                        .sub_index
+                        .and_then(|idx| find_subtitle_stream(&media_source.media_streams, idx))
+                } else {
+                    let sub_version_list: Vec<_> = media_source
+                        .media_streams
+                        .iter()
+                        .filter(|stream| stream.stream_type == "Subtitle")
+                        .map(|stream| {
+                            let (label, _) =
+                                crate::ui::widgets::item::subtitle_display_labels(stream);
+                            (stream.index, label)
+                        })
+                        .collect();
 
-                        make_subtitle_version_choice(sub_version_list)
-                            .and_then(|index| media_source.media_streams.get(index.0 as usize))
-                    };
+                    make_subtitle_version_choice(sub_version_list).and_then(|(index, _)| {
+                        find_subtitle_stream(&media_source.media_streams, index)
+                    })
+                };
 
                 if let Some(slang) = selected.map(|s| s.sub_lang) {
                     imp.video.set_slang(slang);
@@ -1014,9 +1036,7 @@ impl MPVPage {
             .iter()
             .find(|source| source.id == media_source_id_clone);
 
-        let url = media_source?
-            .media_streams
-            .get(stream_index as usize)?
+        let url = find_subtitle_stream(&media_source?.media_streams, stream_index)?
             .delivery_url
             .to_owned()?;
 

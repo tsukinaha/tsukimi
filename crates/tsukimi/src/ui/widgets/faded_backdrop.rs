@@ -103,7 +103,9 @@ mod imp {
             };
 
             let mask_snapshot = gtk::Snapshot::new();
-            let bounds = graphene::Rect::new(0.0, 0.0, w, visible_end_y);
+            // Keep mask bounds fixed to the widget allocation so GPU offscreen pools
+            // reuse the exact same render target size across every scroll frame.
+            let bounds = graphene::Rect::new(0.0, 0.0, w, h);
             let stops = [
                 gsk::ColorStop::new(0.00, gdk::RGBA::new(1.0, 1.0, 1.0, 0.95)),
                 gsk::ColorStop::new(0.45, gdk::RGBA::new(1.0, 1.0, 1.0, 0.90)),

@@ -23,6 +23,8 @@ const BAKE_BATCH_MIN: usize = 8;
 const BAKE_MAX_WAIT_MS: f64 = 50.0;
 
 const VISUAL_CACHE_MAX_ENTRIES: usize = 64;
+const VISUAL_CACHE_MAX_ATLASES: usize = 6;
+const VISUAL_CACHE_MAX_ATLAS_BYTES: usize = 16 * 1024 * 1024;
 const VISUAL_CACHE_TTL_MS: f64 = 30_000.0;
 const VISUAL_CACHE_PRUNE_INTERVAL_MS: f64 = 5_000.0;
 
@@ -143,6 +145,42 @@ impl VisualCache {
                 last_used_ms: now_ms,
             },
         );
+        self.enforce_atlas_budget();
+    }
+
+    fn enforce_atlas_budget(&mut self) {
+        loop {
+            // (atlas_id, bytes, newest_used_ms)
+            let mut atlases: Vec<(usize, usize, f64)> = Vec::new();
+            let mut total_bytes = 0usize;
+
+            for entry in self.entries.values() {
+                let id = entry.baked.atlas_id();
+                if let Some(slot) = atlases.iter_mut().find(|a| a.0 == id) {
+                    slot.2 = slot.2.max(entry.last_used_ms);
+                } else {
+                    let bytes = entry.baked.atlas_bytes();
+                    total_bytes = total_bytes.saturating_add(bytes);
+                    atlases.push((id, bytes, entry.last_used_ms));
+                }
+            }
+
+            if atlases.len() <= VISUAL_CACHE_MAX_ATLASES
+                && total_bytes <= VISUAL_CACHE_MAX_ATLAS_BYTES
+            {
+                break;
+            }
+            if atlases.len() <= 1 {
+                break;
+            }
+
+            let Some((victim_id, _, _)) = atlases.into_iter().min_by(|a, b| a.2.total_cmp(&b.2))
+            else {
+                break;
+            };
+            self.entries
+                .retain(|_, entry| entry.baked.atlas_id() != victim_id);
+        }
     }
 
     fn maybe_prune(&mut self, now_ms: f64) {

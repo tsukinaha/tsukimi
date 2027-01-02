@@ -45,6 +45,10 @@ const VIRTUAL_COLUMN_EXTENT: i32 = 186;
 const VIRTUAL_ROW_BUFFER: usize = 2;
 const VIRTUAL_HORIZONTAL_TRAILING_BUFFER: usize = 3;
 const VIRTUAL_RECYCLE_LIMIT: usize = 64;
+const DRAG_SCROLL_THRESHOLD_PX: f64 = 8.0;
+const DRAG_INERTIA_DECAY_PER_SEC: f64 = 6.5;
+const DRAG_INERTIA_STOP_SPEED: f64 = 12.0;
+const DRAG_MAX_VELOCITY_PX_PER_SEC: f64 = 4800.0;
 
 pub trait OnSameKey {
     fn on_same_key(&self, _widget: &Widget) {}
@@ -105,6 +109,13 @@ mod imp {
         pub widget_binder: RefCell<Option<WidgetBinder>>,
         pub same_key_binder: RefCell<Option<WidgetBinder>>,
         pub right_fade_boundary: RefCell<Option<glib::WeakRef<Widget>>>,
+        pub drag_start_value: Cell<f64>,
+        pub drag_active: Cell<bool>,
+        pub drag_vertical_locked: Cell<bool>,
+        pub drag_last_offset_x: Cell<f64>,
+        pub drag_last_time_us: Cell<i64>,
+        pub drag_velocity: Cell<f64>,
+        pub inertia_generation: Cell<u64>,
     }
 
     impl Default for LazyDiffView {
@@ -131,6 +142,13 @@ mod imp {
                 widget_binder: RefCell::new(None),
                 same_key_binder: RefCell::new(None),
                 right_fade_boundary: RefCell::new(None),
+                drag_start_value: Cell::new(0.0),
+                drag_active: Cell::new(false),
+                drag_vertical_locked: Cell::new(false),
+                drag_last_offset_x: Cell::new(0.0),
+                drag_last_time_us: Cell::new(0),
+                drag_velocity: Cell::new(0.0),
+                inertia_generation: Cell::new(0),
             }
         }
     }
@@ -162,6 +180,7 @@ mod imp {
             *self.scroll.borrow_mut() = Some(scroll);
             *self.viewport.borrow_mut() = Some(viewport);
             obj.apply_orientation();
+            obj.setup_horizontal_pointer_navigation();
 
             let weak_obj = obj.downgrade();
             obj.scroll().hadjustment().connect_value_changed(move |_| {
@@ -476,6 +495,187 @@ impl LazyDiffView {
     pub fn set_right_fade_boundary(&self, boundary: Option<&Widget>) {
         *self.imp().right_fade_boundary.borrow_mut() = boundary.map(|w| w.downgrade());
         self.queue_draw();
+    }
+
+    fn cancel_drag_inertia(&self) {
+        let generation = self.imp().inertia_generation.get().wrapping_add(1);
+        self.imp().inertia_generation.set(generation);
+    }
+
+    fn start_drag_inertia(&self, initial_velocity: f64) {
+        let scroll = self.scroll();
+        let Some(clock) = scroll.frame_clock() else {
+            return;
+        };
+        let generation = self.imp().inertia_generation.get().wrapping_add(1);
+        self.imp().inertia_generation.set(generation);
+
+        let velocity = Cell::new(initial_velocity);
+        let last_time_us = Cell::new(clock.frame_time());
+
+        scroll.add_tick_callback(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[upgrade_or]
+            glib::ControlFlow::Break,
+            move |scroll, clock| {
+                if obj.imp().inertia_generation.get() != generation {
+                    return glib::ControlFlow::Break;
+                }
+                let now = clock.frame_time();
+                let dt = ((now - last_time_us.get()).max(0) as f64) / 1_000_000.0;
+                last_time_us.set(now);
+                if dt <= 0.0 {
+                    return glib::ControlFlow::Continue;
+                }
+
+                let v = velocity.get();
+                let adj = scroll.hadjustment();
+                let max = (adj.upper() - adj.page_size()).max(adj.lower());
+                let next_val = (adj.value() + v * dt).clamp(adj.lower(), max);
+                let hit_edge = (next_val - adj.value()).abs() <= f64::EPSILON;
+                adj.set_value(next_val);
+
+                let next_v = v * (-DRAG_INERTIA_DECAY_PER_SEC * dt).exp();
+                if hit_edge || next_v.abs() < DRAG_INERTIA_STOP_SPEED {
+                    return glib::ControlFlow::Break;
+                }
+                velocity.set(next_v);
+                glib::ControlFlow::Continue
+            }
+        ));
+    }
+
+    fn setup_horizontal_pointer_navigation(&self) {
+        let scroll = self.scroll();
+
+        let shift_wheel =
+            gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+        shift_wheel.connect_scroll(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |ctrl, _dx, dy| {
+                if obj.orientation() != Orientation::Horizontal || dy.abs() <= f64::EPSILON {
+                    return glib::Propagation::Proceed;
+                }
+                let Some(event) = ctrl.current_event() else {
+                    return glib::Propagation::Proceed;
+                };
+                if !event
+                    .modifier_state()
+                    .contains(gtk::gdk::ModifierType::SHIFT_MASK)
+                {
+                    return glib::Propagation::Proceed;
+                }
+
+                let scroll = obj.scroll();
+                let adj = scroll.hadjustment();
+                let max = (adj.upper() - adj.page_size()).max(adj.lower());
+                if max <= adj.lower() + 1.0 {
+                    return glib::Propagation::Proceed;
+                }
+
+                obj.cancel_drag_inertia();
+                let step = if adj.step_increment() > 1.0 {
+                    adj.step_increment()
+                } else {
+                    (adj.page_size() * 0.15).clamp(72.0, 160.0)
+                };
+                adj.set_value((adj.value() + dy * step).clamp(adj.lower(), max));
+                glib::Propagation::Stop
+            }
+        ));
+        scroll.add_controller(shift_wheel);
+
+        let drag = gtk::GestureDrag::builder()
+            .button(1)
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
+        drag.connect_drag_begin(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_, _, _| {
+                let imp = obj.imp();
+                obj.cancel_drag_inertia();
+                imp.drag_active.set(false);
+                imp.drag_vertical_locked.set(false);
+                imp.drag_velocity.set(0.0);
+                imp.drag_last_offset_x.set(0.0);
+                imp.drag_last_time_us.set(glib::monotonic_time());
+                imp.drag_start_value.set(obj.scroll().hadjustment().value());
+            }
+        ));
+        drag.connect_drag_update(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |gesture, offset_x, offset_y| {
+                let imp = obj.imp();
+                if obj.orientation() != Orientation::Horizontal || imp.drag_vertical_locked.get() {
+                    return;
+                }
+                if gesture
+                    .current_event_device()
+                    .is_some_and(|d| d.source() == gtk::gdk::InputSource::Touchscreen)
+                {
+                    return;
+                }
+
+                let scroll = obj.scroll();
+                let adj = scroll.hadjustment();
+                let max = (adj.upper() - adj.page_size()).max(adj.lower());
+                if max <= adj.lower() + 1.0 {
+                    return;
+                }
+
+                if !imp.drag_active.get() {
+                    if offset_y.abs() >= DRAG_SCROLL_THRESHOLD_PX && offset_y.abs() > offset_x.abs()
+                    {
+                        imp.drag_vertical_locked.set(true);
+                        return;
+                    }
+                    if offset_x.abs() < DRAG_SCROLL_THRESHOLD_PX {
+                        return;
+                    }
+                    imp.drag_active.set(true);
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                    scroll.set_cursor_from_name(Some("grabbing"));
+                }
+
+                let target = (imp.drag_start_value.get() - offset_x).clamp(adj.lower(), max);
+                adj.set_value(target);
+
+                let now = glib::monotonic_time();
+                let dt = (now - imp.drag_last_time_us.get()) as f64 / 1_000_000.0;
+                if dt > 0.001 && dt < 0.25 {
+                    let inst_v = -(offset_x - imp.drag_last_offset_x.get()) / dt;
+                    let blended = imp.drag_velocity.get() * 0.4 + inst_v * 0.6;
+                    imp.drag_velocity.set(
+                        blended.clamp(-DRAG_MAX_VELOCITY_PX_PER_SEC, DRAG_MAX_VELOCITY_PX_PER_SEC),
+                    );
+                }
+                imp.drag_last_offset_x.set(offset_x);
+                imp.drag_last_time_us.set(now);
+            }
+        ));
+        drag.connect_drag_end(glib::clone!(
+            #[weak(rename_to = obj)]
+            self,
+            move |_, _, _| {
+                let imp = obj.imp();
+                imp.drag_vertical_locked.set(false);
+                if imp.drag_active.replace(false) {
+                    obj.scroll().set_cursor_from_name(None);
+                    let fresh = glib::monotonic_time() - imp.drag_last_time_us.get() < 120_000;
+                    let velocity = imp.drag_velocity.get();
+                    if fresh && velocity.abs() > DRAG_INERTIA_STOP_SPEED {
+                        obj.start_drag_inertia(velocity);
+                    }
+                }
+            }
+        ));
+        scroll.add_controller(drag);
     }
 
     pub fn set_orientation(&self, orientation: Orientation) {

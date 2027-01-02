@@ -63,6 +63,8 @@ mod imp {
         /// Frozen snapshot of the departing page used for GPU crossfade transitions.
         pub departing_page: RefCell<Option<gdk::Paintable>>,
         pub hero_pushing: Cell<bool>,
+        pub page_fading: Cell<bool>,
+        pub transition_waiters: RefCell<Vec<tokio::sync::oneshot::Sender<()>>>,
         pub flight_animation: OnceCell<adw::TimedAnimation>,
         pub artwork_crossfade_animation: OnceCell<adw::TimedAnimation>,
         pub page_fade_animation: OnceCell<adw::TimedAnimation>,
@@ -98,6 +100,8 @@ mod imp {
                 anim.skip();
             }
             self.departing_page.borrow_mut().take();
+            self.page_fading.set(false);
+            self.transition_waiters.borrow_mut().clear();
             for link in self.links.borrow_mut().drain(..) {
                 link.land(FlightDirection::Pop);
             }
@@ -292,9 +296,40 @@ impl HeroStage {
             anim.pause();
         }
         imp.departing_page.borrow_mut().take();
+        imp.page_fading.set(false);
         imp.phase.set(FlightPhase::Idle);
         if let Some(flight) = imp.flight.take() {
             flight.land(self.upcast_ref());
+        }
+        self.notify_transition_waiters();
+    }
+
+    pub fn is_transitioning(&self) -> bool {
+        let imp = self.imp();
+        imp.phase.get() == FlightPhase::Flying || imp.page_fading.get()
+    }
+
+    pub async fn wait_for_transition(&self) {
+        if !self.is_transitioning() {
+            return;
+        }
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.imp().transition_waiters.borrow_mut().push(tx);
+        let _ = rx.await;
+    }
+
+    pub async fn wait_for_widget_transition(widget: &impl IsA<gtk::Widget>) {
+        if let Some(stage) = widget.ancestor(Self::static_type()).and_downcast::<Self>() {
+            stage.wait_for_transition().await;
+        }
+    }
+
+    fn notify_transition_waiters(&self) {
+        if self.is_transitioning() {
+            return;
+        }
+        for tx in self.imp().transition_waiters.borrow_mut().drain(..) {
+            let _ = tx.send(());
         }
     }
 
@@ -357,6 +392,7 @@ impl HeroStage {
             self.start_wait_tick();
             self.queue_draw();
         }
+        self.notify_transition_waiters();
     }
 
     fn start_wait_tick(&self) {
@@ -458,6 +494,7 @@ impl HeroStage {
         };
         fade_anim.skip();
         imp.departing_page.replace(Some(departing));
+        imp.page_fading.set(true);
         fade_anim.reset();
         fade_anim.play();
     }
@@ -468,15 +505,20 @@ impl HeroStage {
         imp.departing_page.borrow_mut().take();
         imp.phase.set(FlightPhase::Idle);
         let Some(flight) = imp.flight.take() else {
+            self.notify_transition_waiters();
             return;
         };
         flight.land(self.upcast_ref());
         self.queue_draw();
+        self.notify_transition_waiters();
     }
 
     fn finish_page_crossfade(&self) {
-        self.imp().departing_page.borrow_mut().take();
+        let imp = self.imp();
+        imp.departing_page.borrow_mut().take();
+        imp.page_fading.set(false);
         self.queue_draw();
+        self.notify_transition_waiters();
     }
 
     fn snapshot_stage(&self, snapshot: &gtk::Snapshot) {

@@ -12,6 +12,7 @@ use gtk::{
 use tracing::warn;
 
 use super::{
+    hero_transition::HeroStage,
     hortu_scrolled::HortuScrolled,
     single_grid::{
         SingleGrid,
@@ -52,7 +53,6 @@ use crate::{
         CacheSource,
         fetch_with_cache,
         spawn,
-        spawn_g_timeout,
         spawn_tokio,
         write_cache_entry,
     },
@@ -213,7 +213,7 @@ impl HomePage {
     }
 
     pub fn update(&self, enable_cache: bool) {
-        spawn_g_timeout(glib::clone!(
+        spawn(glib::clone!(
             #[weak(rename_to = obj)]
             self,
             async move {
@@ -358,6 +358,7 @@ impl HomePage {
         };
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, .. } => {
                     carousel.set_items(data.items);
@@ -400,6 +401,7 @@ impl HomePage {
         .await;
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, .. } => {
                     hortu.set_items(data.items);
@@ -462,6 +464,7 @@ impl HomePage {
         .await;
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, source } => {
                     self.imp().library_views.replace(data.items.clone());
@@ -722,6 +725,7 @@ impl HomePage {
         .await;
 
         while let Some(event) = events.recv().await {
+            HeroStage::wait_for_widget_transition(self).await;
             match event {
                 CacheEvent::Data { data, .. } => {
                     hortu.set_items(data);

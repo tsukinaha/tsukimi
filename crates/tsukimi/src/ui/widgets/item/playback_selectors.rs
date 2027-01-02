@@ -7,6 +7,7 @@ use adw::{
     prelude::*,
     subclass::prelude::*,
 };
+use gettextrs::gettext;
 use glib::subclass::InitializingObject;
 use gtk::{
     CompositeTemplate,
@@ -17,7 +18,10 @@ use gtk::{
 
 use super::SelectedVideoSubInfo;
 use crate::{
-    client::structs::Media,
+    client::structs::{
+        Media,
+        MediaStream,
+    },
     ui::{
         provider::dropdown_factory::{
             DropdownList,
@@ -40,6 +44,43 @@ fn capped_selector_width(total_width: i32, child_min_w: i32, child_nat_w: i32) -
     let total_width = total_width.max(0);
     let max_w = (total_width as f64 * MAX_WIDTH_FRACTION).round() as i32;
     child_nat_w.min(max_w).max(child_min_w).min(total_width)
+}
+
+pub(crate) fn subtitle_display_labels(stream: &MediaStream) -> (String, Option<String>) {
+    fn non_empty(s: Option<&str>) -> Option<&str> {
+        s.map(str::trim).filter(|s| !s.is_empty())
+    }
+    let codec_label =
+        non_empty(stream.codec.as_deref()).map(|codec| match codec.to_ascii_lowercase().as_str() {
+            "subrip" => "SRT".to_string(),
+            "hdmv_pgs_subtitle" | "pgssub" => "PGS".to_string(),
+            "dvd_subtitle" | "dvdsub" => "VOBSUB".to_string(),
+            "webvtt" => "VTT".to_string(),
+            "mov_text" => "TX3G".to_string(),
+            other => other.to_ascii_uppercase(),
+        });
+    let language = non_empty(stream.display_language.as_deref())
+        .or_else(|| non_empty(stream.language.as_deref()));
+    let title = non_empty(stream.title.as_deref());
+
+    let line1 = if let Some(display_title) = non_empty(stream.display_title.as_deref()) {
+        display_title.to_owned()
+    } else if let Some(lang) = language {
+        match codec_label.as_deref() {
+            Some(codec) => format!("{lang} ({codec})"),
+            None => lang.to_owned(),
+        }
+    } else if let Some(title) = title {
+        title.to_owned()
+    } else if let Some(codec) = codec_label {
+        codec
+    } else {
+        format!("{} #{}", gettext("Subtitle"), stream.index)
+    };
+
+    let line2 = title.filter(|&t| t != line1).map(ToOwned::to_owned);
+
+    (line1, line2)
 }
 
 fn sync_selector_row(
@@ -220,7 +261,7 @@ impl ItemPlaybackSelectors {
         let mut v_dl = Vec::new();
         let mut objects = Vec::new();
 
-        for media in &playbackinfo.media_sources {
+        for (idx, media) in playbackinfo.media_sources.iter().enumerate() {
             let line2 = media
                 .bit_rate
                 .map(|bit_rate| format!("{:.2} Kbps", bit_rate as f64 / 1_000.0))
@@ -228,6 +269,7 @@ impl ItemPlaybackSelectors {
             let Ok(dl) = DropdownListBuilder::default()
                 .line1(Some(media.name.to_owned()))
                 .line2(Some(line2))
+                .index(Some(idx as i64))
                 .id(Some(media.id.to_owned()))
                 .build()
             else {
@@ -279,17 +321,12 @@ impl ItemPlaybackSelectors {
 
         let video_dl: std::cell::Ref<DropdownList> = video_object.borrow();
         let (sub_index, sub_lang) = sub_dl
-            .map(|sub_dl| {
-                (
-                    sub_dl.index.unwrap_or_default(),
-                    sub_dl.sub_lang.to_owned().unwrap_or_default(),
-                )
-            })
+            .map(|sub_dl| (sub_dl.index, sub_dl.sub_lang.to_owned().unwrap_or_default()))
             .unwrap_or_default();
 
         Some(SelectedVideoSubInfo {
             sub_index,
-            video_index: video_dl.index.unwrap_or_default(),
+            video_index: video_dl.index.and_then(|i| usize::try_from(i).ok()),
             sub_lang,
             media_source_id: video_dl.id.to_owned().unwrap_or_default(),
         })
@@ -356,9 +393,10 @@ impl ItemPlaybackSelectors {
                 let mut lang_list = Vec::new();
                 for stream in &media.media_streams {
                     if stream.stream_type == "Subtitle" {
+                        let (line1, line2) = subtitle_display_labels(stream);
                         let Ok(sub_dl) = DropdownListBuilder::default()
-                            .line1(stream.display_title.to_owned())
-                            .line2(stream.title.to_owned())
+                            .line1(Some(line1.clone()))
+                            .line2(line2)
                             .sub_lang(stream.language.to_owned())
                             .index(Some(stream.index))
                             .build()
@@ -366,15 +404,7 @@ impl ItemPlaybackSelectors {
                             continue;
                         };
 
-                        let display = sub_dl
-                            .line1
-                            .as_deref()
-                            .filter(|s| !s.trim().is_empty())
-                            .or(sub_dl.line2.as_deref().filter(|s| !s.trim().is_empty()))
-                            .or(sub_dl.sub_lang.as_deref().filter(|s| !s.trim().is_empty()))
-                            .unwrap_or_default()
-                            .to_owned();
-                        lang_list.push((stream.index, display));
+                        lang_list.push((stream.index, line1));
                         objects.push(glib::BoxedAnyObject::new(sub_dl));
                     }
                 }
