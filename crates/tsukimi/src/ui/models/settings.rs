@@ -22,7 +22,6 @@ pub struct Settings(ThreadGuard<gio::Settings>);
 
 impl Settings {
     const KEY_IS_OVERLAY: &'static str = "is-overlay";
-    const KEY_THREADS: &'static str = "threads";
     const KEY_PREFERRED_SERVER: &'static str = "preferred-server";
     const KEY_IS_AUTO_SELECT_SERVER: &'static str = "is-auto-select-server";
     const KEY_LIST_SORT_BY: &'static str = "list-sort-by";
@@ -815,10 +814,6 @@ impl Settings {
     }
     pub fn overlay(&self) -> bool {
         self.boolean(Self::KEY_IS_OVERLAY)
-    }
-
-    pub fn threads(&self) -> i32 {
-        self.int(Self::KEY_THREADS)
     }
 }
 

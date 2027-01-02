@@ -29,9 +29,8 @@ use crate::{
 };
 
 const WINDOWS_LOCALEDIR: &str = "share\\locale";
-const BUNDLED_UI_FONT_FILE: &str = "LXGWWenKaiScreen.ttf";
-const BUNDLED_MONO_FONT_FILE: &str = "LXGWWenKaiMonoScreen.ttf";
-const BUNDLED_UI_FONT_FAMILY: &str = "LXGW WenKai Screen";
+const BUNDLED_UI_FONT_FILE: &str = "MiSansVF.ttf";
+const BUNDLED_UI_FONT_FAMILY: &str = "MiSans VF";
 
 pub fn parse_args() -> crate::Args {
     crate::Args::parse()
@@ -40,11 +39,6 @@ pub fn parse_args() -> crate::Args {
 #[link(name = "winmm")]
 unsafe extern "system" {
     fn timeBeginPeriod(uPeriod: u32) -> u32;
-}
-
-#[link(name = "gdi32")]
-unsafe extern "system" {
-    fn AddFontResourceExW(name: *const u16, fl: u32, res: *const std::ffi::c_void) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -142,42 +136,10 @@ pub fn bundled_ui_font_family() -> Option<&'static str> {
         .then_some(BUNDLED_UI_FONT_FAMILY)
 }
 
-fn register_bundled_fonts() {
-    use std::os::windows::ffi::OsStrExt;
-
-    const FR_PRIVATE: u32 = 0x10;
-    let Some(fonts_dir) = bundled_fonts_dir() else {
-        return;
-    };
-
-    for file_name in [BUNDLED_UI_FONT_FILE, BUNDLED_MONO_FONT_FILE] {
-        let path = fonts_dir.join(file_name);
-        if !path.is_file() {
-            continue;
-        }
-        let wide: Vec<u16> = path
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let added = unsafe { AddFontResourceExW(wide.as_ptr(), FR_PRIVATE, std::ptr::null()) };
-        if added > 0 {
-            info!("Windows: Registered bundled font {}", path.display());
-        } else {
-            warn!(
-                "Windows: Failed to register bundled font {}",
-                path.display()
-            );
-        }
-    }
-}
-
 fn enable_fontconfig_if_bundled() {
-    // MSYS2's default Pango backend on Windows (`win32` / GDI+DirectWrite) is
-    // dramatically slower than FreeType+Fontconfig (`fc`) when rasterizing glyphs
-    // into Cairo image surfaces for GTK4's GPU glyph atlas. Use `fc` by default
-    // whenever our portable `etc/fonts/fonts.conf` is bundled (still overridable
-    // via `PANGOCAIRO_BACKEND=win32`).
+    // Use FreeType + Fontconfig (`fc`) with our self-contained `etc/fonts/fonts.conf`
+    // and direct FreeType glyph rasterization in GTK4 so Windows UI text is owned
+    // end-to-end (still overridable via `PANGOCAIRO_BACKEND=win32`).
     if std::env::var_os("PANGOCAIRO_BACKEND").is_some() {
         return;
     }
@@ -185,16 +147,30 @@ fn enable_fontconfig_if_bundled() {
     let Some(fonts_dir) = app_root_dir().map(|root| root.join("etc").join("fonts")) else {
         return;
     };
-    if !fonts_dir.join("fonts.conf").is_file() {
+    let fonts_conf = fonts_dir.join("fonts.conf");
+    if !fonts_conf.is_file() {
         return;
     }
 
     if std::env::var_os("FONTCONFIG_PATH").is_none() {
         unsafe { std::env::set_var("FONTCONFIG_PATH", &fonts_dir) };
     }
+    if std::env::var_os("FONTCONFIG_FILE").is_none() {
+        unsafe { std::env::set_var("FONTCONFIG_FILE", &fonts_conf) };
+    }
+    if std::env::var_os("FREETYPE_PROPERTIES").is_none() {
+        // Enable stem darkening in FreeType's auto-hinter and CFF engine so
+        // light-hinted CJK strokes stay crisp and well-weighted on dark UI.
+        unsafe {
+            std::env::set_var(
+                "FREETYPE_PROPERTIES",
+                "autofitter:no-stem-darkening=0 cff:no-stem-darkening=0",
+            )
+        };
+    }
     info!(
-        "Windows: Enabling FreeType/Fontconfig Pango backend via PANGOCAIRO_BACKEND=fc (FONTCONFIG_PATH={})",
-        fonts_dir.display()
+        "Windows: Enabling FreeType/Fontconfig Pango backend via PANGOCAIRO_BACKEND=fc (FONTCONFIG_FILE={})",
+        fonts_conf.display()
     );
     unsafe { std::env::set_var("PANGOCAIRO_BACKEND", "fc") };
 }
@@ -228,7 +204,6 @@ fn enable_dcomp_if_needed() {
 pub fn init_env(xdg_cache_home: Option<&str>) {
     enable_high_res_timer();
     enable_dcomp_if_needed();
-    register_bundled_fonts();
     enable_fontconfig_if_bundled();
 
     if let Some(xdg_cache_home) = xdg_cache_home {

@@ -4127,6 +4127,8 @@ dependencies = [
  "gstreamer",
  "gtk4",
  "hostname",
+ "http",
+ "hyper-util",
  "itertools",
  "libadwaita",
  "moka",

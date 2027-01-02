@@ -22,6 +22,7 @@ reqwest = { workspace = true, features = [
   "json",
   "query",
   "gzip",
+  "socks",
 ] }
 yzlm.workspace = true
 once_cell.workspace = true
@@ -33,6 +34,8 @@ gst.workspace = true
 url.workspace = true
 gettext-rs = { workspace = true, features = ["gettext-system"] }
 hostname.workspace = true
+http.workspace = true
+hyper-util.workspace = true
 arc-swap.workspace = true
 flume.workspace = true
 derive_builder.workspace = true

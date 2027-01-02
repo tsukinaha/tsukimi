@@ -69,8 +69,8 @@
   </menu>
   <template class="AppWindow" parent="AdwApplicationWindow">
     <property name="title">Tsukimi</property>
-    <property name="width-request">1280</property>
-    <property name="height-request">760</property>
+    <property name="width-request">960</property>
+    <property name="height-request">540</property>
     <property name="icon-name">moe.tsuna.tsukimi</property>
     <child>
       <object class="GtkEventControllerKey">

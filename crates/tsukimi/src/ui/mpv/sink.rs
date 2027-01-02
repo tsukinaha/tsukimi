@@ -100,6 +100,10 @@ impl MPVPlaySink {
         imp.position.set(start_seconds);
         imp.paused.set(false);
 
+        player.set_property(
+            "http-proxy",
+            crate::client::proxy::resolve_mpv_http_proxy(&url),
+        );
         player.set_start(start_seconds);
         player.load_video(&url);
         player.pause(false);

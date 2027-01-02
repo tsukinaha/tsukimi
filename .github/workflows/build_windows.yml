@@ -126,7 +126,14 @@ jobs:
             "$GITHUB_WORKSPACE/windows/.gtk4-cache" \
             "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-dcomp-dxgi-perf.patch" \
             "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-d3d12-renderer.patch" \
-            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-fractional-scale.patch"
+            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-fractional-scale.patch" \
+            "$GITHUB_WORKSPACE/windows/patches/gtk4-win32-freetype-glyphs.patch"
+
+      - name: Cache bundled MiSans fonts
+        uses: actions/cache@v5
+        with:
+          path: windows/.misans-cache
+          key: win-misans-vf-v1
 
       - name: Build tsukimi-${{ matrix.target }}
         shell: msys2 {0}
@@ -151,15 +158,29 @@ jobs:
             fi
           done
 
-          if [ -d "/${{ matrix.msystem }}/etc/fonts" ]; then
-            cp -rvL "/${{ matrix.msystem }}/etc/fonts" etc/
+          mkdir -p etc/fonts share/fonts "$GITHUB_WORKSPACE/windows/.misans-cache"
+          cp -v "$GITHUB_WORKSPACE/windows/fonts/fonts.conf" etc/fonts/fonts.conf
+
+          MISANS_CACHE="$GITHUB_WORKSPACE/windows/.misans-cache"
+          if [ ! -f "$MISANS_CACHE/MiSansVF.ttf" ]; then
+            curl -fsSL -o "$MISANS_CACHE/MiSans.zip" "https://hyperos.mi.com/font-download/MiSans.zip"
+            unzip -p "$MISANS_CACHE/MiSans.zip" "*/MiSansVF.ttf" > "$MISANS_CACHE/MiSansVF.ttf"
+            rm -f "$MISANS_CACHE/MiSans.zip"
           fi
-          mkdir -p etc/fonts share/fonts
-          cp -v "$GITHUB_WORKSPACE/windows/fonts/local.conf" etc/fonts/local.conf
-          curl -fsSL -o share/fonts/LXGWWenKaiScreen.ttf \
-            "https://github.com/lxgw/LxgwWenKai-Screen/releases/download/v1.520/LXGWWenKaiScreen.ttf"
-          curl -fsSL -o share/fonts/LXGWWenKaiMonoScreen.ttf \
-            "https://github.com/lxgw/LxgwWenKai-Screen/releases/download/v1.520/LXGWWenKaiMonoScreen.ttf"
+          if [ ! -f "$MISANS_CACHE/MisansTC-VF.ttf" ]; then
+            curl -fsSL -o "$MISANS_CACHE/MiSans_TC.zip" "https://hyperos.mi.com/font-download/MiSans_TC.zip"
+            unzip -p "$MISANS_CACHE/MiSans_TC.zip" "*/MisansTC VF.ttf" > "$MISANS_CACHE/MisansTC-VF.ttf"
+            rm -f "$MISANS_CACHE/MiSans_TC.zip"
+          fi
+          if [ ! -f "$MISANS_CACHE/MiSansLatinVF.ttf" ]; then
+            curl -fsSL -o "$MISANS_CACHE/MiSans_Latin.zip" "https://hyperos.mi.com/font-download/MiSans_Latin.zip"
+            unzip -p "$MISANS_CACHE/MiSans_Latin.zip" "*/MiSansLatinVF.ttf" > "$MISANS_CACHE/MiSansLatinVF.ttf"
+            rm -f "$MISANS_CACHE/MiSans_Latin.zip"
+          fi
+          test -s "$MISANS_CACHE/MiSansVF.ttf"
+          test -s "$MISANS_CACHE/MisansTC-VF.ttf"
+          test -s "$MISANS_CACHE/MiSansLatinVF.ttf"
+          cp -v "$MISANS_CACHE/MiSansVF.ttf" "$MISANS_CACHE/MisansTC-VF.ttf" "$MISANS_CACHE/MiSansLatinVF.ttf" share/fonts/
 
           if [ -d "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" ]; then
             if command -v gdk-pixbuf-query-loaders.exe >/dev/null 2>&1; then

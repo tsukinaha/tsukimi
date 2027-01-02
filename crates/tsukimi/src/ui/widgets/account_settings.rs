@@ -61,8 +61,6 @@ mod imp {
         #[template_child]
         pub sidebarcontrol: TemplateChild<adw::SwitchRow>,
         #[template_child]
-        pub threadspinrow: TemplateChild<adw::SpinRow>,
-        #[template_child]
         pub refresh_control: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub merge_resume_next_up_control: TemplateChild<adw::SwitchRow>,
@@ -335,9 +333,6 @@ impl AccountSettings {
             .build();
         SETTINGS
             .bind("mpv-config-path", &imp.folder_button_content.get(), "label")
-            .build();
-        SETTINGS
-            .bind("threads", &imp.threadspinrow.get(), "value")
             .build();
         SETTINGS
             .bind("is-refresh", &imp.refresh_control.get(), "active")

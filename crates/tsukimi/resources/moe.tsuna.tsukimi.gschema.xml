@@ -83,10 +83,6 @@
       <default>300</default>
       <summary>Default mpv-cache-time</summary>
     </key>
-    <key name="threads" type="i">
-      <default>1</default>
-      <summary>Default threads</summary>
-    </key>
     <key name="list-sort-order" type="i">
       <default>0</default>
       <summary>Default list sort</summary>
