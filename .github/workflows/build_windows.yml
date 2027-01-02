@@ -57,6 +57,7 @@ jobs:
             mingw-w64-${{ matrix.env }}-sassc
             patch
             curl
+            unzip
 
       - name: Setup Rust
         uses: actions-rust-lang/setup-rust-toolchain@v1
