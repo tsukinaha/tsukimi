@@ -10,7 +10,7 @@
           <class name="item-toolbar-view"/>
         </style>
         <child type="top">
-          <object class="AdwHeaderBar">
+          <object class="AdwHeaderBar" id="floating_header">
             <property name="show-title">False</property>
             <style>
               <class name="flat"/>
@@ -19,39 +19,45 @@
           </object>
         </child>
         <child>
-          <object class="AdwOverlaySplitView" id="hero_split">
+          <object class="GtkOverlay" id="hero_overlay">
+            <property name="overflow">hidden</property>
             <property name="hexpand">True</property>
             <property name="vexpand">True</property>
-            <property name="sidebar-position">end</property>
-            <property name="sidebar-width-fraction">0.3</property>
-            <property name="min-sidebar-width">0</property>
-            <property name="max-sidebar-width">10000</property>
-            <property name="sidebar-width-unit">px</property>
-            <property name="show-sidebar">False</property>
-            <property name="enable-show-gesture">False</property>
-            <property name="enable-hide-gesture">False</property>
-            <style>
-              <class name="item-hero-split"/>
-            </style>
-            <property name="content">
-              <object class="GtkScrolledWindow" id="detail_scrolled">
-                <property name="hscrollbar-policy">never</property>
-                <property name="vscrollbar-policy">automatic</property>
+            <child>
+              <object class="AdwBin" id="backdrop_bin">
                 <property name="hexpand">True</property>
                 <property name="vexpand">True</property>
-                <child>
-                  <object class="GtkBox">
-                    <property name="orientation">vertical</property>
-                    <property name="spacing">8</property>
-                    <property name="margin-bottom">24</property>
+                <property name="can-target">False</property>
+              </object>
+            </child>
+            <child type="overlay">
+              <object class="AdwOverlaySplitView" id="hero_split">
+                <property name="hexpand">True</property>
+                <property name="vexpand">True</property>
+                <property name="sidebar-position">end</property>
+                <property name="sidebar-width-fraction">0.3</property>
+                <property name="min-sidebar-width">0</property>
+                <property name="max-sidebar-width">10000</property>
+                <property name="sidebar-width-unit">px</property>
+                <property name="show-sidebar">False</property>
+                <property name="enable-show-gesture">False</property>
+                <property name="enable-hide-gesture">False</property>
+                <style>
+                  <class name="item-hero-split"/>
+                </style>
+                <property name="content">
+                  <object class="GtkScrolledWindow" id="detail_scrolled">
+                    <property name="hscrollbar-policy">never</property>
+                    <property name="vscrollbar-policy">external</property>
+                    <property name="hexpand">True</property>
+                    <property name="vexpand">True</property>
                     <child>
-                      <object class="GtkOverlay" id="hero_overlay">
-                        <property name="overflow">hidden</property>
-                        <property name="hexpand">True</property>
-                        <child type="overlay">
-                          <object class="AdwClamp" id="hero_foreground">
-                            <property name="maximum-size">1080</property>
-                            <property name="tightening-threshold">600</property>
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">8</property>
+                        <property name="margin-bottom">24</property>
+                        <child>
+                          <object class="PercentClamp">
                             <property name="hexpand">True</property>
                             <property name="valign">start</property>
                             <child>
@@ -63,7 +69,11 @@
                                 <property name="margin-end">30</property>
                                 <property name="margin-bottom">12</property>
                                 <child>
-                                  <object class="GtkBox" id="hero_header_row">
+                                  <object class="FractionCapBin">
+                                    <property name="hexpand">True</property>
+                                    <property name="max-fraction">0.6</property>
+                                    <child>
+                                      <object class="GtkBox" id="hero_header_row">
                                     <property name="orientation">horizontal</property>
                                     <property name="spacing">22</property>
                                     <property name="hexpand">True</property>
@@ -74,8 +84,8 @@
                                         <property name="max-scale">1.03</property>
                                         <child>
                                           <object class="FixedBin" id="poster_frame">
-                                            <property name="fixed-width">190</property>
-                                            <property name="fixed-height">285</property>
+                                            <property name="fixed-width">228</property>
+                                            <property name="fixed-height">342</property>
                                             <property name="hexpand">False</property>
                                             <property name="vexpand">False</property>
                                             <property name="child">
@@ -114,6 +124,7 @@
                                                 <property name="halign">start</property>
                                                 <property name="xalign">0</property>
                                                 <property name="wrap">True</property>
+                                                <property name="wrap-mode">word-char</property>
                                                 <style>
                                                   <class name="title-1"/>
                                                 </style>
@@ -145,19 +156,19 @@
                       </object>
                     </child>
                     <child>
-                      <object class="AdwClamp">
-                        <property name="maximum-size">1080</property>
-                        <property name="tightening-threshold">600</property>
-                        <property name="hexpand">True</property>
-                        <child>
-                          <object class="ItemSections" id="sections"/>
+                      <object class="PercentClamp">
+                            <property name="hexpand">True</property>
+                            <child>
+                              <object class="ItemSections" id="sections"/>
+                            </child>
+                          </object>
                         </child>
                       </object>
                     </child>
                   </object>
-                </child>
+                </property>
               </object>
-            </property>
+            </child>
           </object>
         </child>
       </object>

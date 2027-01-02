@@ -368,6 +368,7 @@
                         <property name="child">
                           <object class="AdwToolbarView" id="main_toolbar_view">
                             <property name="extend-content-to-bottom-edge">True</property>
+                            <property name="reveal-bottom-bars">False</property>
                             <child type="bottom">
                               <object class="PlayerToolbarBox" id="player_toolbar_box">
                                 <style>
@@ -491,6 +492,9 @@
                                                 <property name="title">Tsukimi</property>
                                                 <property name="child">
                                                   <object class="AdwToolbarView" id="nav_toolbar_view">
+                                                    <style>
+                                                      <class name="home-nav-toolbar"/>
+                                                    </style>
                                                     <child type="top">
                                                       <object class="AdwHeaderBar" id="nav_header_bar">
                                                         <property name="show-back-button">False</property>
@@ -581,7 +585,7 @@
                                       <object class="AdwHeaderBar">
                                         <property name="show-end-title-buttons">false</property>
                                         <property name="title-widget">
-                                          <object class="AdwViewSwitcher">
+                                          <object class="AdwViewSwitcher" id="mpv_view_switcher">
                                             <property name="stack">mpv_view_stack</property>
                                           </object>
                                         </property>

@@ -14,7 +14,10 @@ use gtk::{
     glib,
 };
 
-use super::dt;
+use super::media_info::{
+    MediaInfoHandle,
+    build_media_info_section,
+};
 use crate::{
     client::structs::{
         MediaSource,
@@ -30,7 +33,6 @@ use crate::{
         },
         widgets::{
             disc_box::DiscBox,
-            fix::ScrolledWindowFixExt,
             horbu_scrolled::HorbuScrolled,
             hortu_scrolled::HortuScrolled,
             song_widget::SongWidget,
@@ -57,8 +59,275 @@ pub enum SectionSlot {
     Studios,
     Genres,
     Tags,
-    MediaInfo,
 }
+
+mod bottom_split {
+    use std::cell::RefCell;
+
+    use gtk::{
+        glib,
+        graphene,
+        gsk,
+        prelude::*,
+        subclass::prelude::*,
+    };
+
+    const RIGHT_FRACTION: f64 = 0.55;
+    const COLUMN_GAP: i32 = 28;
+    const STACK_GAP: i32 = 18;
+    const STACK_BREAKPOINT_PX: i32 = 720;
+
+    pub(super) fn compute_split_widths(
+        total_w: i32, left_min: i32, right_min: i32,
+    ) -> Option<(i32, i32)> {
+        if total_w < STACK_BREAKPOINT_PX || left_min + COLUMN_GAP + right_min > total_w {
+            return None;
+        }
+        let avail = (total_w - COLUMN_GAP).max(0);
+        let max_right = (avail - left_min).max(right_min);
+        let right_w = ((avail as f64 * RIGHT_FRACTION).round() as i32).clamp(right_min, max_right);
+        let left_w = (avail - right_w).max(left_min);
+        Some((left_w, right_w))
+    }
+
+    pub(super) fn solo_right_width(total_w: i32, right_min: i32) -> i32 {
+        let total_w = total_w.max(0);
+        let target = (total_w as f64 * RIGHT_FRACTION).round() as i32;
+        target.max(right_min).min(total_w)
+    }
+
+    mod imp {
+        use super::*;
+
+        #[derive(Default)]
+        pub struct BottomSplitBox {
+            pub left: RefCell<Option<gtk::Widget>>,
+            pub separator: RefCell<Option<gtk::Separator>>,
+            pub right: RefCell<Option<gtk::Widget>>,
+        }
+
+        #[glib::object_subclass]
+        impl ObjectSubclass for BottomSplitBox {
+            const NAME: &'static str = "ItemBottomSplitBox";
+            type Type = super::BottomSplitBox;
+            type ParentType = gtk::Widget;
+        }
+
+        impl ObjectImpl for BottomSplitBox {
+            fn dispose(&self) {
+                if let Some(child) = self.left.borrow_mut().take() {
+                    child.unparent();
+                }
+                if let Some(sep) = self.separator.borrow_mut().take() {
+                    sep.unparent();
+                }
+                if let Some(child) = self.right.borrow_mut().take() {
+                    child.unparent();
+                }
+            }
+        }
+
+        impl WidgetImpl for BottomSplitBox {
+            fn focus(&self, direction: gtk::DirectionType) -> bool {
+                let first = self
+                    .left
+                    .borrow()
+                    .as_ref()
+                    .filter(|w| w.is_visible())
+                    .cloned();
+                let second = self
+                    .right
+                    .borrow()
+                    .as_ref()
+                    .filter(|w| w.is_visible())
+                    .cloned();
+                first.is_some_and(|w| w.child_focus(direction))
+                    || second.is_some_and(|w| w.child_focus(direction))
+            }
+
+            fn request_mode(&self) -> gtk::SizeRequestMode {
+                gtk::SizeRequestMode::HeightForWidth
+            }
+
+            fn measure(
+                &self, orientation: gtk::Orientation, for_size: i32,
+            ) -> (i32, i32, i32, i32) {
+                if !self.obj().is_visible() {
+                    return (0, 0, -1, -1);
+                }
+                let left = self
+                    .left
+                    .borrow()
+                    .as_ref()
+                    .filter(|w| w.is_visible())
+                    .cloned();
+                let right = self
+                    .right
+                    .borrow()
+                    .as_ref()
+                    .filter(|w| w.is_visible())
+                    .cloned();
+
+                match (left, right) {
+                    (None, None) => (0, 0, -1, -1),
+                    (Some(only), None) => only.measure(orientation, for_size),
+                    (None, Some(only)) => match orientation {
+                        gtk::Orientation::Horizontal => only.measure(orientation, -1),
+                        gtk::Orientation::Vertical => {
+                            let w = if for_size > 0 {
+                                let (min_w, _, _, _) =
+                                    only.measure(gtk::Orientation::Horizontal, -1);
+                                solo_right_width(for_size, min_w)
+                            } else {
+                                for_size
+                            };
+                            only.measure(gtk::Orientation::Vertical, w)
+                        }
+                        _ => (0, 0, -1, -1),
+                    },
+                    (Some(left), Some(right)) => match orientation {
+                        gtk::Orientation::Horizontal => {
+                            let (l_min, l_nat, _, _) =
+                                left.measure(gtk::Orientation::Horizontal, -1);
+                            let (r_min, r_nat, _, _) =
+                                right.measure(gtk::Orientation::Horizontal, -1);
+                            (l_min.max(r_min), l_nat + COLUMN_GAP + r_nat, -1, -1)
+                        }
+                        gtk::Orientation::Vertical => {
+                            let (l_min_w, _, _, _) = left.measure(gtk::Orientation::Horizontal, -1);
+                            let (r_min_w, _, _, _) =
+                                right.measure(gtk::Orientation::Horizontal, -1);
+                            if for_size > 0
+                                && let Some((lw, rw)) =
+                                    compute_split_widths(for_size, l_min_w, r_min_w)
+                            {
+                                let (lh_min, lh_nat, _, _) =
+                                    left.measure(gtk::Orientation::Vertical, lw);
+                                let (rh_min, rh_nat, _, _) =
+                                    right.measure(gtk::Orientation::Vertical, rw);
+                                (lh_min.max(rh_min), lh_nat.max(rh_nat), -1, -1)
+                            } else {
+                                let width = if for_size > 0 { for_size } else { -1 };
+                                let (lh_min, lh_nat, _, _) =
+                                    left.measure(gtk::Orientation::Vertical, width);
+                                let (rh_min, rh_nat, _, _) =
+                                    right.measure(gtk::Orientation::Vertical, width);
+                                (
+                                    lh_min + STACK_GAP + rh_min,
+                                    lh_nat + STACK_GAP + rh_nat,
+                                    -1,
+                                    -1,
+                                )
+                            }
+                        }
+                        _ => (0, 0, -1, -1),
+                    },
+                }
+            }
+
+            fn size_allocate(&self, width: i32, height: i32, baseline: i32) {
+                let left = self
+                    .left
+                    .borrow()
+                    .as_ref()
+                    .filter(|w| w.is_visible())
+                    .cloned();
+                let right = self
+                    .right
+                    .borrow()
+                    .as_ref()
+                    .filter(|w| w.is_visible())
+                    .cloned();
+
+                let sep = self.separator.borrow().clone();
+                match (left, right) {
+                    (None, None) => {
+                        if let Some(sep) = sep {
+                            sep.set_child_visible(false);
+                        }
+                    }
+                    (Some(only), None) => {
+                        if let Some(sep) = sep {
+                            sep.set_child_visible(false);
+                        }
+                        only.allocate(width, height, baseline, None);
+                    }
+                    (None, Some(only)) => {
+                        if let Some(sep) = sep {
+                            sep.set_child_visible(false);
+                        }
+                        let (min_w, _, _, _) = only.measure(gtk::Orientation::Horizontal, -1);
+                        let rw = solo_right_width(width, min_w);
+                        only.allocate(rw, height, baseline, None);
+                    }
+                    (Some(left), Some(right)) => {
+                        let (l_min_w, _, _, _) = left.measure(gtk::Orientation::Horizontal, -1);
+                        let (r_min_w, _, _, _) = right.measure(gtk::Orientation::Horizontal, -1);
+                        if let Some((lw, rw)) = compute_split_widths(width, l_min_w, r_min_w) {
+                            let (_, lh, _, _) = left.measure(gtk::Orientation::Vertical, lw);
+                            let (_, rh, _, _) = right.measure(gtk::Orientation::Vertical, rw);
+                            left.allocate(lw, lh.min(height).max(0), -1, None);
+                            if let Some(sep) = sep {
+                                let (sep_min_w, _, _, _) =
+                                    sep.measure(gtk::Orientation::Horizontal, -1);
+                                let sep_w = sep_min_w.max(1);
+                                let sep_x = lw + (COLUMN_GAP - sep_w) / 2;
+                                let sep_h = lh.max(rh).min(height).max(0);
+                                sep.set_child_visible(true);
+                                let sep_transform = gsk::Transform::new()
+                                    .translate(&graphene::Point::new(sep_x as f32, 0.0));
+                                sep.allocate(sep_w, sep_h, -1, Some(sep_transform));
+                            }
+                            let transform = gsk::Transform::new()
+                                .translate(&graphene::Point::new((lw + COLUMN_GAP) as f32, 0.0));
+                            right.allocate(rw, rh.min(height).max(0), -1, Some(transform));
+                        } else {
+                            if let Some(sep) = sep {
+                                sep.set_child_visible(false);
+                            }
+                            let (lh_min, lh_nat, _, _) =
+                                left.measure(gtk::Orientation::Vertical, width);
+                            let (rh_min, rh_nat, _, _) =
+                                right.measure(gtk::Orientation::Vertical, width);
+                            let lh = lh_nat.max(lh_min).min(height);
+                            left.allocate(width, lh, -1, None);
+                            let y = lh + STACK_GAP;
+                            let rh = rh_nat.max(rh_min).min((height - y).max(0));
+                            let transform = gsk::Transform::new()
+                                .translate(&graphene::Point::new(0.0, y as f32));
+                            right.allocate(width, rh, -1, Some(transform));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    glib::wrapper! {
+        pub struct BottomSplitBox(ObjectSubclass<imp::BottomSplitBox>)
+            @extends gtk::Widget,
+            @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+    }
+
+    impl BottomSplitBox {
+        pub fn new(left: &impl IsA<gtk::Widget>, right: &impl IsA<gtk::Widget>) -> Self {
+            let obj: Self = glib::Object::new();
+            let left = left.upcast_ref::<gtk::Widget>();
+            let separator = gtk::Separator::new(gtk::Orientation::Vertical);
+            separator.set_child_visible(false);
+            let right = right.upcast_ref::<gtk::Widget>();
+            left.set_parent(&obj);
+            separator.set_parent(&obj);
+            right.set_parent(&obj);
+            *obj.imp().left.borrow_mut() = Some(left.clone());
+            *obj.imp().separator.borrow_mut() = Some(separator);
+            *obj.imp().right.borrow_mut() = Some(right.clone());
+            obj
+        }
+    }
+}
+
+use bottom_split::BottomSplitBox;
 
 mod imp {
     use std::{
@@ -75,6 +344,12 @@ mod imp {
     pub struct ItemSections {
         pub container: OnceCell<gtk::Box>,
         pub slots: RefCell<BTreeMap<SectionSlot, gtk::Widget>>,
+        pub meta_slots: RefCell<BTreeMap<SectionSlot, gtk::Widget>>,
+        pub footer_split: OnceCell<BottomSplitBox>,
+        pub meta_col: OnceCell<gtk::Box>,
+        pub media_col: OnceCell<adw::Bin>,
+        pub media_info_handle: RefCell<Option<MediaInfoHandle>>,
+        pub right_fade_boundary: RefCell<Option<glib::WeakRef<gtk::Widget>>>,
     }
 
     #[glib::object_subclass]
@@ -94,8 +369,33 @@ mod imp {
                 .orientation(gtk::Orientation::Vertical)
                 .hexpand(true)
                 .build();
+
+            let meta_col = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(16)
+                .hexpand(true)
+                .valign(gtk::Align::Start)
+                .visible(false)
+                .build();
+            let media_col = adw::Bin::builder()
+                .hexpand(true)
+                .valign(gtk::Align::Start)
+                .visible(false)
+                .build();
+            let footer_split = BottomSplitBox::new(&meta_col, &media_col);
+            footer_split.set_margin_start(30);
+            footer_split.set_margin_end(30);
+            footer_split.set_margin_top(14);
+            footer_split.set_hexpand(true);
+            footer_split.set_valign(gtk::Align::Start);
+            footer_split.set_visible(false);
+
+            container.append(&footer_split);
             obj.set_child(Some(&container));
             let _ = self.container.set(container);
+            let _ = self.footer_split.set(footer_split);
+            let _ = self.meta_col.set(meta_col);
+            let _ = self.media_col.set(media_col);
         }
     }
 
@@ -120,11 +420,49 @@ impl ItemSections {
         glib::Object::new()
     }
 
+    pub fn set_right_fade_boundary(&self, boundary: Option<&gtk::Widget>) {
+        *self.imp().right_fade_boundary.borrow_mut() = boundary.map(|w| w.downgrade());
+        for widget in self.imp().slots.borrow().values() {
+            if let Some(hortu) = widget.downcast_ref::<HortuScrolled>() {
+                hortu.set_right_fade_boundary(boundary);
+            }
+        }
+    }
+
     fn container(&self) -> &gtk::Box {
         self.imp()
             .container
             .get()
             .expect("ItemSections container initialized in constructed")
+    }
+
+    fn meta_col(&self) -> &gtk::Box {
+        self.imp()
+            .meta_col
+            .get()
+            .expect("ItemSections meta_col initialized in constructed")
+    }
+
+    fn media_col(&self) -> &adw::Bin {
+        self.imp()
+            .media_col
+            .get()
+            .expect("ItemSections media_col initialized in constructed")
+    }
+
+    fn footer_split(&self) -> &BottomSplitBox {
+        self.imp()
+            .footer_split
+            .get()
+            .expect("ItemSections footer_split initialized in constructed")
+    }
+
+    fn sync_footer_visibility(&self) {
+        let has_media = self.imp().media_info_handle.borrow().is_some();
+        let has_meta = !self.imp().meta_slots.borrow().is_empty();
+        self.media_col().set_visible(has_media);
+        self.meta_col().set_visible(has_meta);
+        self.footer_split().set_visible(has_media || has_meta);
     }
 
     fn insert_slot(&self, slot: SectionSlot, widget: gtk::Widget) {
@@ -141,6 +479,27 @@ impl ItemSections {
         if let Some(old) = self.imp().slots.borrow_mut().remove(&slot) {
             self.container().remove(&old);
         }
+    }
+
+    fn insert_meta_slot(&self, slot: SectionSlot, widget: gtk::Widget) {
+        {
+            let mut slots = self.imp().meta_slots.borrow_mut();
+            if let Some(old) = slots.remove(&slot) {
+                self.meta_col().remove(&old);
+            }
+            let prev = slots.range(..slot).next_back().map(|(_, w)| w.clone());
+            self.meta_col().insert_child_after(&widget, prev.as_ref());
+            slots.insert(slot, widget);
+        }
+        self.sync_footer_visibility();
+    }
+
+    fn remove_meta_slot(&self, slot: SectionSlot) {
+        let removed = self.imp().meta_slots.borrow_mut().remove(&slot);
+        if let Some(old) = removed {
+            self.meta_col().remove(&old);
+        }
+        self.sync_footer_visibility();
     }
 
     pub fn set_hortu(
@@ -168,6 +527,13 @@ impl ItemSections {
             let hortu = HortuScrolled::new();
             hortu.set_title(title);
             hortu.set_card_shape(card_shape);
+            let boundary = self
+                .imp()
+                .right_fade_boundary
+                .borrow()
+                .as_ref()
+                .and_then(|weak| weak.upgrade());
+            hortu.set_right_fade_boundary(boundary.as_ref());
             if let Some(cb) = on_more {
                 hortu.set_moreview(true);
                 hortu.connect_morebutton(cb);
@@ -183,13 +549,13 @@ impl ItemSections {
         &self, slot: SectionSlot, title: &str, sgt_type: &str, items: &[SGTitem],
     ) {
         if items.is_empty() {
-            self.remove_slot(slot);
+            self.remove_meta_slot(slot);
             return;
         }
 
         let existing = self
             .imp()
-            .slots
+            .meta_slots
             .borrow()
             .get(&slot)
             .and_then(|w| w.downcast_ref::<HorbuScrolled>().cloned());
@@ -199,7 +565,7 @@ impl ItemSections {
         } else {
             let horbu = HorbuScrolled::new();
             horbu.set_title(title);
-            self.insert_slot(slot, horbu.clone().upcast());
+            self.insert_meta_slot(slot, horbu.clone().upcast());
             horbu
         };
 
@@ -208,13 +574,13 @@ impl ItemSections {
 
     pub fn set_links(&self, links: &[Urls]) {
         if links.is_empty() {
-            self.remove_slot(SectionSlot::Links);
+            self.remove_meta_slot(SectionSlot::Links);
             return;
         }
 
         let existing = self
             .imp()
-            .slots
+            .meta_slots
             .borrow()
             .get(&SectionSlot::Links)
             .and_then(|w| w.downcast_ref::<HorbuScrolled>().cloned());
@@ -224,7 +590,7 @@ impl ItemSections {
         } else {
             let horbu = HorbuScrolled::new();
             horbu.set_title(gettext("Links"));
-            self.insert_slot(SectionSlot::Links, horbu.clone().upcast());
+            self.insert_meta_slot(SectionSlot::Links, horbu.clone().upcast());
             horbu
         };
 
@@ -340,196 +706,21 @@ impl ItemSections {
         &self, media_sources: Vec<MediaSource>, date_created: Option<DateTime<Utc>>,
     ) {
         if media_sources.is_empty() {
-            self.remove_slot(SectionSlot::MediaInfo);
+            self.imp().media_info_handle.replace(None);
+            self.media_col().set_child(gtk::Widget::NONE);
+            self.sync_footer_visibility();
             return;
         }
 
-        let wrapper = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(6)
-            .margin_start(18)
-            .margin_end(18)
-            .margin_top(12)
-            .halign(gtk::Align::Fill)
-            .valign(gtk::Align::Start)
-            .build();
+        let handle = build_media_info_section(media_sources, date_created);
+        self.media_col().set_child(Some(&handle.widget));
+        self.imp().media_info_handle.replace(Some(handle));
+        self.sync_footer_visibility();
+    }
 
-        let heading = gtk::Label::builder()
-            .margin_start(12)
-            .label(gettext("MediaInfo"))
-            .halign(gtk::Align::Start)
-            .attributes(
-                &gtk::pango::AttrList::from_string("0 4294967295 weight bold")
-                    .expect("Failed to create attribute list"),
-            )
-            .build();
-        heading.add_css_class("title-4");
-        wrapper.append(&heading);
-
-        let mediainfobox = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(12)
-            .build();
-
-        for mediasource in media_sources {
-            let singlebox = gtk::Box::new(gtk::Orientation::Vertical, 5);
-            let info = format!(
-                "{}\n{} {} {}\n{}",
-                mediasource.path.unwrap_or_default(),
-                mediasource.container.unwrap_or_default().to_uppercase(),
-                bytefmt::format(mediasource.size.unwrap_or_default()),
-                dt(date_created),
-                mediasource.name
-            );
-            let label = gtk::Label::builder()
-                .label(&info)
-                .halign(gtk::Align::Start)
-                .margin_start(15)
-                .valign(gtk::Align::Start)
-                .margin_top(5)
-                .ellipsize(gtk::pango::EllipsizeMode::End)
-                .build();
-            label.add_css_class("caption-heading");
-            singlebox.append(&label);
-
-            let streams: Vec<_> = mediasource
-                .media_streams
-                .into_iter()
-                .filter(|s| s.stream_type != "Attachment")
-                .collect();
-
-            if !streams.is_empty() {
-                let mediascrolled = gtk::ScrolledWindow::builder()
-                    .hscrollbar_policy(gtk::PolicyType::Automatic)
-                    .vscrollbar_policy(gtk::PolicyType::Never)
-                    .margin_start(15)
-                    .margin_end(15)
-                    .overlay_scrolling(true)
-                    .build();
-                let mediascrolled = mediascrolled.fix();
-
-                let mediabox = gtk::Box::builder()
-                    .orientation(gtk::Orientation::Horizontal)
-                    .halign(gtk::Align::Start)
-                    .spacing(5)
-                    .build();
-
-                for mediapart in streams {
-                    let mediapartbox = gtk::Box::builder()
-                        .orientation(gtk::Orientation::Vertical)
-                        .spacing(0)
-                        .width_request(300)
-                        .build();
-                    let icon = gtk::Image::builder().margin_end(5).build();
-                    let icon_name = match mediapart.stream_type.as_str() {
-                        "Video" => "video-x-generic-symbolic",
-                        "Audio" => "audio-x-generic-symbolic",
-                        "Subtitle" => "media-view-subtitles-symbolic",
-                        _ => "text-x-generic-symbolic",
-                    };
-                    icon.set_icon_name(Some(icon_name));
-
-                    let typebox = gtk::Box::builder()
-                        .orientation(gtk::Orientation::Horizontal)
-                        .spacing(5)
-                        .build();
-                    typebox.append(&icon);
-                    let type_label = gtk::Label::builder()
-                        .label(gettext(mediapart.stream_type))
-                        .attributes(
-                            &gtk::pango::AttrList::from_string("0 4294967295 weight bold")
-                                .expect("Failed to create attribute list"),
-                        )
-                        .build();
-                    typebox.append(&type_label);
-
-                    let mut details = String::new();
-                    if let Some(codec) = mediapart.codec {
-                        details.push_str(&format!("{}: {}", gettext("Codec"), codec));
-                    }
-                    if let Some(language) = mediapart.display_language {
-                        details.push_str(&format!("\n{}: {}", gettext("Language"), language));
-                    }
-                    if let Some(title) = mediapart.title {
-                        details.push_str(&format!("\n{}: {}", gettext("Title"), title));
-                    }
-                    if let Some(bitrate) = mediapart.bit_rate {
-                        details.push_str(&format!(
-                            "\n{}: {}it/s",
-                            gettext("Bitrate"),
-                            bytefmt::format(bitrate)
-                        ));
-                    }
-                    if let Some(bitdepth) = mediapart.bit_depth {
-                        details.push_str(&format!("\n{}: {} bit", gettext("BitDepth"), bitdepth));
-                    }
-                    if let Some(samplerate) = mediapart.sample_rate {
-                        details.push_str(&format!(
-                            "\n{}: {} Hz",
-                            gettext("SampleRate"),
-                            samplerate
-                        ));
-                    }
-                    if let Some(height) = mediapart.height {
-                        details.push_str(&format!("\n{}: {}", gettext("Height"), height));
-                    }
-                    if let Some(width) = mediapart.width {
-                        details.push_str(&format!("\n{}: {}", gettext("Width"), width));
-                    }
-                    if let Some(colorspace) = mediapart.color_space {
-                        details.push_str(&format!("\n{}: {}", gettext("ColorSpace"), colorspace));
-                    }
-                    if let Some(displaytitle) = mediapart.display_title {
-                        details.push_str(&format!(
-                            "\n{}: {}",
-                            gettext("DisplayTitle"),
-                            displaytitle
-                        ));
-                    }
-                    if let Some(channel) = mediapart.channels {
-                        details.push_str(&format!("\n{}: {}", gettext("Channel"), channel));
-                    }
-                    if let Some(channellayout) = mediapart.channel_layout {
-                        details.push_str(&format!(
-                            "\n{}: {}",
-                            gettext("ChannelLayout"),
-                            channellayout
-                        ));
-                    }
-                    if let Some(averageframerate) = mediapart.average_frame_rate {
-                        details.push_str(&format!(
-                            "\n{}: {}",
-                            gettext("AverageFrameRate"),
-                            averageframerate
-                        ));
-                    }
-                    if let Some(pixelformat) = mediapart.pixel_format {
-                        details.push_str(&format!("\n{}: {}", gettext("PixelFormat"), pixelformat));
-                    }
-
-                    let inscription = gtk::Inscription::builder()
-                        .text(&details)
-                        .min_lines(14)
-                        .hexpand(true)
-                        .margin_start(15)
-                        .margin_end(15)
-                        .yalign(0.0)
-                        .build();
-                    mediapartbox.append(&typebox);
-                    mediapartbox.append(&inscription);
-                    mediapartbox.add_css_class("card");
-                    mediapartbox.add_css_class("sbackground");
-                    mediabox.append(&mediapartbox);
-                }
-
-                mediascrolled.set_child(Some(&mediabox));
-                singlebox.append(mediascrolled);
-            }
-
-            mediainfobox.append(&singlebox);
+    pub fn select_media_source(&self, source_id: &str) {
+        if let Some(handle) = self.imp().media_info_handle.borrow().as_ref() {
+            handle.select_source_id(source_id);
         }
-
-        wrapper.append(&mediainfobox);
-        self.insert_slot(SectionSlot::MediaInfo, wrapper.upcast());
     }
 }

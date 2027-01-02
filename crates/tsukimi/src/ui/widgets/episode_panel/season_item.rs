@@ -27,6 +27,7 @@ use crate::{
             tu_item::{
                 CardOptions,
                 CardShape,
+                placeholder_icon_name,
                 select_picture_source,
             },
         },
@@ -138,15 +139,21 @@ impl SeasonPopoverItem {
             shape: CardShape::Portrait,
             ..Default::default()
         };
+        let fallback_icon = placeholder_icon_name(&tu_item);
         if let Some(source) = select_picture_source(&tu_item, opts) {
             if let Some(loader) = imp.cover_bin.child().and_downcast::<PictureLoader>() {
+                loader.set_fallback_icon_name(fallback_icon);
                 loader.reload_source(source);
             } else {
                 let loader = PictureLoader::new_for_source(source);
+                loader.set_fallback_icon_name(fallback_icon);
                 imp.cover_bin.set_child(Some(&loader));
             }
         } else if let Some(loader) = imp.cover_bin.child().and_downcast::<PictureLoader>() {
-            loader.reset();
+            loader.show_placeholder(fallback_icon);
+        } else {
+            let loader = PictureLoader::new_placeholder(fallback_icon);
+            imp.cover_bin.set_child(Some(&loader));
         }
 
         self.set_selected(selected);

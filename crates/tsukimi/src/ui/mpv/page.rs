@@ -102,6 +102,7 @@ pub enum ClickState {
     Pressed,
     PressedAfterStop,
     SinglePending,
+    SidebarDismissed,
 }
 
 mod imp {
@@ -1127,6 +1128,14 @@ impl MPVPage {
         self.in_play_item(next_item).await;
     }
 
+    pub fn set_episode_list(&self, episode_list: Vec<TuItem>) {
+        let track_list_changed = self.mpris_track_list_changed(&episode_list);
+        self.imp().current_episode_list.replace(episode_list);
+        if track_list_changed {
+            self.notify_track_list_replaced();
+        }
+    }
+
     pub async fn in_play_item(&self, item: TuItem) {
         self.handle_callback(BackType::Stop);
         let episode_list = self.imp().current_episode_list.borrow().clone();
@@ -1675,9 +1684,7 @@ impl MPVPage {
         let window = root
             .and_downcast_ref::<crate::ui::widgets::window::Window>()
             .unwrap();
-        window.imp().stack.set_visible_child_name("main");
-        window.allow_suspend();
-        window.refresh_homepage_if_needed();
+        window.exit_mpv();
 
         spawn_g_timeout(glib::clone!(
             #[weak(rename_to = obj)]
@@ -1767,12 +1774,23 @@ impl MPVPage {
 
     #[template_callback]
     fn left_click_pressed_cb(&self) {
+        if let Some(view) = self.view()
+            && view.shows_sidebar()
+        {
+            view.set_show_sidebar(false);
+            self.set_click_state(ClickState::SidebarDismissed);
+            return;
+        }
         self.set_click_state(ClickState::Pressed);
     }
 
     #[template_callback]
     fn left_click_released_cb(&self, n_press: i32, _x: f64, _y: f64, gesture: GestureClick) {
         let state = self.click_state();
+        if state == ClickState::SidebarDismissed {
+            self.set_click_state(ClickState::Idle);
+            return;
+        }
 
         match n_press {
             1 if gesture

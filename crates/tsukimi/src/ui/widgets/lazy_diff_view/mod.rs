@@ -43,6 +43,7 @@ const VERTICAL_MIN_CONTENT_HEIGHT: i32 = 240;
 const VIRTUAL_ROW_EXTENT: i32 = 84;
 const VIRTUAL_COLUMN_EXTENT: i32 = 186;
 const VIRTUAL_ROW_BUFFER: usize = 2;
+const VIRTUAL_HORIZONTAL_TRAILING_BUFFER: usize = 3;
 const VIRTUAL_RECYCLE_LIMIT: usize = 64;
 
 pub trait OnSameKey {
@@ -103,6 +104,7 @@ mod imp {
         pub widget_factory: RefCell<Option<WidgetFactory>>,
         pub widget_binder: RefCell<Option<WidgetBinder>>,
         pub same_key_binder: RefCell<Option<WidgetBinder>>,
+        pub right_fade_boundary: RefCell<Option<glib::WeakRef<Widget>>>,
     }
 
     impl Default for LazyDiffView {
@@ -128,6 +130,7 @@ mod imp {
                 widget_factory: RefCell::new(None),
                 widget_binder: RefCell::new(None),
                 same_key_binder: RefCell::new(None),
+                right_fade_boundary: RefCell::new(None),
             }
         }
     }
@@ -164,6 +167,9 @@ mod imp {
             obj.scroll().hadjustment().connect_value_changed(move |_| {
                 if let Some(obj) = weak_obj.upgrade() {
                     obj.sync_visible_rows(HashMap::new(), HashSet::new());
+                    if obj.imp().right_fade_boundary.borrow().is_some() {
+                        obj.queue_draw();
+                    }
                 }
             });
 
@@ -267,6 +273,113 @@ mod imp {
                 obj.sync_visible_rows(HashMap::new(), HashSet::new());
             }
         }
+
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            let Some(scroll) = self.scroll.borrow().clone() else {
+                return;
+            };
+            let obj = self.obj();
+            if self.orientation.get() != Orientation::Horizontal {
+                obj.snapshot_child(&scroll, snapshot);
+                return;
+            }
+
+            let Some(boundary) = self
+                .right_fade_boundary
+                .borrow()
+                .as_ref()
+                .and_then(|weak| weak.upgrade())
+            else {
+                obj.snapshot_child(&scroll, snapshot);
+                return;
+            };
+
+            if !boundary.is_mapped() {
+                obj.snapshot_child(&scroll, snapshot);
+                return;
+            }
+
+            let Some(boundary_bounds) = boundary.compute_bounds(&*obj) else {
+                obj.snapshot_child(&scroll, snapshot);
+                return;
+            };
+
+            let w = obj.width() as f32;
+            let h = obj.height() as f32;
+            let panel_x = boundary_bounds.x();
+            if w <= 2.0 || h <= 2.0 || panel_x <= 0.0 {
+                obj.snapshot_child(&scroll, snapshot);
+                return;
+            }
+
+            const FADE_BEFORE_PANEL_PX: f32 = 20.0;
+            const FADE_INTO_PANEL_PX: f32 = 52.0;
+            const BLEED_PX: f32 = 48.0;
+
+            let fade_start = (panel_x - FADE_BEFORE_PANEL_PX).max(w);
+            let fade_end = panel_x + FADE_INTO_PANEL_PX;
+
+            let hadj = scroll.hadjustment();
+            let content_right = (hadj.upper() - hadj.value()) as f32;
+            if content_right + BLEED_PX <= fade_start {
+                obj.snapshot_child(&scroll, snapshot);
+                return;
+            }
+
+            let source_snapshot = gtk::Snapshot::new();
+            obj.snapshot_child(&scroll, &source_snapshot);
+            let Some(source_node) = source_snapshot.to_node() else {
+                return;
+            };
+
+            let src_bounds = source_node.bounds();
+            let x0 = src_bounds.x().min(-BLEED_PX);
+            let y0 = src_bounds.y().min(-BLEED_PX);
+            let y1 = (src_bounds.y() + src_bounds.height()).max(h + BLEED_PX);
+            let x1 = fade_end;
+            let span = x1 - x0;
+            if span <= 1.0 || y1 <= y0 + 1.0 {
+                snapshot.append_node(&source_node);
+                return;
+            }
+
+            let opaque = gtk::gdk::RGBA::new(1.0, 1.0, 1.0, 1.0);
+            let clear = gtk::gdk::RGBA::new(1.0, 1.0, 1.0, 0.0);
+            let fade_start_t = ((fade_start - x0) / span).clamp(0.0, 1.0);
+            let stops_buf = [
+                gtk::gsk::ColorStop::new(0.0, opaque),
+                gtk::gsk::ColorStop::new(fade_start_t, opaque),
+                gtk::gsk::ColorStop::new(1.0, clear),
+            ];
+            let stops: &[gtk::gsk::ColorStop] = if fade_start_t > 1e-4 && fade_start_t < 1.0 - 1e-4
+            {
+                &stops_buf
+            } else {
+                &[
+                    gtk::gsk::ColorStop::new(0.0, opaque),
+                    gtk::gsk::ColorStop::new(1.0, clear),
+                ]
+            };
+
+            let mask_snapshot = gtk::Snapshot::new();
+            let bounds = gtk::graphene::Rect::new(x0, y0, span, y1 - y0);
+            mask_snapshot.append_linear_gradient(
+                &bounds,
+                &gtk::graphene::Point::new(x0, 0.0),
+                &gtk::graphene::Point::new(x1, 0.0),
+                stops,
+            );
+            let Some(mask_node) = mask_snapshot.to_node() else {
+                snapshot.append_node(&source_node);
+                return;
+            };
+
+            snapshot.append_node(gtk::gsk::MaskNode::new(
+                source_node,
+                mask_node,
+                gtk::gsk::MaskMode::Alpha,
+            ));
+        }
     }
 }
 
@@ -358,6 +471,11 @@ impl LazyDiffView {
         self.reposition_active_rows();
         self.sync_visible_rows(HashMap::new(), HashSet::new());
         self.notify("spacing");
+    }
+
+    pub fn set_right_fade_boundary(&self, boundary: Option<&Widget>) {
+        *self.imp().right_fade_boundary.borrow_mut() = boundary.map(|w| w.downgrade());
+        self.queue_draw();
     }
 
     pub fn set_orientation(&self, orientation: Orientation) {
@@ -787,8 +905,12 @@ impl LazyDiffView {
         let center = adjustment.value() + page_size * 0.5;
         let position = ((center / pitch).floor() as usize).min(len - 1);
         let visible_count = (page_size / pitch).ceil() as usize + 1;
+        let trailing_buffer = match self.orientation() {
+            Orientation::Horizontal => VIRTUAL_HORIZONTAL_TRAILING_BUFFER,
+            _ => VIRTUAL_ROW_BUFFER,
+        };
         let before = visible_count / 2 + VIRTUAL_ROW_BUFFER;
-        let after = visible_count - visible_count / 2 + VIRTUAL_ROW_BUFFER;
+        let after = visible_count - visible_count / 2 + trailing_buffer;
 
         let anchor = VisibleAnchor {
             position,

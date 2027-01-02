@@ -58,6 +58,25 @@ use crate::{
     },
 };
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct HomeHeaderState {
+    pub extend_to_top: bool,
+    pub hero_transparent: bool,
+    pub scrolled: bool,
+    pub show_title: bool,
+}
+
+impl Default for HomeHeaderState {
+    fn default() -> Self {
+        Self {
+            extend_to_top: false,
+            hero_transparent: false,
+            scrolled: false,
+            show_title: true,
+        }
+    }
+}
+
 const INITIAL_EAGER_LATEST_SHELVES: usize = 2;
 const VIEWPORT_PRELOAD_MARGIN_PX: f64 = 520.0;
 
@@ -459,19 +478,30 @@ impl HomePage {
         }
     }
 
-    pub fn hero_header_state(&self) -> (bool, bool) {
+    pub fn hero_header_state(&self) -> HomeHeaderState {
         let imp = self.imp();
-        if !imp.hishortu.is_visible() {
-            return (false, false);
-        }
         let scroll_y = imp.root.vadjustment().value();
+        let scrolled = scroll_y > 16.0;
+        if !imp.hishortu.is_visible() {
+            return HomeHeaderState {
+                extend_to_top: false,
+                hero_transparent: false,
+                scrolled,
+                show_title: true,
+            };
+        }
         let hero_h = imp.hishortu.height() as f64;
-        let threshold = if hero_h > 160.0 {
+        let title_threshold = if hero_h > 160.0 {
             hero_h - 110.0
         } else {
             340.0
         };
-        (true, scroll_y < threshold)
+        HomeHeaderState {
+            extend_to_top: true,
+            hero_transparent: !scrolled,
+            scrolled,
+            show_title: scroll_y >= title_threshold,
+        }
     }
 
     fn notify_hero_header(&self) {

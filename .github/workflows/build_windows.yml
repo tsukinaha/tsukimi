@@ -234,7 +234,7 @@ jobs:
           Set-Content -NoNewline -Path artifact/version.txt -Value $ver
           Copy-Item LICENSE artifact/LICENSE.txt
           Copy-Item installer/tsukimi_installer.nsi artifact/
-          & 'C:\Program Files (x86)\NSIS\makensis.exe' /V4 artifact/tsukimi_installer.nsi
+          & 'C:\Program Files (x86)\NSIS\makensis.exe' /INPUTCHARSET UTF8 /V4 artifact/tsukimi_installer.nsi
           Remove-Item artifact/tsukimi_installer.nsi
 
       - name: Build Thin Package

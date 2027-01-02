@@ -1,4 +1,4 @@
-Unicode True
+﻿Unicode True
 
 ; Tsukimi Installer Script
 !include "MUI2.nsh"

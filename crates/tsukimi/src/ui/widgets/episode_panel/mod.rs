@@ -7,9 +7,16 @@ pub mod wedge_view;
 use std::{
     cell::{
         Cell,
+        OnceCell,
         RefCell,
     },
-    sync::OnceLock,
+    sync::{
+        OnceLock,
+        atomic::{
+            AtomicU64,
+            Ordering,
+        },
+    },
 };
 
 use adw::{
@@ -63,6 +70,9 @@ mod imp {
         pub(super) selected_season: Cell<usize>,
         pub(super) all_episodes: RefCell<Vec<SimpleListItem>>,
         pub(super) selected_episode_id: RefCell<Option<String>>,
+        pub(super) tint_class: OnceCell<String>,
+        pub(super) tint_provider: OnceCell<gtk::CssProvider>,
+        pub(super) tint_provider_added: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -87,6 +97,14 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             let obj = self.obj();
+
+            static NEXT_TINT_ID: AtomicU64 = AtomicU64::new(1);
+            let tint_class = format!(
+                "episode-panel-tint-{}",
+                NEXT_TINT_ID.fetch_add(1, Ordering::Relaxed)
+            );
+            obj.add_css_class(&tint_class);
+            let _ = self.tint_class.set(tint_class);
 
             self.range_slider.connect_range_changed(glib::clone!(
                 #[weak]
@@ -134,6 +152,15 @@ mod imp {
                 ]
             })
         }
+
+        fn dispose(&self) {
+            if self.tint_provider_added.replace(false)
+                && let Some(provider) = self.tint_provider.get()
+                && let Some(display) = gtk::gdk::Display::default()
+            {
+                gtk::style_context_remove_provider_for_display(&display, provider);
+            }
+        }
     }
 
     impl WidgetImpl for EpisodePanel {}
@@ -175,6 +202,27 @@ impl EpisodePanel {
 
     pub fn set_season_selector_visible(&self, visible: bool) {
         self.imp().season_button.set_visible(visible);
+    }
+
+    pub fn set_backdrop_tint(&self, r: u8, g: u8, b: u8) {
+        let imp = self.imp();
+        let Some(tint_class) = imp.tint_class.get() else {
+            return;
+        };
+        let provider = imp.tint_provider.get_or_init(gtk::CssProvider::new);
+        provider.load_from_string(&format!(
+            ".{tint_class} {{ --episode-tint-color: rgb({r}, {g}, {b}); }}"
+        ));
+        if !imp.tint_provider_added.get()
+            && let Some(display) = gtk::gdk::Display::default()
+        {
+            gtk::style_context_add_provider_for_display(
+                &display,
+                provider,
+                gtk::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+            );
+            imp.tint_provider_added.set(true);
+        }
     }
 
     pub fn set_seasons(&self, seasons: &[SimpleListItem], selected_index: Option<u32>) {

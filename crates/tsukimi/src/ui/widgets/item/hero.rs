@@ -23,6 +23,7 @@ use crate::ui::{
         picture_loader::PictureLoader,
         tu_item::{
             CardOptions,
+            placeholder_icon_name,
             select_picture_source,
         },
     },
@@ -54,6 +55,7 @@ struct PlayButtonParts {
 /// spinner, optional metadata lines) are never instantiated unless needed.
 pub struct ItemHero {
     hero_overlay: gtk::Overlay,
+    backdrop_bin: adw::Bin,
     hero_content_box: gtk::Box,
     hero_info_box: gtk::Box,
     title_row: gtk::Box,
@@ -62,6 +64,8 @@ pub struct ItemHero {
     poster_bin: adw::Bin,
 
     backdrop: RefCell<Option<BackdropParts>>,
+    backdrop_height: Cell<i32>,
+    backdrop_scroll_offset: Cell<f64>,
     logo: RefCell<Option<adw::Clamp>>,
     spinner: RefCell<Option<adw::Spinner>>,
     info_slots: RefCell<BTreeMap<HeroInfoSlot, gtk::Widget>>,
@@ -70,12 +74,15 @@ pub struct ItemHero {
 }
 
 impl ItemHero {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
-        hero_overlay: gtk::Overlay, hero_content_box: gtk::Box, hero_info_box: gtk::Box,
-        title_row: gtk::Box, actions_row: gtk::Box, poster_frame: FixedBin, poster_bin: adw::Bin,
+        hero_overlay: gtk::Overlay, backdrop_bin: adw::Bin, hero_content_box: gtk::Box,
+        hero_info_box: gtk::Box, title_row: gtk::Box, actions_row: gtk::Box,
+        poster_frame: FixedBin, poster_bin: adw::Bin,
     ) -> Self {
         Self {
             hero_overlay,
+            backdrop_bin,
             hero_content_box,
             hero_info_box,
             title_row,
@@ -83,6 +90,8 @@ impl ItemHero {
             poster_frame,
             poster_bin,
             backdrop: RefCell::new(None),
+            backdrop_height: Cell::new(360),
+            backdrop_scroll_offset: Cell::new(0.0),
             logo: RefCell::new(None),
             spinner: RefCell::new(None),
             info_slots: RefCell::new(BTreeMap::new()),
@@ -96,13 +105,22 @@ impl ItemHero {
     }
 
     pub fn set_poster(&self, item: &TuItem, options: CardOptions) {
+        let fallback_icon = placeholder_icon_name(item);
         let Some(source) = select_picture_source(item, options) else {
+            if let Some(loader) = self.poster_bin.child().and_downcast::<PictureLoader>() {
+                loader.show_placeholder(fallback_icon);
+            } else {
+                let loader = PictureLoader::new_placeholder(fallback_icon);
+                self.poster_bin.set_child(Some(&loader));
+            }
             return;
         };
         if let Some(loader) = self.poster_bin.child().and_downcast::<PictureLoader>() {
+            loader.set_fallback_icon_name(fallback_icon);
             loader.reload_source(source);
         } else {
             let loader = PictureLoader::new_for_source(source);
+            loader.set_fallback_icon_name(fallback_icon);
             self.poster_bin.set_child(Some(&loader));
         }
     }
@@ -127,13 +145,14 @@ impl ItemHero {
                 .child(&picture)
                 .build();
             let faded = FadedBackdrop::new();
-            faded.set_fade_height(360);
-            faded.set_valign(gtk::Align::Start);
+            faded.set_fade_height(self.backdrop_height.get());
+            faded.set_scroll_offset(self.backdrop_scroll_offset.get());
+            faded.set_valign(gtk::Align::Fill);
             faded.set_hexpand(true);
+            faded.set_vexpand(true);
             faded.set_child(Some(revealer.upcast_ref::<gtk::Widget>()));
-            faded.set_anchor(Some(&self.actions_row));
 
-            self.hero_overlay.set_child(Some(&faded));
+            self.backdrop_bin.set_child(Some(&faded));
             BackdropParts {
                 faded,
                 revealer,
@@ -143,6 +162,25 @@ impl ItemHero {
 
         parts.picture.set_file(Some(file));
         parts.revealer.set_reveal_child(true);
+    }
+
+    pub fn set_backdrop_height(&self, height: i32) {
+        let height = height.max(120);
+        if self.backdrop_height.replace(height) != height
+            && let Some(parts) = self.backdrop.borrow().as_ref()
+        {
+            parts.faded.set_fade_height(height);
+        }
+    }
+
+    pub fn set_backdrop_scroll_offset(&self, offset: f64) {
+        let offset = offset.max(0.0);
+        if (self.backdrop_scroll_offset.get() - offset).abs() > 0.25 {
+            self.backdrop_scroll_offset.set(offset);
+            if let Some(parts) = self.backdrop.borrow().as_ref() {
+                parts.faded.set_scroll_offset(offset);
+            }
+        }
     }
 
     pub fn queue_backdrop_draw(&self) {
@@ -166,6 +204,7 @@ impl ItemHero {
             .child(&logo_widget)
             .build();
         bin.add_css_class("logo");
+        bin.add_css_class("item-hero-logo");
 
         let clamp = adw::Clamp::builder()
             .maximum_size(360)
@@ -322,10 +361,15 @@ impl ItemHero {
     }
 
     pub fn set_overview(&self, text: Option<&str>, max_lines: i32) {
-        let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else {
+        let Some(raw) = text.map(str::trim).filter(|t| !t.is_empty()) else {
             self.remove_info_slot(HeroInfoSlot::Overview);
             return;
         };
+        let display = normalize_overview_single_paragraph(raw);
+        if display.is_empty() {
+            self.remove_info_slot(HeroInfoSlot::Overview);
+            return;
+        }
 
         if let Some(label) = self
             .info_slots
@@ -333,8 +377,8 @@ impl ItemHero {
             .get(&HeroInfoSlot::Overview)
             .and_then(|w| w.downcast_ref::<gtk::Label>().cloned())
         {
-            label.set_text(text);
-            label.set_tooltip_text(Some(text));
+            label.set_text(&display);
+            label.set_tooltip_text(Some(raw));
             label.set_lines(max_lines);
             return;
         }
@@ -343,11 +387,12 @@ impl ItemHero {
         attrs.insert(gtk::pango::AttrFloat::new_scale(0.95));
 
         let label = gtk::Label::builder()
-            .label(text)
-            .tooltip_text(text)
+            .label(&display)
+            .tooltip_text(raw)
             .halign(gtk::Align::Fill)
             .xalign(0.0)
             .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
             .lines(max_lines)
             .ellipsize(gtk::pango::EllipsizeMode::End)
             .attributes(&attrs)
@@ -479,4 +524,12 @@ impl ItemHero {
     pub fn playback_selectors(&self) -> Option<ItemPlaybackSelectors> {
         self.playback_selectors.borrow().clone()
     }
+}
+
+fn normalize_overview_single_paragraph(text: &str) -> String {
+    text.split(['\r', '\n', '\u{2028}', '\u{2029}'])
+        .map(str::trim)
+        .filter(|segment| !segment.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }

@@ -40,7 +40,11 @@ use super::wedge_card::{
 use crate::client::structs::SimpleListItem;
 
 const ROW_SPACING: i32 = 6;
-const TOP_BOTTOM_PAD: i32 = 8;
+const TOP_PAD: i32 = 14;
+const BOTTOM_PAD: i32 = 10;
+const TOP_FADE_EPSILON_PX: f64 = 0.5;
+const TOP_FADE_RAMP_PX: f64 = 24.0;
+const TOP_FADE_PX: f32 = 28.0;
 const LEFT_REST_PAD: f64 = 24.0;
 const ARC_DEPTH: f64 = 28.0;
 const RIGHT_PAD: f64 = 8.0;
@@ -219,6 +223,64 @@ mod viewport_imp {
                 );
             }
         }
+
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            let obj = self.obj();
+            let w = obj.width() as f32;
+            let h = obj.height() as f32;
+            let scroll_y = self.vadjustment.borrow().value();
+
+            if w <= 1.0 || h <= 1.0 || scroll_y <= TOP_FADE_EPSILON_PX {
+                self.parent_snapshot(snapshot);
+                return;
+            }
+
+            let source_snapshot = gtk::Snapshot::new();
+            self.parent_snapshot(&source_snapshot);
+            let Some(source_node) = source_snapshot.to_node() else {
+                return;
+            };
+
+            let strength =
+                ((scroll_y - TOP_FADE_EPSILON_PX) / TOP_FADE_RAMP_PX).clamp(0.0, 1.0) as f32;
+            let fade_h = (TOP_FADE_PX * strength).clamp(1.0, (h * 0.25).max(1.0));
+            let fade_t = (fade_h / h).clamp(0.0, 1.0);
+
+            let clear = gtk::gdk::RGBA::new(1.0, 1.0, 1.0, 0.0);
+            let opaque = gtk::gdk::RGBA::new(1.0, 1.0, 1.0, 1.0);
+            let stops_buf = [
+                gsk::ColorStop::new(0.0, clear),
+                gsk::ColorStop::new(fade_t, opaque),
+                gsk::ColorStop::new(1.0, opaque),
+            ];
+            let stops: &[gsk::ColorStop] = if fade_t > 1e-4 && fade_t < 1.0 - 1e-4 {
+                &stops_buf
+            } else {
+                &[
+                    gsk::ColorStop::new(0.0, clear),
+                    gsk::ColorStop::new(1.0, opaque),
+                ]
+            };
+
+            let mask_snapshot = gtk::Snapshot::new();
+            let bounds = graphene::Rect::new(0.0, 0.0, w, h);
+            mask_snapshot.append_linear_gradient(
+                &bounds,
+                &graphene::Point::new(0.0, 0.0),
+                &graphene::Point::new(0.0, h),
+                stops,
+            );
+            let Some(mask_node) = mask_snapshot.to_node() else {
+                snapshot.append_node(&source_node);
+                return;
+            };
+
+            snapshot.append_node(gsk::MaskNode::new(
+                source_node,
+                mask_node,
+                gsk::MaskMode::Alpha,
+            ));
+        }
     }
 
     impl ScrollableImpl for WedgeViewport {}
@@ -252,6 +314,7 @@ impl WedgeViewport {
             self,
             move |_| {
                 obj.queue_allocate();
+                obj.queue_draw();
             }
         ));
         *imp.vadjustment_handler.borrow_mut() = Some(handler);
@@ -630,7 +693,7 @@ impl EpisodeWedgeView {
         let content_h = if new_len == 0 {
             0
         } else {
-            TOP_BOTTOM_PAD * 2 + new_len as i32 * pitch - ROW_SPACING
+            TOP_PAD + BOTTOM_PAD + new_len as i32 * pitch - ROW_SPACING
         };
         if let Some(viewport) = imp.viewport.borrow().as_ref() {
             viewport.set_content_height(content_h);
@@ -844,7 +907,7 @@ impl EpisodeWedgeView {
     }
 
     fn row_y(&self, index: usize) -> f64 {
-        TOP_BOTTOM_PAD as f64 + index as f64 * self.row_pitch() as f64
+        TOP_PAD as f64 + index as f64 * self.row_pitch() as f64
     }
 
     fn episode_color_t(&self, ep: &SimpleListItem, fallback_idx: usize) -> f32 {
@@ -872,7 +935,7 @@ impl EpisodeWedgeView {
         let scroll_y = adj.value().max(0.0);
         let page = adj.page_size().max((pitch * 6) as f64);
 
-        let first = ((scroll_y - TOP_BOTTOM_PAD as f64).max(0.0) / pitch as f64).floor() as usize;
+        let first = ((scroll_y - TOP_PAD as f64).max(0.0) / pitch as f64).floor() as usize;
         let last = (((scroll_y + page) / pitch as f64).ceil() as usize + 1).min(len);
         let start = first.saturating_sub(BUFFER_ROWS);
         let end = (last + BUFFER_ROWS).min(len);

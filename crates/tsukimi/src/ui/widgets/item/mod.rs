@@ -1,4 +1,7 @@
+mod fraction_cap_bin;
 mod hero;
+mod media_info;
+mod percent_clamp;
 mod playback_selectors;
 mod sections;
 
@@ -83,7 +86,9 @@ use crate::{
     },
 };
 
+use fraction_cap_bin::FractionCapBin;
 use hero::ItemHero;
+use percent_clamp::PercentClamp;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum ItemViewMode {
@@ -153,9 +158,11 @@ pub(crate) mod imp {
     };
 
     use super::{
+        FractionCapBin,
         ItemHero,
         ItemSections,
         ItemViewMode,
+        PercentClamp,
         SimpleListItem,
         gettext,
     };
@@ -181,11 +188,13 @@ pub(crate) mod imp {
         pub item: OnceCell<TuItem>,
 
         #[template_child]
+        pub floating_header: TemplateChild<adw::HeaderBar>,
+        #[template_child]
+        pub backdrop_bin: TemplateChild<adw::Bin>,
+        #[template_child]
         pub detail_scrolled: TemplateChild<gtk::ScrolledWindow>,
         #[template_child]
         pub hero_overlay: TemplateChild<gtk::Overlay>,
-        #[template_child]
-        pub hero_foreground: TemplateChild<adw::Clamp>,
         #[template_child]
         pub hero_content_box: TemplateChild<gtk::Box>,
         #[template_child]
@@ -245,6 +254,8 @@ pub(crate) mod imp {
         fn class_init(klass: &mut Self::Class) {
             HeroTarget::ensure_type();
             ItemSections::ensure_type();
+            FractionCapBin::ensure_type();
+            PercentClamp::ensure_type();
             FixedBin::ensure_type();
             HoverScale::ensure_type();
             klass.bind_template();
@@ -261,10 +272,11 @@ pub(crate) mod imp {
             self.parent_constructed();
 
             self.hero_overlay
-                .set_measure_overlay(&*self.hero_foreground, true);
+                .set_measure_overlay(&*self.hero_split, true);
 
             let hero = ItemHero::new(
                 self.hero_overlay.get(),
+                self.backdrop_bin.get(),
                 self.hero_content_box.get(),
                 self.hero_info_box.get(),
                 self.title_row.get(),
@@ -284,16 +296,26 @@ pub(crate) mod imp {
                 );
             self.expect_backdrop.set(expect_backdrop);
 
-            self.detail_scrolled
-                .vadjustment()
-                .connect_page_size_notify(glib::clone!(
-                    #[weak]
-                    obj,
-                    move |_| {
-                        obj.sync_hero_top_margin();
-                        obj.schedule_hero_top_margin_sync();
-                    }
-                ));
+            if let Some(viewport) = self.detail_scrolled.child() {
+                viewport.set_overflow(gtk::Overflow::Visible);
+            }
+
+            let detail_vadj = self.detail_scrolled.vadjustment();
+            detail_vadj.connect_value_changed(glib::clone!(
+                #[weak]
+                obj,
+                move |adj| {
+                    obj.sync_header_scroll_state(adj.value());
+                }
+            ));
+            detail_vadj.connect_page_size_notify(glib::clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    obj.sync_hero_top_margin();
+                    obj.schedule_hero_top_margin_sync();
+                }
+            ));
 
             self.hero_header_row.connect_map(glib::clone!(
                 #[weak]
@@ -305,7 +327,7 @@ pub(crate) mod imp {
             ));
 
             if obj.is_square_poster() {
-                obj.hero().set_poster_size(220, 220);
+                obj.hero().set_poster_size(264, 264);
             }
 
             // Seed the title and poster immediately on construction so the poster texture
@@ -340,7 +362,14 @@ pub(crate) mod imp {
             }
 
             if mode.has_video_selectors() {
-                obj.hero().ensure_playback_selectors();
+                let selectors = obj.hero().ensure_playback_selectors();
+                selectors.connect_source_changed(glib::clone!(
+                    #[weak]
+                    obj,
+                    move |source_id| {
+                        obj.imp().sections.select_media_source(source_id);
+                    }
+                ));
             }
 
             if mode.has_episode_panel() {
@@ -470,6 +499,8 @@ impl ItemPage {
 
             imp.hero_split.set_sidebar(Some(&panel));
             imp.hero_split.set_show_sidebar(true);
+            imp.sections
+                .set_right_fade_boundary(Some(panel.upcast_ref()));
             panel
         });
 
@@ -773,6 +804,12 @@ impl ItemPage {
         self.imp()
             .sections
             .set_media_info(playback.media_sources, None);
+        if let Some(source_id) = hero
+            .playback_selectors()
+            .and_then(|selectors| selectors.selected_source_id())
+        {
+            self.imp().sections.select_media_source(&source_id);
+        }
         self.schedule_hero_top_margin_sync();
     }
 
@@ -1315,6 +1352,28 @@ impl ItemPage {
         if let Ok(file) = result {
             self.hero().set_backdrop_file(&file);
             self.schedule_hero_top_margin_sync();
+            if self.episode_panel().is_some()
+                && let Some(path) = file.path()
+            {
+                spawn(glib::clone!(
+                    #[weak(rename_to = obj)]
+                    self,
+                    async move {
+                        let tint = spawn_tokio(async move {
+                            tokio::task::spawn_blocking(move || extract_backdrop_tint(&path))
+                                .await
+                                .ok()
+                                .flatten()
+                        })
+                        .await;
+                        if let Some((r, g, b)) = tint
+                            && let Some(panel) = obj.episode_panel()
+                        {
+                            panel.set_backdrop_tint(r, g, b);
+                        }
+                    }
+                ));
+            }
             spawn(glib::clone!(
                 #[weak(rename_to = obj)]
                 self,
@@ -1427,22 +1486,47 @@ impl ItemPage {
         ));
     }
 
+    fn sync_header_scroll_state(&self, scroll_y: f64) {
+        let header = self.imp().floating_header.get();
+        let scrolled = scroll_y > 16.0;
+        if scrolled != header.has_css_class("item-header-scrolled") {
+            if scrolled {
+                header.add_css_class("item-header-scrolled");
+            } else {
+                header.remove_css_class("item-header-scrolled");
+            }
+        }
+        self.hero().set_backdrop_scroll_offset(scroll_y);
+    }
+
     fn sync_hero_top_margin(&self) {
         let imp = self.imp();
-        if !self.hero().has_backdrop() && !imp.expect_backdrop.get() {
+        let adj = imp.detail_scrolled.vadjustment();
+        let page_h = adj.page_size().round() as i32;
+        let has_backdrop = self.hero().has_backdrop() || imp.expect_backdrop.get();
+
+        if !has_backdrop {
             if imp.hero_content_box.margin_top() != 72 {
                 imp.hero_content_box.set_margin_top(72);
             }
             return;
         }
 
-        let adj = imp.detail_scrolled.vadjustment();
-        // Once the user has scrolled down the left page, stop re-aligning the hero margin.
-        if adj.value() > 1.0 {
-            return;
+        if page_h > 0 {
+            let fallback_backdrop_h = (page_h as f64 * 0.75 - 46.0).round() as i32;
+            let backdrop_h = if adj.value() <= 1.0
+                && let Some(bounds) = imp.actions_row.compute_bounds(&*imp.hero_overlay)
+                && bounds.y() > 120.0
+            {
+                bounds.y().round() as i32
+            } else {
+                fallback_backdrop_h
+            };
+            self.hero().set_backdrop_height(backdrop_h.max(220));
         }
-        let page_h = adj.page_size().round() as i32;
-        if page_h <= 0 {
+
+        // Once the user has scrolled down the left page, stop re-aligning the hero margin.
+        if adj.value() > 1.0 || page_h <= 0 {
             return;
         }
         let target_bottom = (page_h as f64 * 0.75).round() as i32;
@@ -1454,13 +1538,14 @@ impl ItemPage {
             let current_poster_bottom = (bounds.y() + bounds.height()).round() as i32;
             (current_margin + (target_bottom - current_poster_bottom)).max(56)
         } else {
-            let poster_h = if self.is_square_poster() { 220 } else { 285 };
+            let poster_h = if self.is_square_poster() { 264 } else { 342 };
             let row_h = imp.hero_header_row.height().max(poster_h);
             (target_bottom - row_h).max(56)
         };
         if (current_margin - desired_margin_top).abs() >= 2 {
             imp.hero_content_box.set_margin_top(desired_margin_top);
             self.hero().queue_backdrop_draw();
+            self.schedule_hero_top_margin_sync();
         }
     }
 
@@ -1714,6 +1799,74 @@ impl ItemPage {
         let item = TuItem::from_simple(season);
         item.activate(self);
     }
+}
+
+fn extract_backdrop_tint(path: &std::path::Path) -> Option<(u8, u8, u8)> {
+    let pixbuf = gtk::gdk_pixbuf::Pixbuf::from_file_at_scale(path, 32, 32, false).ok()?;
+    let width = pixbuf.width().max(0) as usize;
+    let height = pixbuf.height().max(0) as usize;
+    let n_channels = pixbuf.n_channels().max(0) as usize;
+    let rowstride = pixbuf.rowstride().max(0) as usize;
+    if width == 0 || height == 0 || n_channels < 3 {
+        return None;
+    }
+
+    let pixels = pixbuf.read_pixel_bytes();
+    let data = pixels.as_ref();
+    let mut sum_r = 0.0_f64;
+    let mut sum_g = 0.0_f64;
+    let mut sum_b = 0.0_f64;
+    let mut sum_w = 0.0_f64;
+
+    for y in 0..height {
+        let row_start = y * rowstride;
+        for x in 0..width {
+            let idx = row_start + x * n_channels;
+            if idx + 2 >= data.len() {
+                break;
+            }
+            if n_channels >= 4 && data[idx + 3] < 128 {
+                continue;
+            }
+            let r = data[idx] as f64 / 255.0;
+            let g = data[idx + 1] as f64 / 255.0;
+            let b = data[idx + 2] as f64 / 255.0;
+            let max = r.max(g).max(b);
+            let min = r.min(g).min(b);
+            let chroma = max - min;
+            let w = 0.35 + 1.4 * chroma;
+            sum_r += r * w;
+            sum_g += g * w;
+            sum_b += b * w;
+            sum_w += w;
+        }
+    }
+
+    if sum_w <= f64::EPSILON {
+        return None;
+    }
+
+    let mut r = sum_r / sum_w;
+    let mut g = sum_g / sum_w;
+    let mut b = sum_b / sum_w;
+
+    let max = r.max(g).max(b);
+    let min = r.min(g).min(b);
+    let chroma = max - min;
+    const MAX_CHROMA: f64 = 0.55;
+    if chroma > MAX_CHROMA {
+        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        let factor = MAX_CHROMA / chroma;
+        r = luma + (r - luma) * factor;
+        g = luma + (g - luma) * factor;
+        b = luma + (b - luma) * factor;
+    }
+
+    Some((
+        (r.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (g.clamp(0.0, 1.0) * 255.0).round() as u8,
+        (b.clamp(0.0, 1.0) * 255.0).round() as u8,
+    ))
 }
 
 pub fn dt(date: Option<chrono::DateTime<Utc>>) -> String {

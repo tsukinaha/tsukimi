@@ -1,9 +1,5 @@
 @define-color transparent #00000000;
 
-.sbackground {
-  background: rgba(0, 0, 0, 0.15);
-}
-
 child {
   margin: 9px;
   border-radius: 15px;
@@ -33,11 +29,6 @@ button.pill.ultrasmall {
 .circular.smaller {
   min-height: 28px;
   min-width: 28px;
-}
-
-.mediainfo {
-  padding: 9px;
-  border-radius: 15px;
 }
 
 .mask {
@@ -496,6 +487,74 @@ headerbar.item-floating-header {
     box-shadow: none;
 }
 
+headerbar.item-floating-header button.back {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    border-radius: 9999px;
+    background-color: color-mix(in srgb, @window_bg_color 72%, transparent);
+    color: @window_fg_color;
+    box-shadow:
+        inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+        0 2px 8px rgba(0, 0, 0, 0.14);
+    transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+
+headerbar.item-floating-header.item-header-scrolled button.back {
+    background-color: color-mix(in srgb, @window_bg_color 92%, transparent);
+    box-shadow:
+        inset 0 0 0 1px rgba(0, 0, 0, 0.11),
+        0 4px 14px rgba(0, 0, 0, 0.18),
+        0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+headerbar.item-floating-header button.back:hover {
+    background-color: color-mix(in srgb, @window_bg_color 96%, currentColor 6%);
+    box-shadow:
+        inset 0 0 0 1px rgba(0, 0, 0, 0.12),
+        0 4px 14px rgba(0, 0, 0, 0.2);
+}
+
+headerbar.item-floating-header button.back:active {
+    background-color: color-mix(in srgb, @window_bg_color 88%, currentColor 14%);
+}
+
+.item-hero-logo {
+    filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.34));
+}
+
+@media (prefers-color-scheme: dark) {
+    .item-hero-logo {
+        filter: drop-shadow(0 3px 14px rgba(0, 0, 0, 0.72));
+    }
+
+    headerbar.item-floating-header button.back {
+        background-color: color-mix(in srgb, @window_bg_color 64%, transparent);
+        box-shadow:
+            inset 0 0 0 1px rgba(255, 255, 255, 0.12),
+            0 2px 10px rgba(0, 0, 0, 0.36);
+    }
+
+    headerbar.item-floating-header.item-header-scrolled button.back {
+        background-color: color-mix(in srgb, @window_bg_color 88%, transparent);
+        box-shadow:
+            inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+            0 4px 16px rgba(0, 0, 0, 0.48),
+            0 1px 4px rgba(0, 0, 0, 0.3);
+    }
+
+    headerbar.item-floating-header button.back:hover {
+        background-color: color-mix(in srgb, @window_bg_color 92%, currentColor 8%);
+        box-shadow:
+            inset 0 0 0 1px rgba(255, 255, 255, 0.2),
+            0 4px 16px rgba(0, 0, 0, 0.5);
+    }
+
+    headerbar.item-floating-header button.back:active {
+        background-color: color-mix(in srgb, @window_bg_color 82%, currentColor 16%);
+    }
+}
+
 .item-poster {
     border-radius: 12px;
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.34);
@@ -511,24 +570,56 @@ headerbar.item-floating-header {
     background-color: color-mix(in srgb, currentColor 10%, transparent);
 }
 
+.item-hero-split,
 .item-hero-split > .sidebar-pane {
     background-color: transparent;
     box-shadow: none;
 }
 
 .episode-panel {
-    background-color: @sidebar_bg_color;
-    box-shadow: inset 1px 0 0 @borders;
+    background-color: transparent;
+    box-shadow: none;
+    --episode-surface-base: #f4f4f7;
+    --episode-surface: color-mix(
+        in srgb,
+        color-mix(
+            in srgb,
+            var(--episode-surface-base) 84%,
+            var(--episode-tint-color, var(--episode-surface-base)) 16%
+        ) 94%,
+        transparent
+    );
+    --episode-surface-hover: color-mix(
+        in srgb,
+        color-mix(
+            in srgb,
+            var(--episode-surface-base) 78%,
+            var(--episode-tint-color, var(--episode-surface-base)) 22%
+        ) 96%,
+        transparent
+    );
 }
 
 .episode-range-slider {
     color: @accent_bg_color;
+    background-color: var(--episode-surface);
+    border-radius: 6px 6px 0 0;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+    transition: background-color 280ms ease;
 }
 
 .episode-filter-bottom > menubutton > button,
 .episode-filter-bottom > entry {
     border-top-left-radius: 0;
     border-top-right-radius: 0;
+    background-color: var(--episode-surface);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+    transition: background-color 280ms ease;
+}
+
+.episode-filter-bottom > menubutton > button:hover,
+.episode-filter-bottom > entry:focus-within {
+    background-color: var(--episode-surface-hover);
 }
 
 .season-popover-item {
@@ -564,9 +655,44 @@ headerbar.item-floating-header {
 }
 
 .episode-card {
-    background-color: @card_bg_color;
-    box-shadow: none;
+    background-color: var(--episode-surface);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
     border-radius: 10px;
+    transition: background-color 280ms ease;
+}
+
+@media (prefers-color-scheme: dark) {
+    .episode-panel {
+        --episode-surface-base: #1d1e24;
+        --episode-surface: color-mix(
+            in srgb,
+            color-mix(
+                in srgb,
+                var(--episode-surface-base) 80%,
+                var(--episode-tint-color, var(--episode-surface-base)) 20%
+            ) 94%,
+            transparent
+        );
+        --episode-surface-hover: color-mix(
+            in srgb,
+            color-mix(
+                in srgb,
+                var(--episode-surface-base) 74%,
+                var(--episode-tint-color, var(--episode-surface-base)) 26%
+            ) 96%,
+            transparent
+        );
+    }
+
+    .episode-range-slider,
+    .episode-filter-bottom > menubutton > button,
+    .episode-filter-bottom > entry {
+        box-shadow: 0 3px 12px rgba(0, 0, 0, 0.36);
+    }
+
+    .episode-card {
+        box-shadow: 0 3px 12px rgba(0, 0, 0, 0.4);
+    }
 }
 
 .episode-card-accent-probe {
@@ -660,10 +786,28 @@ button.flat.welcome-secondary-btn:hover {
     }
 }
 
+toolbarview.home-nav-toolbar > .top-bar {
+    background-color: transparent;
+    box-shadow: none;
+    transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+toolbarview.home-nav-toolbar.home-hero-scrolled > .top-bar {
+    background-color: color-mix(in srgb, @headerbar_bg_color 90%, transparent);
+    box-shadow:
+        0 1px 0 color-mix(in srgb, @headerbar_border_color 80%, transparent),
+        0 6px 18px rgba(0, 0, 0, 0.12),
+        0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+toolbarview.home-nav-toolbar.home-hero-scrolled > .top-bar headerbar {
+    background: none;
+    box-shadow: none;
+}
+
 toolbarview.home-hero-header > .top-bar {
     background: none;
     box-shadow: none;
-    transition: background-color 180ms ease, box-shadow 180ms ease;
 }
 
 toolbarview.home-hero-header > .top-bar headerbar {
@@ -747,6 +891,14 @@ toolbarview.home-hero-header > .top-bar headerbar entry:focus-within {
 }
 
 @media (prefers-color-scheme: dark) {
+    toolbarview.home-nav-toolbar.home-hero-scrolled > .top-bar {
+        background-color: color-mix(in srgb, @headerbar_bg_color 88%, transparent);
+        box-shadow:
+            0 1px 0 rgba(255, 255, 255, 0.08),
+            0 8px 22px rgba(0, 0, 0, 0.45),
+            0 2px 6px rgba(0, 0, 0, 0.28);
+    }
+
     toolbarview.home-hero-header > .top-bar headerbar {
         color: rgba(255, 255, 255, 0.94);
     }
@@ -808,4 +960,55 @@ toolbarview.home-hero-header > .top-bar headerbar entry:focus-within {
         color: rgba(255, 255, 255, 0.78);
         text-shadow: 0 1px 6px rgba(0, 0, 0, 0.68);
     }
+}
+
+.picture-placeholder {
+    background-color: color-mix(in srgb, currentColor 6%, transparent);
+    border-radius: inherit;
+}
+
+.picture-placeholder-icon {
+    -gtk-icon-size: 28px;
+    color: alpha(currentColor, 0.42);
+}
+
+.tu-list-item-cover .picture-placeholder-icon,
+.item-poster .picture-placeholder-icon {
+    -gtk-icon-size: 48px;
+}
+
+.season-item-cover .picture-placeholder-icon {
+    -gtk-icon-size: 32px;
+}
+
+.media-info-badge {
+    padding: 2px 8px;
+    border-radius: 6px;
+    background-color: color-mix(in srgb, currentColor 10%, transparent);
+    color: alpha(currentColor, 0.82);
+    font-size: 0.78em;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+}
+
+.media-info-version-dropdown > button {
+    padding: 6px 12px;
+}
+
+.media-info-detail-row {
+    min-height: 36px;
+}
+
+.media-info-spec-row {
+    background-color: color-mix(in srgb, currentColor 3%, transparent);
+}
+
+.media-info-spec-key {
+    font-size: 0.78em;
+    color: alpha(currentColor, 0.56);
+}
+
+.media-info-spec-value {
+    font-size: 0.92em;
+    font-weight: 600;
 }
