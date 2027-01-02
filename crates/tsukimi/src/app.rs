@@ -181,8 +181,8 @@ mod imp {
                     .unwrap_or_else(|| format!("Sans {WINDOWS_UI_FONT_PT}"));
                 font_name_with_size(&base, WINDOWS_UI_FONT_PT)
             };
-            settings.set_gtk_font_rendering(gtk::FontRendering::Manual);
-            settings.set_gtk_hint_font_metrics(true);
+            settings.set_gtk_font_rendering(gtk::FontRendering::Automatic);
+            settings.set_gtk_hint_font_metrics(false);
             settings.set_gtk_xft_antialias(1);
             settings.set_gtk_xft_hinting(1);
             settings.set_gtk_xft_hintstyle(Some("hintslight"));
@@ -546,8 +546,8 @@ mod tests {
             "Segoe UI 11"
         );
         assert_eq!(
-            font_name_with_size("MiSans VF 12", WINDOWS_UI_FONT_PT),
-            "MiSans VF 11"
+            font_name_with_size("MiSans 12", WINDOWS_UI_FONT_PT),
+            "MiSans 11"
         );
         assert_eq!(font_name_with_size("", WINDOWS_UI_FONT_PT), "Sans 11");
     }

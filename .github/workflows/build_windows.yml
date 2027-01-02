@@ -133,7 +133,7 @@ jobs:
         uses: actions/cache@v5
         with:
           path: windows/.misans-cache
-          key: win-misans-vf-v1
+          key: win-misans-otf-v1
 
       - name: Build tsukimi-${{ matrix.target }}
         shell: msys2 {0}
@@ -162,41 +162,51 @@ jobs:
           cp -v "$GITHUB_WORKSPACE/windows/fonts/fonts.conf" etc/fonts/fonts.conf
 
           MISANS_CACHE="$GITHUB_WORKSPACE/windows/.misans-cache"
-          extract_font() {
-            local url="$1" member="$2" out_name="$3"
-            local out_path="$MISANS_CACHE/$out_name"
-            if [ -s "$out_path" ]; then
+          extract_fonts() {
+            local url="$1"
+            shift
+            local missing=0 f
+            for f in "$@"; do
+              if [ ! -s "$MISANS_CACHE/$f" ]; then
+                missing=1
+                break
+              fi
+            done
+            if [ "$missing" -eq 0 ]; then
               return 0
             fi
-            local zip_path="$out_path.zip"
-            local tmp_path="$out_path.tmp"
+            local zip_path="$MISANS_CACHE/download.zip"
             curl -fsSL -o "$zip_path" "$url"
             python3 -c '
           import os, sys, zipfile
-          zip_path, member, tmp_path = sys.argv[1:4]
+          zip_path, cache_dir, *members = sys.argv[1:]
           with zipfile.ZipFile(zip_path) as zf:
-              matches = [
-                  info for info in zf.infolist()
-                  if not info.is_dir()
-                  and not info.filename.startswith("__MACOSX/")
-                  and info.filename.rsplit("/", 1)[-1] == member
-              ]
-              if len(matches) != 1:
-                  raise SystemExit(f"Expected 1 match for {member}, got {[m.filename for m in matches]}")
-              with zf.open(matches[0]) as src, open(tmp_path, "wb") as dst:
-                  while chunk := src.read(1024 * 1024):
-                      dst.write(chunk)
-          ' "$zip_path" "$member" "$tmp_path"
-            mv -f "$tmp_path" "$out_path"
+              infos = [i for i in zf.infolist() if not i.is_dir() and not i.filename.startswith("__MACOSX/")]
+              for member in members:
+                  matches = [i for i in infos if i.filename.rsplit("/", 1)[-1] == member]
+                  if len(matches) != 1:
+                      raise SystemExit(f"Expected 1 match for {member}, got {[m.filename for m in matches]}")
+                  out_path = os.path.join(cache_dir, member)
+                  tmp_path = out_path + ".tmp"
+                  with zf.open(matches[0]) as src, open(tmp_path, "wb") as dst:
+                      while chunk := src.read(1024 * 1024):
+                          dst.write(chunk)
+                  os.replace(tmp_path, out_path)
+          ' "$zip_path" "$MISANS_CACHE" "$@"
             rm -f "$zip_path"
           }
-          extract_font "https://hyperos.mi.com/font-download/MiSans.zip" "MiSansVF.ttf" "MiSansVF.ttf"
-          extract_font "https://hyperos.mi.com/font-download/MiSans_TC.zip" "MisansTC VF.ttf" "MisansTC-VF.ttf"
-          extract_font "https://hyperos.mi.com/font-download/MiSans_Latin.zip" "MiSansLatinVF.ttf" "MiSansLatinVF.ttf"
-          test -s "$MISANS_CACHE/MiSansVF.ttf"
-          test -s "$MISANS_CACHE/MisansTC-VF.ttf"
-          test -s "$MISANS_CACHE/MiSansLatinVF.ttf"
-          cp -v "$MISANS_CACHE/MiSansVF.ttf" "$MISANS_CACHE/MisansTC-VF.ttf" "$MISANS_CACHE/MiSansLatinVF.ttf" share/fonts/
+          extract_fonts "https://hyperos.mi.com/font-download/MiSans.zip" \
+            "MiSans-Regular.otf" "MiSans-Semibold.otf" "MiSans-Bold.otf"
+          extract_fonts "https://hyperos.mi.com/font-download/MiSans_TC.zip" \
+            "MisansTC-Regular.otf" "MisansTC-Bold.otf"
+          extract_fonts "https://hyperos.mi.com/font-download/MiSans_Latin.zip" \
+            "MiSansLatin-Regular.otf" "MiSansLatin-Bold.otf"
+          for f in MiSans-Regular.otf MiSans-Semibold.otf MiSans-Bold.otf \
+                   MisansTC-Regular.otf MisansTC-Bold.otf \
+                   MiSansLatin-Regular.otf MiSansLatin-Bold.otf; do
+            test -s "$MISANS_CACHE/$f"
+            cp -v "$MISANS_CACHE/$f" share/fonts/
+          done
 
           if [ -d "/${{ matrix.msystem }}/lib/gdk-pixbuf-2.0" ]; then
             if command -v gdk-pixbuf-query-loaders.exe >/dev/null 2>&1; then

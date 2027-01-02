@@ -29,8 +29,8 @@ use crate::{
 };
 
 const WINDOWS_LOCALEDIR: &str = "share\\locale";
-const BUNDLED_UI_FONT_FILE: &str = "MiSansVF.ttf";
-const BUNDLED_UI_FONT_FAMILY: &str = "MiSans VF";
+const BUNDLED_UI_FONT_FILE: &str = "MiSans-Regular.otf";
+const BUNDLED_UI_FONT_FAMILY: &str = "MiSans";
 
 pub fn parse_args() -> crate::Args {
     crate::Args::parse()
@@ -159,14 +159,9 @@ fn enable_fontconfig_if_bundled() {
         unsafe { std::env::set_var("FONTCONFIG_FILE", &fonts_conf) };
     }
     if std::env::var_os("FREETYPE_PROPERTIES").is_none() {
-        // Enable stem darkening in FreeType's auto-hinter and CFF engine so
-        // light-hinted CJK strokes stay crisp and well-weighted on dark UI.
-        unsafe {
-            std::env::set_var(
-                "FREETYPE_PROPERTIES",
-                "autofitter:no-stem-darkening=0 cff:no-stem-darkening=0",
-            )
-        };
+        // Use Adobe CFF engine stem darkening for bundled OTF fonts without
+        // touching the TrueType auto-hinter.
+        unsafe { std::env::set_var("FREETYPE_PROPERTIES", "cff:no-stem-darkening=0") };
     }
     info!(
         "Windows: Enabling FreeType/Fontconfig Pango backend via PANGOCAIRO_BACKEND=fc (FONTCONFIG_FILE={})",
